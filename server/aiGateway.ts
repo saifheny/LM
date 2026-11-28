@@ -390,7 +390,11 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   if (req.groupHistoryContext) {
     fullUserContent = `[سياق محادثة المجموعة الحديثة — أنت عضو مفعّل داخل المجموعة]:\n${req.groupHistoryContext}\n\n[رسالة المستخدم الموجهة إليك]:\n${fullUserContent}`;
   } else if (req.sharedContext) {
-    fullUserContent = `[السياق المشارَك معك بإذن المستخدم]:\n${req.sharedContext}\n\n[سؤال المستخدم — أجب مباشرة على سؤاله واستخدم السياق إن كان مرتبطًا به]:\n${fullUserContent}`;
+    const conciseDirective =
+      req.source === 'social' || req.source === 'post_summary' || req.source === 'video_summary'
+        ? '\n\n[تعليمات الرد السريع داخل التعليقات]: أجب مباشرة في سطر إلى سطرين فقط بأسلوب واضح وبسيط، اشرح الفكرة الأساسية للمنشور/الصوت/الفيديو اعتمادًا على السياق أعلاه، بدون أي حشو أو مقدمات، واختم بسؤال قصير جدًا مثل: "محتاج حاجة تاني؟"'
+        : '';
+    fullUserContent = `[السياق المشارَك معك بإذن المستخدم]:\n${req.sharedContext}${conciseDirective}\n\n[سؤال المستخدم — أجب مباشرة على سؤاله واستخدم السياق إن كان مرتبطًا به]:\n${fullUserContent}`;
   }
   if (liveWebCtx) {
     fullUserContent = `${liveWebCtx}\n\n${fullUserContent}`;

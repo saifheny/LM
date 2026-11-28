@@ -26,6 +26,10 @@ export interface UserProfile {
   pinnedPostId?: string | null;
   isPrivate?: boolean;
   hideOnline?: boolean;
+  isAiAccount?: boolean;
+  ownerUserId?: string | null;
+  aiConsentAccepted?: boolean;
+  mediaReuseConsent?: boolean;
   verified: boolean;
   country: CountryCode;
   demoBalanceEgp: number;
@@ -84,8 +88,14 @@ export interface QuotedPostSummary {
   avatarInitials: string;
   avatarUrl: string | null;
   verified: boolean;
+  isAiAccount?: boolean;
   content: string;
   mediaUrl: string | null;
+  mediaUrls?: string[];
+  musicUrl?: string | null;
+  musicTitle?: string | null;
+  musicTranscript?: string | null;
+  quotedPost?: QuotedPostSummary | null;
   createdAt: string;
 }
 
@@ -98,13 +108,16 @@ export interface SocialPost {
   avatarInitials: string;
   avatarUrl: string | null;
   verified: boolean;
+  isAiAccount?: boolean;
   hasActiveStory?: boolean;
   topic: string;
   content: string;
   mediaUrl: string | null;
   mediaUrls: string[];
+  mediaSummary?: string | null;
   musicUrl?: string | null;
   musicTitle?: string | null;
+  musicTranscript?: string | null;
   location: string;
   poll: PostPoll | null;
   score: number;
@@ -162,6 +175,7 @@ export interface ShortVideoItem {
   avatarInitials: string;
   avatarUrl: string | null;
   verified: boolean;
+  isAiAccount?: boolean;
   hasActiveStory?: boolean;
   isFollowingAuthor?: boolean;
   title: string;
@@ -169,6 +183,8 @@ export interface ShortVideoItem {
   tags: string;
   audioTitle: string;
   audioUrl?: string | null;
+  audioTranscript?: string | null;
+  videoSummary?: string | null;
   videoUrl: string | null;
   posterUrl: string | null;
   scenePreset: string;

@@ -25,7 +25,6 @@ import {
   Lock,
   EyeOff,
   Moon,
-  Sun,
   Contrast,
 } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from '../../types';
@@ -322,10 +321,10 @@ export function AppShell({
   >([]);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [passwordSavedMsg, setPasswordSavedMsg] = useState('');
-  const [appTheme, setAppTheme] = useState<'dark' | 'oled' | 'light'>(() => {
+  const [appTheme, setAppTheme] = useState<'dark' | 'oled'>(() => {
     try {
       const saved = localStorage.getItem('lm_app_theme');
-      if (saved === 'oled' || saved === 'light' || saved === 'dark') return saved;
+      if (saved === 'oled' || saved === 'dark') return saved;
     } catch {
       // ignore
     }
@@ -950,17 +949,16 @@ export function AppShell({
                   </button>
                 </div>
 
-                {/* Appearance Theme Selector (Matte Dark | Pure OLED | Crisp Light) */}
+                {/* Appearance Theme Selector (Matte Dark | Pure OLED) */}
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#8E8E93] px-1">
                     <Contrast className="w-4 h-4 text-[#25F4EE]" />
                     <span>{lang === 'en' ? 'Appearance' : 'مظهر المنصة'}</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {[
                       { id: 'dark' as const, label: lang === 'en' ? 'Matte Dark' : 'داكن مطفي', icon: Moon },
                       { id: 'oled' as const, label: lang === 'en' ? 'Pure OLED' : 'أسود OLED', icon: Contrast },
-                      { id: 'light' as const, label: lang === 'en' ? 'Light' : 'فاتح أنيق', icon: Sun },
                     ].map(th => {
                       const ThIcon = th.icon;
                       const active = appTheme === th.id;
@@ -1208,11 +1206,10 @@ export function AppShell({
 
                   {/* Desktop Appearance + Privacy Quick Strip */}
                   <div className="px-4 py-3 border-b border-white/[0.08] space-y-2.5">
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {[
-                        { id: 'dark' as const, label: lang === 'en' ? 'Dark' : 'داكن' },
-                        { id: 'oled' as const, label: 'OLED' },
-                        { id: 'light' as const, label: lang === 'en' ? 'Light' : 'فاتح' },
+                        { id: 'dark' as const, label: lang === 'en' ? 'Matte Dark' : 'داكن مطفي' },
+                        { id: 'oled' as const, label: 'Pure OLED' },
                       ].map(th => (
                         <button
                           key={th.id}

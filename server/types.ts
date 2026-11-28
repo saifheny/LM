@@ -39,6 +39,10 @@ export interface UserProfile {
   pinnedPostId?: string | null;
   isPrivate?: boolean;
   hideOnline?: boolean;
+  isAiAccount?: boolean;
+  ownerUserId?: string | null;
+  aiConsentAccepted?: boolean;
+  mediaReuseConsent?: boolean;
   verified: boolean;
   vipTier: VipTier;
   prioritySupport: boolean;
@@ -74,6 +78,7 @@ export type ProviderId =
   | 'perplexity'
   | 'together'
   | 'cohere'
+  | 'huggingface'
   | 'ollama';
 
 export interface ProviderConfig {
@@ -88,6 +93,7 @@ export interface ProviderConfig {
   perplexityApiKey: string;
   togetherApiKey: string;
   cohereApiKey: string;
+  huggingfaceApiKey: string;
   ollamaUrl: string;
   livekitUrl: string;
   livekitApiKey: string;

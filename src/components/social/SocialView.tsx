@@ -39,6 +39,8 @@ import {
   Eye,
   ExternalLink,
   ArrowUp,
+  ImagePlus,
+  Music2,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -46,7 +48,7 @@ import { Pagination } from 'swiper/modules';
 import 'swiper/css';
 import 'swiper/css/pagination';
 
-import { Lang, LicensedMusicTrack, PostCommentItem, PostPoll, ShortVideoItem, SocialPost, StoryItem, UserProfile } from '../../types';
+import { Lang, LicensedMusicTrack, PostCommentItem, PostPoll, QuotedPostSummary, ShortVideoItem, SocialPost, StoryItem, UserProfile } from '../../types';
 import { AiSummonBadge, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
@@ -98,6 +100,67 @@ function formatCount(n: number): string {
   return String(n);
 }
 
+function renderRecursiveQuotedCard(
+  quoted: QuotedPostSummary,
+  lang: Lang,
+  depth: number,
+  onOpenProfile?: (userId: string) => void
+): React.ReactNode {
+  if (!quoted || depth > 2) return null;
+  const mediaList =
+    quoted.mediaUrls && quoted.mediaUrls.length > 0
+      ? quoted.mediaUrls
+      : quoted.mediaUrl
+        ? [quoted.mediaUrl]
+        : [];
+
+  return (
+    <div
+      onClick={e => {
+        e.stopPropagation();
+        onOpenProfile?.(quoted.userId);
+      }}
+      className={`rounded-2xl border border-white/[0.1] hover:border-white/[0.22] p-3 space-y-2 cursor-pointer transition-colors ${
+        depth === 0 ? 'mt-3 bg-[#111116]' : 'mt-2 bg-[#0B0C11]'
+      }`}
+    >
+      <div className="flex items-center gap-2 text-xs min-w-0">
+        <UserAvatar initials={quoted.avatarInitials} avatarUrl={quoted.avatarUrl} size={22} />
+        <span className="font-semibold text-white truncate">{quoted.displayName}</span>
+        {quoted.verified && <VerifiedIcon />}
+        {quoted.isAiAccount && <AiSummonBadge label="AI" compact />}
+        <span className="text-[#585860]">·</span>
+        <span className="text-[10.5px] text-[#7A7A85] shrink-0">{quoted.createdAt}</span>
+      </div>
+
+      {quoted.content && (
+        <div className="text-[13px] text-[#D4D4D8] leading-relaxed line-clamp-4 whitespace-pre-wrap">
+          {quoted.content}
+        </div>
+      )}
+
+      {quoted.musicUrl && mediaList.length === 0 && (
+        <div onClick={e => e.stopPropagation()} className="max-w-[300px]">
+          <SmartVoicePill
+            url={quoted.musicUrl}
+            transcript={quoted.musicTranscript}
+            title={quoted.musicTitle || (lang === 'en' ? 'Attached Audio' : 'مقطع صوتي')}
+            compact
+          />
+        </div>
+      )}
+
+      {mediaList.length > 0 && (
+        <div className="rounded-xl overflow-hidden border border-white/[0.08]">
+          <MediaCollageGrid urls={mediaList} onSelect={() => {}} />
+        </div>
+      )}
+
+      {quoted.quotedPost && renderRecursiveQuotedCard(quoted.quotedPost, lang, depth + 1, onOpenProfile)}
+    </div>
+  );
+}
+
 export function SocialView({
   user,
   allUsers = [],
@@ -135,6 +198,9 @@ export function SocialView({
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   const [musicMoodFilter, setMusicMoodFilter] = useState<string>('all');
   const [selectedMusic, setSelectedMusic] = useState<{ url: string; title: string } | null>(null);
+  const [customAudioTitle, setCustomAudioTitle] = useState('');
+  const [trendingHashtags, setTrendingHashtags] = useState<string[]>(['#LM', '#القاهرة', '#تصوير', '#تقنية', '#موسيقى']);
+  const [audioHubPost, setAudioHubPost] = useState<SocialPost | null>(null);
   const [uploadingCustomAudio, setUploadingCustomAudio] = useState(false);
   const [previewingMusicUrl, setPreviewingMusicUrl] = useState<string | null>(null);
   const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
@@ -332,6 +398,13 @@ export function SocialView({
 
   useEffect(() => {
     loadMusicLibrary();
+    apiGet<{ ok: boolean; hashtags: string[] }>('/api/hashtags/trending')
+      .then(res => {
+        if (Array.isArray(res.hashtags) && res.hashtags.length > 0) {
+          setTrendingHashtags(res.hashtags.slice(0, 5));
+        }
+      })
+      .catch(() => {});
   }, [loadMusicLibrary]);
 
   useEffect(() => {
@@ -613,9 +686,11 @@ export function SocialView({
       const saved = await apiPost<{ ok: boolean; track: LicensedMusicTrack }>('/api/music/user-tracks', {
         userId: user.id,
         url: up.url,
+        title: customAudioTitle.trim() || undefined,
         kind: 'upload',
         durationSec: 30,
       });
+      setCustomAudioTitle('');
       // Instant local state update (ZERO redundant library roundtrip delay!)
       setMusicLibrary(prev => [saved.track, ...prev.filter(tr => tr.id !== saved.track.id)]);
       setSelectedMusic({ url: saved.track.url, title: saved.track.title });
@@ -721,9 +796,11 @@ export function SocialView({
           const saved = await apiPost<{ ok: boolean; track: LicensedMusicTrack }>('/api/music/user-tracks', {
             userId: user.id,
             url: up.url,
+            title: customAudioTitle.trim() || undefined,
             kind: 'voice',
             durationSec: finalSec,
           });
+          setCustomAudioTitle('');
           setMusicLibrary(prev => [saved.track, ...prev.filter(tr => tr.id !== saved.track.id)]);
           setSelectedMusic({ url: saved.track.url, title: saved.track.title });
           setMusicMoodFilter('mine');
@@ -1440,10 +1517,10 @@ export function SocialView({
                 }
               : undefined
           }
-          className={`px-4 py-3.5 border-b border-white/[0.07] flex gap-3 relative transition-all duration-200 ease-out ${
+          className={`px-4 py-3 border-b border-white/[0.06] flex gap-3 relative transition-all duration-200 ease-out ${
             composerActive && !composerExpanded
-              ? 'max-md:fixed max-md:inset-x-3 max-md:z-45 max-md:max-h-[46vh] max-md:overflow-y-auto max-md:rounded-2xl max-md:bg-[#181920]/98 max-md:backdrop-blur-2xl max-md:border max-md:border-white/[0.14] max-md:shadow-2xl'
-              : ''
+              ? 'max-md:fixed max-md:inset-x-3 max-md:z-45 max-md:max-h-[48vh] max-md:overflow-y-auto max-md:rounded-2xl max-md:bg-[#16171E]/98 max-md:backdrop-blur-2xl max-md:shadow-[0_20px_50px_rgba(0,0,0,0.72)]'
+              : 'hover:bg-white/[0.015]'
           }`}
         >
           <button
@@ -1603,7 +1680,29 @@ export function SocialView({
               </div>
             )}
 
-            <div className="mt-2 pt-2 border-t border-white/[0.07] flex items-center justify-between">
+            <div className="mt-2 space-y-2 pt-2 border-t border-white/[0.06]">
+              {/* Quiet Single-Line Horizontally Scrollable 5 Trending Hashtags */}
+              {composerActive && (
+                <div
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                  style={{ scrollbarWidth: 'none' }}
+                >
+                  {trendingHashtags.slice(0, 5).map(tag => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setDraft(prev => (prev.toLowerCase().includes(tag.toLowerCase()) ? prev : `${prev.trim()} ${tag}`.trim()))
+                      }
+                      className="px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] text-[11px] font-medium text-[#8E929E] hover:text-[#25F4EE] shrink-0 cursor-pointer transition-colors"
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
@@ -1649,6 +1748,7 @@ export function SocialView({
                   label={lang === 'ar' ? 'نشر' : 'Post'}
                   loadingLabel="جارٍ النشر..."
                 />
+              </div>
               </div>
             </div>
           </div>
@@ -1807,6 +1907,7 @@ export function SocialView({
                           {post.displayName}
                         </button>
                         {post.verified && <VerifiedIcon />}
+                        {post.isAiAccount && <AiSummonBadge label="AI" compact />}
                         
                         <span className="text-[#585860]">·</span>
                         <span className="text-xs text-[#7A7A85]">{post.createdAt}</span>
@@ -1938,54 +2039,17 @@ export function SocialView({
                       )
                     )}
 
-                    {/* Voice-Note-Style Interactive Audio Player for Text+Audio Posts (Play/Pause, Smooth Track Scrubbing, Speed 0.5x–2x + Free Reuse!) */}
+                    {/* Frameless Floating Community Voice Note (ZERO outer container box — pre-transcribed for instant CC!) */}
                     {post.musicUrl && post.mediaUrls.length === 0 && (
                       <div
                         onClick={e => e.stopPropagation()}
-                        className="mt-2.5 p-3 rounded-2xl bg-[#191A22] space-y-2"
+                        className="mt-2.5 max-w-[340px]"
                       >
                         <SmartVoicePill
                           url={post.musicUrl}
-                          title={post.musicTitle || (lang === 'en' ? 'Audio Post' : 'مقطع صوتي')}
+                          transcript={post.musicTranscript}
+                          title={post.musicTitle || (lang === 'en' ? 'Audio Post · LM' : 'مقطع صوتي · LM')}
                         />
-                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedMusic({
-                                url: post.musicUrl!,
-                                title: post.musicTitle || post.displayName,
-                              });
-                              setComposerActive(true);
-                              setComposerExpanded(false);
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-medium text-[#D4D4D8] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Music className="w-3 h-3 text-[#25F4EE]" />
-                            <span>استخدم الصوت في منشور</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              try {
-                                localStorage.setItem(
-                                  'lm_pulse_reused_audio',
-                                  JSON.stringify({
-                                    url: post.musicUrl!,
-                                    title: post.musicTitle || post.displayName,
-                                  })
-                                );
-                              } catch {
-                                // ignore
-                              }
-                              onOpenVideosWithAudio?.();
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-[#FE2C55]/15 hover:bg-[#FE2C55]/25 text-[11px] font-semibold text-[#FE2C55] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>استخدم في نبض</span>
-                          </button>
-                        </div>
                       </div>
                     )}
 
@@ -2033,23 +2097,12 @@ export function SocialView({
                                 type="button"
                                 onClick={e => {
                                   e.stopPropagation();
-                                  try {
-                                    localStorage.setItem(
-                                      'lm_pulse_reused_audio',
-                                      JSON.stringify({
-                                        url: post.musicUrl!,
-                                        title: post.musicTitle || post.displayName,
-                                      })
-                                    );
-                                  } catch {
-                                    // ignore
-                                  }
-                                  onOpenVideosWithAudio?.();
+                                  setAudioHubPost(post);
                                 }}
-                                title="استخدم الصوت في نبض"
-                                className="px-2.5 py-1.5 rounded-full bg-black/72 hover:bg-[#FE2C55] border border-white/15 text-[10.5px] font-semibold text-white shrink-0 cursor-pointer transition-colors"
+                                title={lang === 'en' ? 'Use this audio' : 'استخدام الصوت'}
+                                className="w-7 h-7 rounded-full bg-black/72 hover:bg-[#25F4EE] hover:text-black border border-white/15 text-white shrink-0 flex items-center justify-center cursor-pointer transition-colors"
                               >
-                                استخدم الصوت
+                                <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
                               </button>
                             </div>
 
@@ -2115,41 +2168,8 @@ export function SocialView({
                       </div>
                     )}
 
-                    {/* Embedded Quoted Post Card (Quote Repost) */}
-                    {post.quotedPost && (
-                      <div
-                        onClick={e => {
-                          e.stopPropagation();
-                          onOpenProfile?.(post.quotedPost!.userId);
-                        }}
-                        className="mt-3 rounded-2xl bg-[#111116] border border-white/[0.1] hover:border-white/[0.22] p-3 space-y-2 cursor-pointer transition-colors"
-                      >
-                        <div className="flex items-center gap-2 text-xs min-w-0">
-                          <UserAvatar
-                            initials={post.quotedPost.avatarInitials}
-                            avatarUrl={post.quotedPost.avatarUrl}
-                            size={22}
-                          />
-                          <span className="font-semibold text-white truncate">{post.quotedPost.displayName}</span>
-                          {post.quotedPost.verified && <VerifiedIcon />}
-                          
-                          <span className="text-[#585860]">·</span>
-                          <span className="text-[10.5px] text-[#7A7A85] shrink-0">{post.quotedPost.createdAt}</span>
-                        </div>
-                        {post.quotedPost.content && (
-                          <div className="text-[13px] text-[#D4D4D8] leading-relaxed line-clamp-3">
-                            {post.quotedPost.content}
-                          </div>
-                        )}
-                        {post.quotedPost.mediaUrl && (
-                          <img
-                            src={post.quotedPost.mediaUrl}
-                            alt=""
-                            className="w-full max-h-[220px] rounded-xl object-cover border border-white/[0.08]"
-                          />
-                        )}
-                      </div>
-                    )}
+                    {/* Embedded Recursive Multi-Level Quoted Post Card */}
+                    {post.quotedPost && renderRecursiveQuotedCard(post.quotedPost, lang, 0, onOpenProfile)}
 
                     {/* Rich Link Preview Card inside Community Posts when external URL is shared */}
                     {(() => {
@@ -2245,6 +2265,19 @@ export function SocialView({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {post.musicUrl && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setAudioHubPost(post);
+                            }}
+                            title={lang === 'en' ? 'Use this sound' : 'استخدام هذا الصوت'}
+                            className="w-9 h-9 rounded-full text-[#A6A7B2] hover:text-[#25F4EE] hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-5 h-5" strokeWidth={2.1} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => toggleSavePost(post.id)}
@@ -2825,6 +2858,7 @@ export function SocialView({
                             <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-white group-hover:underline truncate">
                               <span className="truncate">{dPost.displayName}</span>
                               {dPost.verified && <VerifiedIcon />}
+                              {dPost.isAiAccount && <AiSummonBadge label="AI" compact />}
                             </div>
                             <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
                               {dPost.createdAt}
@@ -2863,50 +2897,12 @@ export function SocialView({
                       )}
 
                       {dPost.musicUrl && dPost.mediaUrls.length === 0 && (
-                        <div className="p-3 rounded-2xl bg-[#191A22] space-y-2">
+                        <div className="max-w-[340px]">
                           <SmartVoicePill
                             url={dPost.musicUrl}
-                            title={dPost.musicTitle || (lang === 'en' ? 'Attached Audio' : 'مقطع صوتي')}
+                            transcript={dPost.musicTranscript}
+                            title={dPost.musicTitle || (lang === 'en' ? 'Attached Audio · LM' : 'مقطع صوتي · LM')}
                           />
-                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                closePostDetail();
-                                setSelectedMusic({
-                                  url: dPost.musicUrl!,
-                                  title: dPost.musicTitle || dPost.displayName,
-                                });
-                                setComposerActive(true);
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-medium text-[#D4D4D8] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              <Music className="w-3 h-3 text-[#25F4EE]" />
-                              <span>استخدم الصوت في منشور</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                try {
-                                  localStorage.setItem(
-                                    'lm_pulse_reused_audio',
-                                    JSON.stringify({
-                                      url: dPost.musicUrl!,
-                                      title: dPost.musicTitle || dPost.displayName,
-                                    })
-                                  );
-                                } catch {
-                                  // ignore
-                                }
-                                closePostDetail();
-                                onOpenVideosWithAudio?.();
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-[#FE2C55]/15 hover:bg-[#FE2C55]/25 text-[11px] font-semibold text-[#FE2C55] inline-flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>استخدم في نبض</span>
-                            </button>
-                          </div>
                         </div>
                       )}
 
@@ -2962,35 +2958,11 @@ export function SocialView({
                         </div>
                       )}
 
-                      {dPost.quotedPost && (
-                        <div
-                          onClick={() => {
-                            closePostDetail();
-                            onOpenProfile?.(dPost.quotedPost!.userId);
-                          }}
-                          className="rounded-2xl bg-[#101925] border border-[#94B3D6]/[0.14] p-3 space-y-2 cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 text-xs">
-                            <UserAvatar
-                              initials={dPost.quotedPost.avatarInitials}
-                              avatarUrl={dPost.quotedPost.avatarUrl}
-                              size={22}
-                            />
-                            <span className="font-semibold text-white">{dPost.quotedPost.displayName}</span>
-                            
-                          </div>
-                          {dPost.quotedPost.content && (
-                            <p className="text-[13px] text-[#D7E3F0] leading-relaxed">{dPost.quotedPost.content}</p>
-                          )}
-                          {dPost.quotedPost.mediaUrl && (
-                            <img
-                              src={dPost.quotedPost.mediaUrl}
-                              alt=""
-                              className="w-full max-h-[220px] rounded-xl object-cover"
-                            />
-                          )}
-                        </div>
-                      )}
+                      {dPost.quotedPost &&
+                        renderRecursiveQuotedCard(dPost.quotedPost, lang, 0, uid => {
+                          closePostDetail();
+                          onOpenProfile?.(uid);
+                        })}
 
                       {/* Post Engagement Bar */}
                       <div className="pt-3 border-t border-[#94B3D6]/[0.12] flex items-center justify-between gap-3 text-[#96A7BC]">
@@ -3022,6 +2994,20 @@ export function SocialView({
                             <Repeat2 className="w-5 h-5" />
                             <span className="font-mono-num">{formatCount(dPost.sharesCount)}</span>
                           </button>
+
+                          {dPost.musicUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                closePostDetail();
+                                setAudioHubPost(dPost);
+                              }}
+                              title={lang === 'en' ? 'Use this sound' : 'استخدام الصوت'}
+                              className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-[#96A7BC] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <Plus className="w-5 h-5" strokeWidth={2.1} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -3465,8 +3451,27 @@ export function SocialView({
               value={draft}
               onChange={e => setDraft(e.target.value)}
               placeholder={lang === 'ar' ? 'اكتب فكرتك بحرية...' : 'Write freely...'}
-              className="w-full min-h-[240px] bg-transparent resize-none text-[18px] leading-[1.8] text-[#F1F1F2] placeholder:text-[#6E707D] outline-none"
+              className="w-full min-h-[220px] bg-transparent resize-none text-[18px] leading-[1.8] text-[#F1F1F2] placeholder:text-[#6E707D] outline-none"
             />
+
+            {/* Quiet Single-Line Horizontally Scrollable 5 Trending Hashtags */}
+            <div
+              className="mt-2 mb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+              style={{ scrollbarWidth: 'none' }}
+            >
+              {trendingHashtags.slice(0, 5).map(tag => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setDraft(prev => (prev.toLowerCase().includes(tag.toLowerCase()) ? prev : `${prev.trim()} ${tag}`.trim()))
+                  }
+                  className="px-2.5 py-0.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] text-[11.5px] font-medium text-[#8E929E] hover:text-[#25F4EE] shrink-0 cursor-pointer transition-colors"
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
 
             {uploadedMediaUrls.length > 0 && (
               <div className="mt-4 flex items-center gap-2.5 overflow-x-auto no-scrollbar">
@@ -3585,6 +3590,23 @@ export function SocialView({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const chosenUrl = lightbox.urls[lightbox.index];
+                  if (chosenUrl) {
+                    setUploadedMediaUrls(prev => (prev.includes(chosenUrl) ? prev : [...prev, chosenUrl].slice(0, 4)));
+                    setLightbox(null);
+                    setLightboxZoomed(false);
+                    setComposerExpanded(true);
+                  }
+                }}
+                title={lang === 'en' ? 'Use image in post' : 'استخدم الصورة في منشور'}
+                className="h-9 px-3 rounded-full bg-[#25F4EE]/15 hover:bg-[#25F4EE] hover:text-black text-[#25F4EE] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                <span>{lang === 'en' ? 'Use Photo' : 'استخدم في منشور'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setLightboxZoomed(z => !z)}
@@ -4109,27 +4131,40 @@ export function SocialView({
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={uploadingCustomAudio}
-                    onClick={startLibVoiceRec}
-                    className="px-3 py-3 rounded-2xl border border-white/[0.12] hover:border-[#25F4EE]/55 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
-                  >
-                    <Mic className="w-4 h-4 text-[#25F4EE] shrink-0" />
-                    <span className="truncate">{t(lang, 'record_voice_1m')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={uploadingCustomAudio}
-                    onClick={() => customAudioRef.current?.click()}
-                    className="px-3 py-3 rounded-2xl border border-dashed border-white/[0.18] hover:border-[#34D399]/60 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
-                  >
-                    <Upload className="w-4 h-4 text-[#34D399] shrink-0" />
-                    <span className="truncate">
-                      {uploadingCustomAudio ? (lang === 'en' ? 'Uploading...' : 'جارٍ الحفظ السريع...') : t(lang, 'upload_audio')}
-                    </span>
-                  </button>
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 border-b border-white/[0.1] focus-within:border-[#25F4EE] pb-1.5 transition-colors">
+                    <Music2 className="w-4 h-4 text-[#25F4EE] shrink-0" />
+                    <input
+                      value={customAudioTitle}
+                      onChange={e => setCustomAudioTitle(e.target.value)}
+                      maxLength={44}
+                      placeholder={lang === 'en' ? 'Optional audio name (LM added automatically)' : 'اسم الصوت اختياري (يُضاف LM بعده تلقائيًا)'}
+                      className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
+                    />
+                    <span className="text-[10.5px] font-bold text-[#25F4EE] shrink-0">LM</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={uploadingCustomAudio}
+                      onClick={startLibVoiceRec}
+                      className="px-3 py-3 rounded-2xl border border-white/[0.12] hover:border-[#25F4EE]/55 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
+                    >
+                      <Mic className="w-4 h-4 text-[#25F4EE] shrink-0" />
+                      <span className="truncate">{t(lang, 'record_voice_1m')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingCustomAudio}
+                      onClick={() => customAudioRef.current?.click()}
+                      className="px-3 py-3 rounded-2xl border border-dashed border-white/[0.18] hover:border-[#34D399]/60 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
+                    >
+                      <Upload className="w-4 h-4 text-[#34D399] shrink-0" />
+                      <span className="truncate">
+                        {uploadingCustomAudio ? (lang === 'en' ? 'Uploading...' : 'جارٍ الحفظ السريع...') : t(lang, 'upload_audio')}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -4396,10 +4431,11 @@ export function SocialView({
               )}
 
               {quotingPost.musicUrl && quotingPost.mediaUrls.length === 0 && (
-                <div className="p-2.5 rounded-2xl bg-[#121319]">
+                <div className="max-w-[320px]">
                   <SmartVoicePill
                     url={quotingPost.musicUrl}
-                    title={quotingPost.musicTitle || (lang === 'en' ? 'Attached Audio' : 'مقطع صوتي')}
+                    transcript={quotingPost.musicTranscript}
+                    title={quotingPost.musicTitle || (lang === 'en' ? 'Attached Audio · LM' : 'مقطع صوتي · LM')}
                     compact
                   />
                 </div>
@@ -4410,6 +4446,8 @@ export function SocialView({
                   <MediaCollageGrid urls={quotingPost.mediaUrls} onSelect={() => {}} />
                 </div>
               )}
+
+              {quotingPost.quotedPost && renderRecursiveQuotedCard(quotingPost.quotedPost, lang, 1)}
 
               {/* Exact Original Post Metrics Bar (Likes + Comments + Reposts/Shares) */}
               <div className="pt-3 border-t border-white/[0.08] flex items-center gap-6 text-xs text-[#A6A7B2] flex-wrap">
@@ -4559,6 +4597,147 @@ export function SocialView({
           }
         }}
       />
+
+      {/* Full-Screen Frameless Audio Reuse Page (ZERO Bottom Dock / Top Navbar — Back Arrow Only!) */}
+      {audioHubPost && audioHubPost.musicUrl && (
+        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto">
+          <div
+            style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
+            className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 sticky top-0 bg-[#0B0C10]/95 backdrop-blur-md z-20"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setAudioHubPost(null)}
+                title={lang === 'en' ? 'Back' : 'رجوع'}
+                className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              >
+                {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+              </button>
+              <span className="text-sm font-bold text-white truncate">
+                {lang === 'en' ? 'Sound Hub' : 'صفحة استخدام الصوت'}
+              </span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#25F4EE]/15 text-[#25F4EE] text-[11px] font-bold shrink-0">
+              LM Audio
+            </span>
+          </div>
+
+          <div
+            style={{ paddingBottom: 'max(28px, env(safe-area-inset-bottom) + 18px)' }}
+            className="max-w-[640px] w-full mx-auto px-5 py-7 space-y-7 flex-1"
+          >
+            {/* Audio Showcase & Author Info */}
+            <div className="flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/20 to-[#FE2C55]/20 flex items-center justify-center text-[#25F4EE] shrink-0">
+                <Music2 className="w-7 h-7" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-bold text-white truncate">
+                  {audioHubPost.musicTitle || `${audioHubPost.displayName} · LM`}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const uid = audioHubPost.userId;
+                    setAudioHubPost(null);
+                    onOpenProfile?.(uid);
+                  }}
+                  className="mt-1 flex items-center gap-2 text-xs text-[#A6A7B2] hover:text-white cursor-pointer"
+                >
+                  <UserAvatar initials={audioHubPost.avatarInitials} avatarUrl={audioHubPost.avatarUrl} size={20} />
+                  <span>{audioHubPost.displayName}</span>
+                  <span>·</span>
+                  <span>
+                    {posts.filter(p => p.musicUrl === audioHubPost.musicUrl).length} منشور
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Interactive Frameless Voice Player Preview */}
+            <div className="py-2">
+              <SmartVoicePill
+                url={audioHubPost.musicUrl}
+                transcript={audioHubPost.musicTranscript}
+                title={audioHubPost.musicTitle || (lang === 'en' ? 'Audio Track · LM' : 'مقطع صوتي · LM')}
+              />
+            </div>
+
+            {/* Primary Reuse Destination Actions */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem(
+                      'lm_pulse_reused_audio',
+                      JSON.stringify({
+                        url: audioHubPost.musicUrl!,
+                        title: audioHubPost.musicTitle || `${audioHubPost.displayName} · LM`,
+                      })
+                    );
+                  } catch {
+                    // ignore
+                  }
+                  setAudioHubPost(null);
+                  onOpenVideosWithAudio?.();
+                }}
+                className="h-12 px-5 rounded-2xl bg-[#FE2C55] hover:bg-[#EA284E] text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.5} />
+                <span>{lang === 'en' ? 'Use Audio in Pulse' : 'استخدام الصوت في نبض'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMusic({
+                    url: audioHubPost.musicUrl!,
+                    title: audioHubPost.musicTitle || `${audioHubPost.displayName} · LM`,
+                  });
+                  setAudioHubPost(null);
+                  setComposerExpanded(true);
+                }}
+                className="h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+              >
+                <Music className="w-4 h-4 text-[#25F4EE]" />
+                <span>{lang === 'en' ? 'Use Audio in Post' : 'استخدام الصوت في منشور'}</span>
+              </button>
+            </div>
+
+            {/* Other Community Posts Sharing This Audio */}
+            {(() => {
+              const related = posts.filter(p => p.musicUrl === audioHubPost.musicUrl && p.id !== audioHubPost.id);
+              if (related.length === 0) return null;
+              return (
+                <div className="pt-4 border-t border-white/[0.07] space-y-3">
+                  <div className="text-xs font-semibold text-[#8E8E93]">منشورات أخرى تستخدم هذا الصوت</div>
+                  <div className="divide-y divide-white/[0.06]">
+                    {related.slice(0, 6).map(rp => (
+                      <button
+                        key={rp.id}
+                        type="button"
+                        onClick={() => {
+                          setAudioHubPost(null);
+                          setDetailPostId(rp.id);
+                        }}
+                        className="w-full py-3 flex items-center gap-3 text-start hover:bg-white/[0.03] transition-colors cursor-pointer"
+                      >
+                        <UserAvatar initials={rp.avatarInitials} avatarUrl={rp.avatarUrl} size={32} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">{rp.displayName}</div>
+                          <div className="text-[11.5px] text-[#8E8E93] truncate">{rp.content || rp.musicTitle}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

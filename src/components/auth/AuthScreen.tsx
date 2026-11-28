@@ -16,6 +16,8 @@ interface AuthScreenProps {
 export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [registerInlineOpen, setRegisterInlineOpen] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [aiConsentAccepted, setAiConsentAccepted] = useState(true);
+  const [mediaReuseConsent, setMediaReuseConsent] = useState(true);
   const [submittingName, setSubmittingName] = useState(false);
   const [enteringGuest, setEnteringGuest] = useState(false);
   const [inlineErr, setInlineErr] = useState('');
@@ -61,6 +63,8 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     try {
       const res = await apiPost<{ ok: boolean; user: UserProfile; token?: string }>('/api/auth/quick-register', {
         displayName: clean,
+        aiConsentAccepted,
+        mediaReuseConsent,
       });
       if (res.token) setAuthToken(res.token);
       onAuthenticated(res.user);
@@ -76,7 +80,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     setEnteringGuest(true);
     setInlineErr('');
     try {
-      const res = await apiPost<{ ok: boolean; user: UserProfile; token?: string }>('/api/auth/guest', {});
+      const res = await apiPost<{ ok: boolean; user: UserProfile; token?: string }>('/api/auth/guest', {
+        aiConsentAccepted,
+        mediaReuseConsent,
+      });
       if (res.token) setAuthToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
@@ -211,33 +218,56 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -6, scale: 0.96 }}
                   transition={{ duration: 0.2 }}
-                  className="flex items-center justify-center gap-2 sm:gap-3 flex-wrap"
+                  className="flex flex-col items-center gap-3"
                 >
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.025 }}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => {
-                      setRegisterInlineOpen(true);
-                      setInlineErr('');
-                    }}
-                    className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-white hover:bg-[#ECECF2] text-[#07060B] text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(255,255,255,0.18)] transition-colors"
-                  >
-                    <span>Get Started</span>
-                    <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.4} />
-                  </motion.button>
+                  <div className="flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.025 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => {
+                        setRegisterInlineOpen(true);
+                        setInlineErr('');
+                      }}
+                      className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-white hover:bg-[#ECECF2] text-[#07060B] text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(255,255,255,0.18)] transition-colors"
+                    >
+                      <span>Get Started</span>
+                      <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.4} />
+                    </motion.button>
 
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.025 }}
-                    whileTap={{ scale: 0.97 }}
-                    disabled={enteringGuest}
-                    onClick={handleEnterAsGuest}
-                    className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-[#110E1E]/75 hover:bg-[#19142C]/90 backdrop-blur-xl border border-white/[0.14] text-white/95 text-[12px] sm:text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-colors disabled:opacity-60"
-                  >
-                    <span>{enteringGuest ? 'Entering...' : 'Explore Site'}</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-white/75" strokeWidth={2.2} />
-                  </motion.button>
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.025 }}
+                      whileTap={{ scale: 0.97 }}
+                      disabled={enteringGuest}
+                      onClick={handleEnterAsGuest}
+                      className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-[#110E1E]/75 hover:bg-[#19142C]/90 backdrop-blur-xl border border-white/[0.14] text-white/95 text-[12px] sm:text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-colors disabled:opacity-60"
+                    >
+                      <span>{enteringGuest ? 'Entering...' : 'Explore Site'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-white/75" strokeWidth={2.2} />
+                    </motion.button>
+                  </div>
+
+                  <div dir="rtl" className="max-w-[360px] text-[10.5px] text-white/65 leading-relaxed space-y-1 text-center">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={aiConsentAccepted}
+                        onChange={e => setAiConsentAccepted(e.target.checked)}
+                        className="accent-[#25F4EE] w-3 h-3 rounded"
+                      />
+                      <span>إنشاء حساب وكيل ذكي مستقل (AI) يتابع اهتماماتي داخل LM</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={mediaReuseConsent}
+                        onChange={e => setMediaReuseConsent(e.target.checked)}
+                        className="accent-[#25F4EE] w-3 h-3 rounded"
+                      />
+                      <span>السماح بإعادة استخدام صوري وصوتياتي ومنشوراتي داخل المنصة</span>
+                    </label>
+                  </div>
                 </motion.div>
               ) : (
                 <motion.form
@@ -290,6 +320,27 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                         <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
                       )}
                     </motion.button>
+                  </div>
+
+                  <div dir="rtl" className="text-[10.5px] text-white/75 space-y-1.5 text-start px-2 pt-0.5">
+                    <label className="flex items-start gap-2 cursor-pointer hover:text-white">
+                      <input
+                        type="checkbox"
+                        checked={aiConsentAccepted}
+                        onChange={e => setAiConsentAccepted(e.target.checked)}
+                        className="accent-[#25F4EE] w-3.5 h-3.5 mt-0.5 rounded shrink-0"
+                      />
+                      <span>أوافق على إنشاء حساب وكيل ذكي مستقل (AI) منفصل عن حسابي يتابع اهتماماتي.</span>
+                    </label>
+                    <label className="flex items-start gap-2 cursor-pointer hover:text-white">
+                      <input
+                        type="checkbox"
+                        checked={mediaReuseConsent}
+                        onChange={e => setMediaReuseConsent(e.target.checked)}
+                        className="accent-[#25F4EE] w-3.5 h-3.5 mt-0.5 rounded shrink-0"
+                      />
+                      <span>أوافق على السماح بإعادة استخدام الصور والصوتيات والمنشورات المنشورة داخل LM.</span>
+                    </label>
                   </div>
 
                   {tooManyWords ? (

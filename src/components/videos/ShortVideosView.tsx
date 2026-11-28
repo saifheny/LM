@@ -317,6 +317,7 @@ export function ShortVideosView({
 
   const [newTitle, setNewTitle] = useState('');
   const [newTags, setNewTags] = useState('');
+  const [trendingHashtags, setTrendingHashtags] = useState<string[]>(['#LM', '#القاهرة', '#تصوير', '#تقنية', '#موسيقى']);
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [uploadedPosterUrl, setUploadedPosterUrl] = useState<string | null>(null);
@@ -504,6 +505,13 @@ export function ShortVideosView({
 
   useEffect(() => {
     loadVideos();
+    apiGet<{ ok: boolean; hashtags: string[] }>('/api/hashtags/trending')
+      .then(res => {
+        if (Array.isArray(res.hashtags) && res.hashtags.length > 0) {
+          setTrendingHashtags(res.hashtags.slice(0, 5));
+        }
+      })
+      .catch(() => {});
     try {
       const staged = localStorage.getItem('lm_pulse_reused_audio');
       if (staged) {
@@ -2759,28 +2767,39 @@ export function ShortVideosView({
                   </div>
                 </div>
 
-                {/* Quick Hashtag Helper Chips + Swap Video */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  {['#LM', '#نبض', '#ترند', '#يومي'].map(tag => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setNewTitle(prev => (prev.includes(tag) ? prev : `${prev.trim()} ${tag}`.trim()))}
-                      className="h-8 px-3 rounded-lg bg-[#1E1F28] hover:bg-[#272936] text-xs font-medium text-[#E4E4E7] flex items-center gap-1 cursor-pointer transition-colors"
-                    >
-                      <Hash className="w-3 h-3 text-[#25F4EE]" />
-                      <span>{tag.slice(1)}</span>
-                    </button>
-                  ))}
-
-                  <button
-                    type="button"
-                    disabled={uploadingVideo}
-                    onClick={() => fileRef.current?.click()}
-                    className="ms-auto h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-[#D4D4D8] cursor-pointer transition-colors disabled:opacity-50"
+                {/* Quiet Horizontally-Scrollable Top-5 Hashtags Strip + Swap Video */}
+                <div className="space-y-2.5">
+                  <div
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+                    style={{ scrollbarWidth: 'none' }}
                   >
-                    {uploadingVideo ? 'جارٍ رفع الفيديو...' : 'تغيير الفيديو'}
-                  </button>
+                    {trendingHashtags.slice(0, 5).map(tag => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() =>
+                          setNewTitle(prev =>
+                            prev.toLowerCase().includes(tag.toLowerCase()) ? prev : `${prev.trim()} ${tag}`.trim().slice(0, 120)
+                          )
+                        }
+                        className="h-7 px-2.5 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-[11px] font-medium text-[#9CA3AF] hover:text-[#25F4EE] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                      >
+                        <Hash className="w-3 h-3 text-[#25F4EE]/75" />
+                        <span>{tag.replace(/^#/, '')}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      disabled={uploadingVideo}
+                      onClick={() => fileRef.current?.click()}
+                      className="h-8 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-[#D4D4D8] cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {uploadingVideo ? 'جارٍ رفع الفيديو...' : 'تغيير الفيديو'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2868,35 +2887,45 @@ export function ShortVideosView({
         </StudioModalOverlay>
       )}
 
-      {/* Interactive Audio Page Bottom Sheet (Shows all Pulse videos sharing this sound + "Use This Sound") */}
+      {/* Full-Screen Frameless Audio Page (No Top Nav / No Bottom Dock — Back Arrow at Top!) */}
       {audioSheetTitle && (
-        <div
-          onClick={() => setAudioSheetTitle(null)}
-          className="fixed inset-0 z-[84] bg-black/68 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
-        >
+        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto">
+          <div
+            style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
+            className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 sticky top-0 bg-[#0B0C10]/95 backdrop-blur-md z-20"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setAudioSheetTitle(null)}
+                title="رجوع"
+                className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+              <span className="text-sm font-bold text-white truncate">صفحة الصوت · LM</span>
+            </div>
+          </div>
+
           <div
             onClick={e => e.stopPropagation()}
-            style={{ paddingBottom: 'max(18px, calc(env(safe-area-inset-bottom) + 12px))' }}
-            className="w-full sm:max-w-[440px] max-h-[75vh] rounded-t-[26px] sm:rounded-[26px] bg-[#161820] border-t sm:border border-white/[0.1] flex flex-col overflow-hidden"
+            style={{ paddingBottom: 'max(22px, calc(env(safe-area-inset-bottom) + 14px))' }}
+            className="max-w-[540px] w-full mx-auto px-4 py-6 flex flex-col gap-5 flex-1"
           >
-            <div className="px-4 pt-3 pb-3.5 border-b border-white/[0.08] space-y-3 shrink-0">
-              <div className="w-10 h-1 rounded-full bg-white/25 mx-auto sm:hidden" />
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-[#222531] border border-white/[0.1] flex items-center justify-center text-[#25F4EE] shrink-0">
-                    <Music2 className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{audioSheetTitle}</div>
-                    <div className="text-[11.5px] text-[#8E8E93] font-mono-num">
-                      {videos.filter(v => (v.audioTitle || 'الصوت الأصلي') === audioSheetTitle).length} فيديو نبض
-                    </div>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/20 to-[#FE2C55]/20 flex items-center justify-center text-[#25F4EE] shrink-0">
+                  <Music2 className="w-7 h-7" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-white truncate">{audioSheetTitle}</div>
+                  <div className="text-xs text-[#8E8E93] font-mono-num mt-0.5">
+                    {videos.filter(v => (v.audioTitle || 'الصوت الأصلي') === audioSheetTitle).length} فيديو نبض
                   </div>
                 </div>
-                <CloseOrbButton size="sm" onClick={() => setAudioSheetTitle(null)} />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -2909,10 +2938,10 @@ export function ShortVideosView({
                     setStudioStep('capture');
                     setUploadOpen(true);
                   }}
-                  className="w-full h-10 rounded-xl bg-[#FE2C55] hover:bg-[#EA284E] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="w-full h-11 rounded-2xl bg-[#FE2C55] hover:bg-[#EA284E] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>استخدم الصوت في نبض</span>
+                  <span>استخدام الصوت في نبض</span>
                 </button>
                 <button
                   type="button"
@@ -2932,7 +2961,7 @@ export function ShortVideosView({
                     setAudioSheetVideo(null);
                     onOpenSocialWithAudio?.();
                   }}
-                  className="w-full h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="w-full h-11 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Music2 className="w-4 h-4 text-[#25F4EE]" />
                   <span>نشر الصوت في المجتمع</span>
@@ -2940,7 +2969,7 @@ export function ShortVideosView({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {videos
                 .filter(v => (v.audioTitle || 'الصوت الأصلي') === audioSheetTitle)
                 .map(vid => (

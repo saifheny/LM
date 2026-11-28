@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UserProfile, ProviderConfig } from './types.ts';
 import { restoreDatabaseSnapshotIfConfigured } from './cloudPersistence.ts';
@@ -527,6 +528,46 @@ export function initDatabase() {
   } catch {
     // column already exists
   }
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN is_ai_account INTEGER DEFAULT 0;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN owner_user_id TEXT;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN ai_consent_accepted INTEGER DEFAULT 1;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN media_reuse_consent INTEGER DEFAULT 1;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE posts ADD COLUMN music_transcript TEXT;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE posts ADD COLUMN media_summary TEXT;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE short_videos ADD COLUMN audio_transcript TEXT;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE short_videos ADD COLUMN video_summary TEXT;');
+  } catch {
+    // column already exists
+  }
 
   // Ensure vertical Live feed has at least 4 rich rooms to swipe through
   const liveCount = (db.prepare('SELECT COUNT(*) as c FROM live_rooms WHERE is_active = 1').get() as { c: number }).c;
@@ -744,6 +785,10 @@ export function mapUserRow(row: Record<string, unknown>): UserProfile {
     pinnedPostId: row.pinned_post_id ? String(row.pinned_post_id) : null,
     isPrivate: Boolean(row.is_private),
     hideOnline: Boolean(row.hide_online),
+    isAiAccount: Boolean(row.is_ai_account),
+    ownerUserId: row.owner_user_id ? String(row.owner_user_id) : null,
+    aiConsentAccepted: row.ai_consent_accepted === undefined || row.ai_consent_accepted === null ? true : Boolean(row.ai_consent_accepted),
+    mediaReuseConsent: row.media_reuse_consent === undefined || row.media_reuse_consent === null ? true : Boolean(row.media_reuse_consent),
     verified: Boolean(row.verified),
     vipTier: 0,
     prioritySupport: false,
@@ -769,6 +814,78 @@ export function mapUserRow(row: Record<string, unknown>): UserProfile {
 }
 
 const PROVIDERS_FILE = path.join(DATA_DIR, 'providers.json');
+const MASTER_KEY_FILE = path.join(DATA_DIR, '.lm_master_key');
+
+const SECRET_PROVIDER_FIELDS: Array<keyof ProviderConfig> = [
+  'geminiApiKey',
+  'openaiApiKey',
+  'anthropicApiKey',
+  'deepseekApiKey',
+  'xaiApiKey',
+  'mistralApiKey',
+  'groqApiKey',
+  'openrouterApiKey',
+  'perplexityApiKey',
+  'togetherApiKey',
+  'cohereApiKey',
+  'huggingfaceApiKey',
+  'livekitApiKey',
+  'livekitApiSecret',
+];
+
+function getMasterKeyBuffer(): Buffer {
+  const envSecret = process.env.LM_MASTER_KEY;
+  if (envSecret && envSecret.trim()) {
+    return crypto.createHash('sha256').update(envSecret.trim()).digest();
+  }
+  if (fs.existsSync(MASTER_KEY_FILE)) {
+    try {
+      const hex = fs.readFileSync(MASTER_KEY_FILE, 'utf-8').trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        return Buffer.from(hex, 'hex');
+      }
+    } catch {
+      // regenerate cleanly below
+    }
+  }
+  const fresh = crypto.randomBytes(32);
+  try {
+    fs.writeFileSync(MASTER_KEY_FILE, fresh.toString('hex'), { encoding: 'utf-8', mode: 0o600 });
+  } catch {
+    fs.writeFileSync(MASTER_KEY_FILE, fresh.toString('hex'), 'utf-8');
+  }
+  return fresh;
+}
+
+function encryptSecretValue(plain: string): string {
+  if (!plain) return '';
+  if (plain.startsWith('enc:v1:')) return plain;
+  const key = getMasterKeyBuffer();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptSecretValue(stored: string): string {
+  if (!stored) return '';
+  if (!stored.startsWith('enc:v1:')) return stored;
+  const parts = stored.split(':');
+  if (parts.length !== 5) return '';
+  try {
+    const key = getMasterKeyBuffer();
+    const iv = Buffer.from(parts[2], 'hex');
+    const tag = Buffer.from(parts[3], 'hex');
+    const data = Buffer.from(parts[4], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const out = Buffer.concat([decipher.update(data), decipher.final()]);
+    return out.toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 export function loadProviderConfig(): ProviderConfig {
   const defaults: ProviderConfig = {
@@ -783,6 +900,7 @@ export function loadProviderConfig(): ProviderConfig {
     perplexityApiKey: process.env.PERPLEXITY_API_KEY || '',
     togetherApiKey: process.env.TOGETHER_API_KEY || '',
     cohereApiKey: process.env.COHERE_API_KEY || '',
+    huggingfaceApiKey: process.env.HF_TOKEN || '',
     ollamaUrl: process.env.OLLAMA_URL || 'http://localhost:11434',
     livekitUrl: process.env.LIVEKIT_URL || '',
     livekitApiKey: process.env.LIVEKIT_API_KEY || '',
@@ -795,8 +913,33 @@ export function loadProviderConfig(): ProviderConfig {
   };
   if (fs.existsSync(PROVIDERS_FILE)) {
     try {
-      const saved = JSON.parse(fs.readFileSync(PROVIDERS_FILE, 'utf-8'));
-      return { ...defaults, ...saved };
+      const saved = JSON.parse(fs.readFileSync(PROVIDERS_FILE, 'utf-8')) as Record<string, string>;
+      const merged: ProviderConfig = { ...defaults };
+      let hasLegacyPlaintextSecret = false;
+      for (const [k, v] of Object.entries(saved)) {
+        if (typeof v !== 'string') continue;
+        const field = k as keyof ProviderConfig;
+        if (SECRET_PROVIDER_FIELDS.includes(field)) {
+          if (v && !v.startsWith('enc:v1:')) hasLegacyPlaintextSecret = true;
+          const plain = decryptSecretValue(v);
+          if (plain) (merged as unknown as Record<string, string>)[field] = plain;
+        } else if (v) {
+          (merged as unknown as Record<string, string>)[field] = v;
+        }
+      }
+      if (hasLegacyPlaintextSecret) {
+        const encryptedDump: Record<string, string> = { ...saved };
+        for (const sf of SECRET_PROVIDER_FIELDS) {
+          const val = String(encryptedDump[sf] || '');
+          if (val) encryptedDump[sf] = encryptSecretValue(val);
+        }
+        try {
+          fs.writeFileSync(PROVIDERS_FILE, JSON.stringify(encryptedDump, null, 2), 'utf-8');
+        } catch {
+          // ignore write error
+        }
+      }
+      return merged;
     } catch {
       return defaults;
     }
@@ -807,6 +950,11 @@ export function loadProviderConfig(): ProviderConfig {
 export function saveProviderConfig(patch: Partial<ProviderConfig>): ProviderConfig {
   const current = loadProviderConfig();
   const next = { ...current, ...patch };
-  fs.writeFileSync(PROVIDERS_FILE, JSON.stringify(next, null, 2), 'utf-8');
+  const serialized: Record<string, string> = { ...(next as unknown as Record<string, string>) };
+  for (const sf of SECRET_PROVIDER_FIELDS) {
+    const val = String(serialized[sf] || '');
+    serialized[sf] = val ? encryptSecretValue(val) : '';
+  }
+  fs.writeFileSync(PROVIDERS_FILE, JSON.stringify(serialized, null, 2), 'utf-8');
   return next;
 }

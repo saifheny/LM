@@ -48,10 +48,31 @@ export function UserAvatar({
   }, [avatarUrl]);
 
   const isNeutralAvatar = avatarUrl === 'lm:neutral';
+  const isAiBotAvatar = typeof avatarUrl === 'string' && avatarUrl.startsWith('lm:ai-bot:');
+  const aiAccent = isAiBotAvatar ? (avatarUrl.split(':')[3] || '#25F4EE') : '#25F4EE';
 
   return (
     <div style={{ width: size, height: size }} className="relative shrink-0 select-none">
-      {isNeutralAvatar ? (
+      {isAiBotAvatar ? (
+        <div
+          style={{
+            width: size,
+            height: size,
+            borderColor: `${aiAccent}55`,
+            boxShadow: `inset 0 0 10px ${aiAccent}22`,
+          }}
+          className="rounded-full border bg-[#0D111A] flex items-center justify-center overflow-hidden"
+        >
+          {/* Distinct Minimal Geometric AI Companion Vector Emblem (NEVER a human face!) */}
+          <svg width={Math.round(size * 0.6)} height={Math.round(size * 0.6)} viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="6" width="16" height="12" rx="5" stroke={aiAccent} strokeWidth="1.9" />
+            <circle cx="9.5" cy="12" r="1.4" fill={aiAccent} />
+            <circle cx="14.5" cy="12" r="1.4" fill={aiAccent} />
+            <path d="M12 2.5V6" stroke={aiAccent} strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="12" cy="2.5" r="1.1" fill="#FFFFFF" />
+          </svg>
+        </div>
+      ) : isNeutralAvatar ? (
         <div
           style={{ width: size, height: size }}
           className="rounded-full border border-white/[0.14] bg-gradient-to-b from-[#23232D] to-[#111117] flex items-center justify-center overflow-hidden shadow-inner"

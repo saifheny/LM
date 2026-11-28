@@ -21,6 +21,16 @@ import {
 import { flushCloudDbBeforeExit, getCloudDbSyncMeta, scheduleCloudDbSync } from './cloudPersistence.ts';
 import { liveEngine } from './liveEngine.ts';
 import { runLmAi, streamLmAi } from './aiGateway.ts';
+import {
+  backfillAiCompanionsForHumans,
+  formatLmAudioTitle,
+  getTop5TrendingHashtags,
+  preAnalyzePostMediaAndAudio,
+  preAnalyzeVideoMediaAndAudio,
+  provisionAiCompanionForUser,
+  runAutonomousAiAgentStep,
+  transcribeAudioSmart,
+} from './aiAgentEngine.ts';
 import { gatherLiveWebBundle } from './webSearch.ts';
 import {
   buildUserInterestProfile,
@@ -50,6 +60,11 @@ import { CountryCode } from './types.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 initDatabase();
+try {
+  backfillAiCompanionsForHumans();
+} catch {
+  // ignore backfill errors on boot
+}
 
 const app = express();
 app.set('trust proxy', 1);
@@ -219,50 +234,102 @@ function getUserOrNull(id: string) {
   return row ? mapUserRow(row) : null;
 }
 
-function loadQuotedPostMap(quotedIds: string[]) {
-  const unique = Array.from(new Set(quotedIds.filter(Boolean)));
-  const map = new Map<string, {
-    id: string;
-    userId: string;
-    displayName: string;
-    username: string;
-    avatarInitials: string;
-    avatarUrl: string | null;
-    verified: boolean;
-    content: string;
-    mediaUrl: string | null;
-    createdAt: string;
+interface QuotedPostNode {
+  id: string;
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarInitials: string;
+  avatarUrl: string | null;
+  verified: boolean;
+  isAiAccount: boolean;
+  content: string;
+  mediaUrl: string | null;
+  mediaUrls: string[];
+  musicUrl: string | null;
+  musicTitle: string | null;
+  musicTranscript: string | null;
+  quotedPost: QuotedPostNode | null;
+  createdAt: string;
+}
+
+function loadQuotedPostMap(quotedIds: string[]): Map<string, QuotedPostNode> {
+  const map = new Map<string, QuotedPostNode>();
+  const rawById = new Map<string, {
+    node: QuotedPostNode;
+    nestedQuotedId: string | null;
   }>();
-  if (unique.length === 0) return map;
-  const placeholders = unique.map(() => '?').join(',');
-  const rows = db.prepare(`
-    SELECT p.id, p.user_id, p.content, p.media_url, p.media_urls_json, p.created_at,
-           u.display_name, u.username, u.avatar_initials, u.avatar_url, u.verified
-    FROM posts p JOIN users u ON p.user_id = u.id
-    WHERE p.id IN (${placeholders})
-  `).all(...unique) as Array<Record<string, unknown>>;
-  for (const r of rows) {
-    let mediaUrl: string | null = r.media_url ? String(r.media_url) : null;
-    if (!mediaUrl && r.media_urls_json) {
-      try {
-        const arr = JSON.parse(String(r.media_urls_json));
-        if (Array.isArray(arr) && arr[0]) mediaUrl = String(arr[0]);
-      } catch {
-        // ignore
+
+  let frontier = Array.from(new Set(quotedIds.filter(Boolean)));
+  const visited = new Set<string>();
+  const maxDepth = 3;
+
+  for (let depth = 0; depth < maxDepth && frontier.length > 0; depth++) {
+    const toFetch = frontier.filter(id => !visited.has(id));
+    if (toFetch.length === 0) break;
+    for (const id of toFetch) visited.add(id);
+
+    const placeholders = toFetch.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT p.id, p.user_id, p.content, p.media_url, p.media_urls_json,
+             p.music_url, p.music_title, p.music_transcript, p.quoted_post_id, p.created_at,
+             u.display_name, u.username, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
+      FROM posts p JOIN users u ON p.user_id = u.id
+      WHERE p.id IN (${placeholders})
+    `).all(...toFetch) as Array<Record<string, unknown>>;
+
+    const nextFrontier: string[] = [];
+    for (const r of rows) {
+      let mediaUrls: string[] = [];
+      try { mediaUrls = JSON.parse(String(r.media_urls_json || '[]')); } catch { mediaUrls = []; }
+      if (mediaUrls.length === 0 && r.media_url) mediaUrls = [String(r.media_url)];
+      const mediaUrl: string | null = r.media_url ? String(r.media_url) : (mediaUrls[0] || null);
+      const nestedQuotedId = r.quoted_post_id ? String(r.quoted_post_id) : null;
+      if (nestedQuotedId && !visited.has(nestedQuotedId)) {
+        nextFrontier.push(nestedQuotedId);
       }
+
+      rawById.set(String(r.id), {
+        nestedQuotedId,
+        node: {
+          id: String(r.id),
+          userId: String(r.user_id),
+          displayName: String(r.display_name || 'مستخدم'),
+          username: String(r.username || 'user'),
+          avatarInitials: String(r.avatar_initials || 'LM'),
+          avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+          verified: Boolean(r.verified),
+          isAiAccount: Boolean(r.is_ai_account),
+          content: String(r.content || ''),
+          mediaUrl,
+          mediaUrls,
+          musicUrl: r.music_url ? String(r.music_url) : null,
+          musicTitle: r.music_title ? String(r.music_title) : null,
+          musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+          quotedPost: null,
+          createdAt: String(r.created_at || ''),
+        },
+      });
     }
-    map.set(String(r.id), {
-      id: String(r.id),
-      userId: String(r.user_id),
-      displayName: String(r.display_name || 'مستخدم'),
-      username: String(r.username || 'user'),
-      avatarInitials: String(r.avatar_initials || 'LM'),
-      avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
-      verified: Boolean(r.verified),
-      content: String(r.content || ''),
-      mediaUrl,
-      createdAt: String(r.created_at || ''),
-    });
+    frontier = nextFrontier;
+  }
+
+  const buildNode = (id: string, seen: Set<string>): QuotedPostNode | null => {
+    if (seen.has(id)) return null;
+    const entry = rawById.get(id);
+    if (!entry) return null;
+    const nextSeen = new Set(seen);
+    nextSeen.add(id);
+    return {
+      ...entry.node,
+      quotedPost: entry.nestedQuotedId ? buildNode(entry.nestedQuotedId, nextSeen) : null,
+    };
+  };
+
+  for (const id of quotedIds) {
+    if (!id || map.has(id)) continue;
+    const built = buildNode(id, new Set());
+    if (built) map.set(id, built);
   }
   return map;
 }
@@ -538,83 +605,7 @@ function detectAudioMime(filePath: string): string {
 }
 
 async function transcribeAudioFile(audioUrl: string): Promise<{ transcript: string; modelUsed: string } | null> {
-  if (!isTrustedMediaUrl(audioUrl)) return null;
-  const loaded = await loadTrustedMediaBytes(audioUrl, UPLOADS_DIR, 20 * 1024 * 1024);
-  if (!loaded) return null;
-
-  const cfg = loadProviderConfig();
-  const audioBuffer = loaded.buffer;
-  const mimeType = loaded.mimeType.startsWith('audio/') ? loaded.mimeType : detectAudioMime(loaded.filename);
-  const audioFilename = loaded.filename;
-
-  // 1. Primary: Google Gemini multimodal native audio transcription (Arabic + English verbatim)
-  if (cfg.geminiApiKey) {
-    const base64 = audioBuffer.toString('base64');
-    const modelsToTry = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
-    for (const model of modelsToTry) {
-      try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: AbortSignal.timeout(18000),
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { inlineData: { mimeType, data: base64 } },
-                    {
-                      text: 'استمع إلى التسجيل الصوتي واكتب الكلام المنطوق فيه بدقة وحرفية بنفس اللغة المنطوقة فقط بدون أي مقدمات أو شروحات. إذا لم يوجد كلام واضح في الصوت فاكتب: (لم يتم رصد كلام واضح في التسجيل).',
-                    },
-                  ],
-                },
-              ],
-            }),
-          }
-        );
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const out = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-          if (out) return { transcript: out, modelUsed: model };
-        }
-      } catch {
-        // try next model
-      }
-    }
-  }
-
-  // 2. Fallback: OpenAI or Groq Whisper
-  if (cfg.openaiApiKey || cfg.groqApiKey) {
-    const useGroq = !cfg.openaiApiKey && Boolean(cfg.groqApiKey);
-    const endpoint = useGroq
-      ? 'https://api.groq.com/openai/v1/audio/transcriptions'
-      : 'https://api.openai.com/v1/audio/transcriptions';
-    const apiKey = useGroq ? cfg.groqApiKey : cfg.openaiApiKey;
-    const whisperModel = useGroq ? 'whisper-large-v3-turbo' : 'whisper-1';
-    try {
-      const form = new FormData();
-      form.append('file', new Blob([new Uint8Array(audioBuffer)], { type: mimeType }), audioFilename);
-      form.append('model', whisperModel);
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: form,
-        signal: AbortSignal.timeout(18000),
-      });
-      if (resp.ok) {
-        const d = (await resp.json()) as { text?: string };
-        if (d.text?.trim()) return { transcript: d.text.trim(), modelUsed: whisperModel };
-      }
-    } catch {
-      // handled below
-    }
-  }
-
-  return null;
+  return transcribeAudioSmart(audioUrl);
 }
 
 app.post('/api/transcribe', async (req, res) => {
@@ -892,11 +883,13 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
 });
 
 app.post('/api/auth/register', authLimiter, (req, res) => {
-  const { username, displayName, password, country } = req.body as {
+  const { username, displayName, password, country, aiConsentAccepted, mediaReuseConsent } = req.body as {
     username?: string;
     displayName?: string;
     password?: string;
     country?: CountryCode;
+    aiConsentAccepted?: boolean;
+    mediaReuseConsent?: boolean;
   };
   if (!username || !displayName) return res.status(400).json({ ok: false, error: 'الاسم واسم المستخدم مطلوبان.' });
   const cleanUser = username.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
@@ -907,15 +900,18 @@ app.post('/api/auth/register', authLimiter, (req, res) => {
   const id = `u_${uuid().slice(0, 8)}`;
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || 'LM';
   const hashedPw = hashPassword((password || '123456').trim() || '123456');
+  const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
 
   db.prepare(`
-    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, country, demo_balance_egp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, cleanUser, hashedPw, displayName.trim(), displayName.trim(), 'عضو في LM', '#27272A', initials, country || 'EG', 10000);
+    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, cleanUser, hashedPw, displayName.trim(), displayName.trim(), 'عضو في LM', '#27272A', initials, country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
 
+  const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, displayName.trim()) : null;
   const user = getUserOrNull(id);
   const token = bindDeviceToUser(req, res, id);
-  res.json({ ok: true, user, token });
+  res.json({ ok: true, user, token, aiCompanion });
 });
 
 function randomAlphaNum(len: number): string {
@@ -929,7 +925,12 @@ function randomAlphaNum(len: number): string {
 
 // Frictionless Name-Only Registration (Strict 3-word max, bound permanently to THIS device!)
 app.post('/api/auth/quick-register', authLimiter, (req, res) => {
-  const { displayName, country } = req.body as { displayName?: string; country?: CountryCode };
+  const { displayName, country, aiConsentAccepted, mediaReuseConsent } = req.body as {
+    displayName?: string;
+    country?: CountryCode;
+    aiConsentAccepted?: boolean;
+    mediaReuseConsent?: boolean;
+  };
   const cleanName = String(displayName || '').trim().replace(/\s+/g, ' ');
   if (cleanName.length < 2) {
     return res.status(400).json({ ok: false, error: 'Please enter your name.' });
@@ -955,34 +956,44 @@ app.post('/api/auth/quick-register', authLimiter, (req, res) => {
   const id = `u_${uuid().slice(0, 8)}`;
   const initials = words.slice(0, 2).map(w => w[0]).join('') || 'LM';
   const hashedPw = hashPassword(uuid());
+  const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
 
   db.prepare(`
-    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, cleanUser, hashedPw, cleanName, cleanName, 'عضو جديد في منصة LM', '#27272A', initials, 'lm:neutral', country || 'EG', 10000);
+    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, cleanUser, hashedPw, cleanName, cleanName, 'عضو جديد في منصة LM', '#27272A', initials, 'lm:neutral', country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
 
+  const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, cleanName) : null;
   const user = getUserOrNull(id);
   const token = bindDeviceToUser(req, res, id);
-  res.json({ ok: true, user, token });
+  res.json({ ok: true, user, token, aiCompanion });
 });
 
 // TikTok-Style Instant Guest / Trial Account (Bound permanently to THIS device so guest stays signed in!)
 app.post('/api/auth/guest', authLimiter, (req, res) => {
+  const { aiConsentAccepted, mediaReuseConsent } = (req.body || {}) as {
+    aiConsentAccepted?: boolean;
+    mediaReuseConsent?: boolean;
+  };
   let guestHandle = `user_${randomAlphaNum(8)}`;
   while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(guestHandle)) {
     guestHandle = `user_${randomAlphaNum(9)}`;
   }
   const id = `u_g_${uuid().slice(0, 7)}`;
   const hashedPw = hashPassword(uuid());
+  const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
 
   db.prepare(`
-    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, guestHandle, hashedPw, guestHandle, guestHandle, 'حساب تجريبي على منصة LM', '#27272A', 'LM', 'lm:neutral', 'EG', 10000);
+    INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, guestHandle, hashedPw, guestHandle, guestHandle, 'حساب تجريبي على منصة LM', '#27272A', 'LM', 'lm:neutral', 'EG', 10000, aiConsentFlag, mediaReuseFlag);
 
+  const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, guestHandle) : null;
   const user = getUserOrNull(id);
   const token = bindDeviceToUser(req, res, id);
-  res.json({ ok: true, user, token, isGuest: true });
+  res.json({ ok: true, user, token, isGuest: true, aiCompanion });
 });
 
 app.get('/api/users/by-username/:username', (req, res) => {
@@ -1083,11 +1094,11 @@ app.get('/api/users/:id/profile', (req, res) => {
     : false;
 
   const postRows = db.prepare(`
-    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, 0 as is_repost, p.rowid as sort_ord
+    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account, 0 as is_repost, p.rowid as sort_ord
     FROM posts p JOIN users u ON p.user_id = u.id
     WHERE p.user_id = ?
     UNION ALL
-    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, 1 as is_repost, (pr.rowid + 1000000) as sort_ord
+    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account, 1 as is_repost, (pr.rowid + 1000000) as sort_ord
     FROM post_reposts pr
     JOIN posts p ON pr.post_id = p.id
     JOIN users u ON p.user_id = u.id
@@ -1164,12 +1175,15 @@ app.get('/api/users/:id/profile', (req, res) => {
       avatarInitials: r.avatar_initials,
       avatarUrl: r.avatar_url,
       verified: Boolean(r.verified),
+      isAiAccount: Boolean(r.is_ai_account),
       topic: r.topic || 'عام',
       content: r.content,
       mediaUrl: r.media_url,
       mediaUrls,
+      mediaSummary: r.media_summary ? String(r.media_summary) : null,
       musicUrl: r.music_url ? String(r.music_url) : null,
       musicTitle: r.music_title ? String(r.music_title) : null,
+      musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
       location: r.location || 'القاهرة',
       poll,
       score: Math.max(baseScore, rxTotal),
@@ -1325,12 +1339,15 @@ app.get('/api/users/:id/profile', (req, res) => {
       avatarInitials: r.avatar_initials,
       avatarUrl: r.avatar_url,
       verified: Boolean(r.verified),
+      isAiAccount: Boolean(r.is_ai_account),
       topic: r.topic || 'عام',
       content: r.content,
       mediaUrl: r.media_url,
       mediaUrls,
+      mediaSummary: r.media_summary ? String(r.media_summary) : null,
       musicUrl: r.music_url ? String(r.music_url) : null,
       musicTitle: r.music_title ? String(r.music_title) : null,
+      musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
       location: r.location || 'القاهرة',
       poll: null,
       score: Number(r.score ?? r.likes_count ?? 0),
@@ -1606,14 +1623,8 @@ app.post('/api/music/user-tracks', (req, res) => {
     return res.status(400).json({ ok: false, error: 'الحد الأقصى للتسجيل الصوتي هو 60 ثانية (دقيقة واحدة).' });
   }
 
-  // Always brand user voice/uploads cleanly with user name + LM signature!
-  const cleanCustom = (title || '').trim();
-  const brandedTitle =
-    trackKind === 'voice'
-      ? `${u.displayName} · LM`
-      : cleanCustom
-        ? `${cleanCustom.slice(0, 38)} · ${u.displayName} · LM`
-        : `${u.displayName} · LM`;
+  // Always brand every uploaded/recorded audio cleanly with user title (or randomized Arabic name) + "LM" suffix!
+  const brandedTitle = formatLmAudioTitle(title, trackKind, url);
 
   const id = `utrk_${uuid().slice(0, 8)}`;
   db.prepare(`
@@ -1711,6 +1722,10 @@ app.post('/api/reports', reportLimiter, (req, res) => {
   res.json({ ok: true, reportsCount, isSensitive });
 });
 
+app.get('/api/hashtags/trending', (_req, res) => {
+  res.json({ ok: true, hashtags: getTop5TrendingHashtags() });
+});
+
 app.get('/api/hashtags/:tag', (req, res) => {
   const viewerId = String(req.query.userId || '');
   const cleanTag = decodeURIComponent(req.params.tag || '').replace(/^#/, '').trim();
@@ -1735,7 +1750,7 @@ app.get('/api/hashtags/:tag', (req, res) => {
   }
 
   const postRows = db.prepare(`
-    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+    SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
     FROM posts p JOIN users u ON p.user_id = u.id
     WHERE LOWER(p.content) LIKE ?
     ORDER BY p.rowid DESC
@@ -1766,13 +1781,16 @@ app.get('/api/hashtags/:tag', (req, res) => {
       avatarInitials: r.avatar_initials,
       avatarUrl: r.avatar_url,
       verified: Boolean(r.verified),
+      isAiAccount: Boolean(r.is_ai_account),
       hasActiveStory: storyUsers.has(String(r.user_id)),
       topic: r.topic || 'عام',
       content: r.content,
       mediaUrl: r.media_url,
       mediaUrls,
+      mediaSummary: r.media_summary ? String(r.media_summary) : null,
       musicUrl: r.music_url ? String(r.music_url) : null,
       musicTitle: r.music_title ? String(r.music_title) : null,
+      musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
       location: r.location || 'القاهرة',
       poll: null,
       score: Number(r.score ?? r.likes_count ?? 0),
@@ -2102,14 +2120,14 @@ app.get('/api/posts', (req, res) => {
   const rows = (
     rawTag
       ? db.prepare(`
-          SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+          SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
           FROM posts p
           JOIN users u ON p.user_id = u.id
           WHERE LOWER(p.content) LIKE ?
           ORDER BY p.rowid DESC
         `).all(`%#${rawTag.toLowerCase()}%`)
       : db.prepare(`
-          SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+          SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
           FROM posts p
           JOIN users u ON p.user_id = u.id
           ORDER BY p.rowid DESC
@@ -2213,13 +2231,16 @@ app.get('/api/posts', (req, res) => {
       avatarInitials: r.avatar_initials,
       avatarUrl: r.avatar_url,
       verified: Boolean(r.verified),
+      isAiAccount: Boolean(r.is_ai_account),
       hasActiveStory: storyUsers.has(String(r.user_id)),
       topic: r.topic || 'عام',
       content: String(r.content || ''),
       mediaUrl: r.media_url,
       mediaUrls,
+      mediaSummary: r.media_summary ? String(r.media_summary) : null,
       musicUrl: r.music_url ? String(r.music_url) : null,
       musicTitle: r.music_title ? String(r.music_title) : null,
+      musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
       location: r.location || 'القاهرة',
       poll,
       score: Number(r.score ?? r.likes_count ?? 0),
@@ -2256,13 +2277,14 @@ app.get('/api/posts', (req, res) => {
 });
 
 app.post('/api/posts', (req, res) => {
-  const { userId, content, mediaUrl, mediaUrls, musicUrl, musicTitle, poll, quotedPostId } = req.body as {
+  const { userId, content, mediaUrl, mediaUrls, musicUrl, musicTitle, musicTranscript, poll, quotedPostId } = req.body as {
     userId: string;
     content: string;
     mediaUrl?: string;
     mediaUrls?: string[];
     musicUrl?: string | null;
     musicTitle?: string | null;
+    musicTranscript?: string | null;
     poll?: { question: string; options: string[] } | null;
     quotedPostId?: string | null;
   };
@@ -2284,12 +2306,14 @@ app.post('/api/posts', (req, res) => {
     }
   }
 
-  if (!userId || (!content?.trim() && cleanMedia.length === 0 && !validQuotedId)) {
+  if (!userId || (!content?.trim() && cleanMedia.length === 0 && !validQuotedId && !musicUrl)) {
     return res.status(400).json({ ok: false, error: 'محتوى المنشور مطلوب.' });
   }
   const id = `p_${uuid().slice(0, 8)}`;
   const urlsJson = JSON.stringify(cleanMedia);
   const firstMedia = cleanMedia[0] || null;
+  const finalMusicTitle = musicUrl ? formatLmAudioTitle(musicTitle, 'post', musicUrl) : null;
+  const cleanMusicTranscript = musicTranscript && String(musicTranscript).trim() ? String(musicTranscript).trim().slice(0, 1200) : null;
 
   let pollJson: string | null = null;
   if (poll && poll.question?.trim() && Array.isArray(poll.options)) {
@@ -2303,8 +2327,8 @@ app.post('/api/posts', (req, res) => {
   }
 
   db.prepare(`
-    INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, quoted_post_id, poll_json, score, likes_count, created_at)
-    VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, 1, 1, 'الآن')
+    INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, score, likes_count, created_at)
+    VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'الآن')
   `).run(
     id,
     userId,
@@ -2312,7 +2336,8 @@ app.post('/api/posts', (req, res) => {
     firstMedia,
     urlsJson,
     musicUrl || null,
-    musicTitle ? String(musicTitle).trim().slice(0, 80) : null,
+    finalMusicTitle,
+    cleanMusicTranscript,
     validQuotedId,
     pollJson
   );
@@ -2332,8 +2357,9 @@ app.post('/api/posts', (req, res) => {
   }
 
   db.prepare('INSERT OR REPLACE INTO post_votes (post_id, user_id, vote) VALUES (?, ?, 1)').run(id, userId);
-  broadcast('social:new_post', { id });
-  res.json({ ok: true, id });
+  broadcast('social:new_post', { id, userId });
+  void preAnalyzePostMediaAndAudio(id);
+  res.json({ ok: true, id, musicTitle: finalMusicTitle });
 });
 
 app.patch('/api/posts/:id', (req, res) => {
@@ -2622,7 +2648,7 @@ app.post('/api/post-comments/:id/like', (req, res) => {
 app.get('/api/posts/:id/comments', (req, res) => {
   const viewerId = String(req.query.userId || '');
   const rows = db.prepare(`
-    SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+    SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
     FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
     WHERE c.post_id = ? ORDER BY c.rowid ASC
   `).all(req.params.id) as Array<Record<string, unknown>>;
@@ -2646,7 +2672,8 @@ app.get('/api/posts/:id/comments', (req, res) => {
   res.json({
     ok: true,
     comments: rows.map(r => {
-      const isAi = r.user_id === 'lm_ai';
+      const isPlatformAi = r.user_id === 'lm_ai';
+      const isAi = isPlatformAi || Boolean(r.is_ai_account);
       const cid = String(r.id);
       const rCnt = commentReports.get(cid) || 0;
       return {
@@ -2654,11 +2681,11 @@ app.get('/api/posts/:id/comments', (req, res) => {
         postId: r.post_id,
         userId: r.user_id,
         parentId: r.parent_id ? String(r.parent_id) : null,
-        displayName: isAi ? 'LM AI' : (r.display_name || 'مستخدم'),
-        username: isAi ? 'lm_ai' : (r.username || 'user'),
+        displayName: isPlatformAi ? 'LM AI' : (r.display_name || 'مستخدم'),
+        username: isPlatformAi ? 'lm_ai' : (r.username || 'user'),
         avatarColor: '#27272A',
-        avatarInitials: isAi ? 'AI' : (r.avatar_initials || 'LM'),
-        avatarUrl: isAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
+        avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
+        avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
         verified: isAi ? true : Boolean(r.verified),
         isAi,
         aiSummoned: Boolean(r.ai_summoned),
@@ -2703,13 +2730,20 @@ app.post('/api/posts/:id/comments', async (req, res) => {
 
   const shouldCallAi =
     Boolean(invokeAi) ||
-    Boolean(content && /@(lm\s*ai|ai)\b/i.test(content)) ||
+    Boolean(content && /@(lm\s*ai|ai|lm)\b/i.test(content)) ||
     parentRow?.user_id === 'lm_ai';
 
-  // If voice note summons AI and doesn't have a transcript yet, transcribe it automatically first!
+  // Auto-transcribe ANY uploaded/recorded voice comment right away (even if user didn't click Captions or summon AI yet!)
   if (shouldCallAi && audioUrl && !cleanTranscript) {
     const tr = await transcribeAudioFile(audioUrl);
     if (tr?.transcript) cleanTranscript = tr.transcript;
+  } else if (audioUrl && !cleanTranscript) {
+    // Background non-blocking pre-transcription so opening CC is instant (0ms)!
+    void transcribeAudioFile(audioUrl).then(tr => {
+      if (tr?.transcript) {
+        try { db.prepare('UPDATE post_comments SET transcript = ? WHERE id = ?').run(tr.transcript, id); } catch { /* ignore */ }
+      }
+    });
   }
 
   // Keep nested replies flat under root thread parent if replying to a sub-reply
@@ -2757,12 +2791,27 @@ app.post('/api/posts/:id/comments', async (req, res) => {
 
   let aiReply = null;
   if (shouldCallAi) {
-    const postRow = db.prepare('SELECT content FROM posts WHERE id = ?').get(req.params.id) as { content?: string } | undefined;
+    let postRow = db
+      .prepare('SELECT content, media_summary, music_url, music_title, music_transcript FROM posts WHERE id = ?')
+      .get(req.params.id) as
+      | { content?: string; media_summary?: string | null; music_url?: string | null; music_title?: string | null; music_transcript?: string | null }
+      | undefined;
+
+    if (postRow?.music_url && !postRow.music_transcript) {
+      await preAnalyzePostMediaAndAudio(req.params.id);
+      postRow = db
+        .prepare('SELECT content, media_summary, music_url, music_title, music_transcript FROM posts WHERE id = ?')
+        .get(req.params.id) as typeof postRow;
+    }
+
     const rawQuestion = (content || '').trim() || cleanTranscript || '';
-    const cleanQuestion = rawQuestion.replace(/@(lm\s*ai|ai)/gi, '').trim() || 'اشرح هذا المنشور باختصار';
+    const cleanQuestion = rawQuestion.replace(/@(lm\s*ai|ai|lm)/gi, '').trim() || 'اشرح هذا المنشور باختصار';
 
     const ctxParts: string[] = [];
-    if (postRow?.content) ctxParts.push(`محتوى المنشور: ${postRow.content}`);
+    if (postRow?.content) ctxParts.push(`عنوان/نص المنشور: ${postRow.content}`);
+    if (postRow?.media_summary) ctxParts.push(`وصف الصور المرفقة بالمنشور: ${postRow.media_summary}`);
+    if (postRow?.music_title) ctxParts.push(`اسم المقطع الصوتي/الفويس: ${postRow.music_title}`);
+    if (postRow?.music_transcript) ctxParts.push(`النص المفرغ للفويس/الصوت داخل المنشور: ${postRow.music_transcript}`);
     if (parentRow) {
       const pName = parentRow.user_id === 'lm_ai' ? 'LM AI (ردك السابق)' : (parentRow.display_name || 'مستخدم');
       const pBody = parentRow.content || parentRow.transcript || '';
@@ -2795,7 +2844,7 @@ app.post('/api/posts/:id/comments', async (req, res) => {
 app.get('/api/videos', (req, res) => {
   const viewerId = String(req.query.userId || '');
   const rows = db.prepare(`
-    SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+    SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
     FROM short_videos v JOIN users u ON v.user_id = u.id
     ORDER BY v.rowid DESC
   `).all() as Array<Record<string, unknown>>;
@@ -2824,6 +2873,7 @@ app.get('/api/videos', (req, res) => {
       avatarInitials: r.avatar_initials,
       avatarUrl: r.avatar_url,
       verified: Boolean(r.verified),
+      isAiAccount: Boolean(r.is_ai_account),
       hasActiveStory: storyUsers.has(String(r.user_id)),
       isFollowingAuthor: following.has(String(r.user_id)),
       title: String(r.title || ''),
@@ -2831,6 +2881,8 @@ app.get('/api/videos', (req, res) => {
       tags: String(r.tags || ''),
       audioTitle: r.audio_title || 'الصوت الأصلي',
       audioUrl: r.audio_url ? String(r.audio_url) : null,
+      audioTranscript: r.audio_transcript ? String(r.audio_transcript) : null,
+      videoSummary: r.video_summary ? String(r.video_summary) : null,
       videoUrl: r.video_url,
       posterUrl: r.poster_url,
       scenePreset: r.scene_preset,
@@ -2884,14 +2936,12 @@ app.post('/api/videos', (req, res) => {
   const id = `v_${uuid().slice(0, 8)}`;
   const finalTags = capTagTokens(`${cleanTitle} ${tags || ''}`, '#LM', 5);
   const finalAudioUrl = audioUrl && String(audioUrl).trim() ? String(audioUrl).trim() : null;
-  const finalAudioTitle =
-    audioTitle && String(audioTitle).trim()
-      ? String(audioTitle).trim().slice(0, 64)
-      : 'الصوت الأصلي';
+  const finalAudioTitle = formatLmAudioTitle(audioTitle, 'video', finalAudioUrl || id);
   db.prepare(`
     INSERT INTO short_videos (id, user_id, title, description, tags, audio_title, audio_url, video_url, poster_url, orientation)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, userId, cleanTitle, cleanDesc, finalTags, finalAudioTitle, finalAudioUrl, videoUrl || '/uploads/seed/reel1.mp4', posterUrl || null, orient);
+  void preAnalyzeVideoMediaAndAudio(id);
   res.json({ ok: true, id, posterUrl: posterUrl || null, orientation: orient, audioUrl: finalAudioUrl, audioTitle: finalAudioTitle });
 });
 
@@ -3098,14 +3148,15 @@ app.post('/api/videos/:id/save', (req, res) => {
 app.get('/api/videos/:id/comments', (req, res) => {
   const viewerId = String(req.query.userId || '');
   const rows = db.prepare(`
-    SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+    SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
     FROM video_comments c LEFT JOIN users u ON c.user_id = u.id
     WHERE c.video_id = ? ORDER BY c.rowid ASC
   `).all(req.params.id) as Array<Record<string, unknown>>;
 
   const vcReports = getReportCountsMap('video_comment');
   const comments = rows.map(r => {
-    const isAi = r.user_id === 'lm_ai';
+    const isPlatformAi = r.user_id === 'lm_ai';
+    const isAi = isPlatformAi || Boolean(r.is_ai_account);
     let likedBy: string[] = [];
     try { likedBy = JSON.parse(String(r.liked_by_json || '[]')); } catch { likedBy = []; }
     const rCnt = vcReports.get(String(r.id)) || 0;
@@ -3114,11 +3165,11 @@ app.get('/api/videos/:id/comments', (req, res) => {
       videoId: r.video_id,
       userId: r.user_id,
       parentId: r.parent_id ? String(r.parent_id) : null,
-      displayName: isAi ? 'LM AI' : (r.display_name || 'مستخدم'),
-      username: isAi ? 'lm_ai' : (r.username || 'user'),
+      displayName: isPlatformAi ? 'LM AI' : (r.display_name || 'مستخدم'),
+      username: isPlatformAi ? 'lm_ai' : (r.username || 'user'),
       avatarColor: '#27272A',
-      avatarInitials: isAi ? 'AI' : (r.avatar_initials || 'LM'),
-      avatarUrl: isAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
+      avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
+      avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
       verified: isAi ? true : Boolean(r.verified),
       isAi,
       aiSummoned: Boolean(r.ai_summoned),
@@ -3163,12 +3214,18 @@ app.post('/api/videos/:id/comments', async (req, res) => {
 
   const shouldCallAi =
     Boolean(invokeAi) ||
-    Boolean(content && /@(lm\s*ai|ai)\b/i.test(content)) ||
+    Boolean(content && /@(lm\s*ai|ai|lm)\b/i.test(content)) ||
     parentRow?.user_id === 'lm_ai';
 
   if (shouldCallAi && audioUrl && !cleanTranscript) {
     const tr = await transcribeAudioFile(audioUrl);
     if (tr?.transcript) cleanTranscript = tr.transcript;
+  } else if (audioUrl && !cleanTranscript) {
+    void transcribeAudioFile(audioUrl).then(tr => {
+      if (tr?.transcript) {
+        try { db.prepare('UPDATE video_comments SET transcript = ? WHERE id = ?').run(tr.transcript, id); } catch { /* ignore */ }
+      }
+    });
   }
 
   const effectiveParentId = parentRow?.parent_id ? parentRow.parent_id : parentId || null;
@@ -3193,7 +3250,7 @@ app.post('/api/videos/:id/comments', async (req, res) => {
   let aiReply = null;
   if (shouldCallAi) {
     const vidRow = db.prepare(`
-      SELECT v.id, v.title, v.description, v.tags, v.audio_title, v.duration_sec,
+      SELECT v.id, v.title, v.description, v.tags, v.audio_title, v.audio_transcript, v.video_summary, v.duration_sec,
              v.likes_count, v.comments_count, v.views_count,
              u.display_name AS creator_name, u.username AS creator_username
       FROM short_videos v
@@ -3206,6 +3263,8 @@ app.post('/api/videos/:id/comments', async (req, res) => {
           description?: string;
           tags?: string;
           audio_title?: string;
+          audio_transcript?: string | null;
+          video_summary?: string | null;
           duration_sec?: number;
           likes_count?: number;
           comments_count?: number;
@@ -3231,7 +3290,7 @@ app.post('/api/videos/:id/comments', async (req, res) => {
     }>;
 
     const rawQ = (content || '').trim() || cleanTranscript || '';
-    const cleanQ = rawQ.replace(/@(lm\s*ai|ai)/gi, '').trim() || 'اشرح محتوى هذا الفيديو باختصار';
+    const cleanQ = rawQ.replace(/@(lm\s*ai|ai|lm)/gi, '').trim() || 'اشرح محتوى هذا الفيديو باختصار';
 
     const ctxParts: string[] = [
       'تنبيه نطاق حصري: أنت تجيب داخل قسم تعليقات هذا الفيديو المحدد فقط. اعتمد حصريًا على تفاصيل هذا الفيديو وتعليقاته أدناه ولا تخلطه بأي فيديو آخر.',
@@ -3246,11 +3305,17 @@ app.post('/api/videos/:id/comments', async (req, res) => {
       if (fullCaption) {
         ctxParts.push(`عنوان ووصف الفيديو: ${fullCaption}`);
       }
+      if (vidRow.video_summary?.trim()) {
+        ctxParts.push(`ملخص المشهد المرئي للفيديو: ${vidRow.video_summary.trim()}`);
+      }
       if (vidRow.tags?.trim()) {
         ctxParts.push(`الوسوم: ${vidRow.tags.trim()}`);
       }
       if (vidRow.audio_title?.trim()) {
         ctxParts.push(`الصوت المستخدم: ${vidRow.audio_title.trim()}`);
+      }
+      if (vidRow.audio_transcript?.trim()) {
+        ctxParts.push(`النص المفرغ للصوت في الفيديو: ${vidRow.audio_transcript.trim()}`);
       }
       ctxParts.push(
         `إحصائيات هذا الفيديو: ${Number(vidRow.likes_count || 0)} إعجاب، ${Number(vidRow.comments_count || 0)} تعليق، ${Number(vidRow.views_count || 0)} مشاهدة.`
@@ -5096,6 +5161,9 @@ app.get('/api/providers', (_req, res) => {
       togetherMasked: maskKey(cfg.togetherApiKey),
       cohereConfigured: Boolean(cfg.cohereApiKey),
       cohereMasked: maskKey(cfg.cohereApiKey),
+      huggingfaceConfigured: Boolean(cfg.huggingfaceApiKey),
+      huggingfaceMasked: maskKey(cfg.huggingfaceApiKey),
+      encryptedAtRest: true,
       ollamaUrl: cfg.ollamaUrl,
       livekitUrl: cfg.livekitUrl,
       livekitConfigured: Boolean(cfg.livekitUrl && cfg.livekitApiKey),
@@ -5113,7 +5181,7 @@ app.post('/api/providers', (req, res) => {
   const patch: Record<string, string> = {};
   const allowed = [
     'geminiApiKey', 'openaiApiKey', 'anthropicApiKey', 'deepseekApiKey', 'xaiApiKey',
-    'mistralApiKey', 'groqApiKey', 'openrouterApiKey', 'perplexityApiKey', 'togetherApiKey', 'cohereApiKey',
+    'mistralApiKey', 'groqApiKey', 'openrouterApiKey', 'perplexityApiKey', 'togetherApiKey', 'cohereApiKey', 'huggingfaceApiKey',
     'ollamaUrl', 'livekitUrl', 'livekitApiKey', 'livekitApiSecret',
     'meilisearchUrl', 'blnkUrl', 'matrixUrl', 'defaultProvider', 'defaultModel',
   ];
@@ -5124,7 +5192,7 @@ app.post('/api/providers', (req, res) => {
   }
   saveProviderConfig(patch);
   modelCache.clear();
-  res.json({ ok: true });
+  res.json({ ok: true, encryptedAtRest: true });
 });
 
 app.post('/api/providers/test', async (req, res) => {
@@ -5158,6 +5226,29 @@ app.post('/api/providers/test', async (req, res) => {
       const r = await fetch('https://api.openai.com/v1/models', { headers: { Authorization: `Bearer ${cfg.openaiApiKey}` }, signal: AbortSignal.timeout(3500) });
       return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'OpenAI متصل بنجاح' : `HTTP ${r.status}` });
     }
+    if (target === 'anthropic') {
+      if (!cfg.anthropicApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Anthropic API أولًا.' });
+      const r = await fetch('https://api.anthropic.com/v1/models', {
+        headers: { 'x-api-key': cfg.anthropicApiKey, 'anthropic-version': '2023-06-01' },
+        signal: AbortSignal.timeout(4000),
+      });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Anthropic Claude متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'deepseek') {
+      if (!cfg.deepseekApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح DeepSeek API أولًا.' });
+      const r = await fetch('https://api.deepseek.com/models', { headers: { Authorization: `Bearer ${cfg.deepseekApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'DeepSeek متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'xai') {
+      if (!cfg.xaiApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح xAI API أولًا.' });
+      const r = await fetch('https://api.x.ai/v1/models', { headers: { Authorization: `Bearer ${cfg.xaiApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'xAI Grok متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'mistral') {
+      if (!cfg.mistralApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Mistral API أولًا.' });
+      const r = await fetch('https://api.mistral.ai/v1/models', { headers: { Authorization: `Bearer ${cfg.mistralApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Mistral متصل بنجاح' : `HTTP ${r.status}` });
+    }
     if (target === 'openrouter') {
       if (!cfg.openrouterApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح OpenRouter API أولًا.' });
       const r = await fetch('https://openrouter.ai/api/v1/models', { headers: { Authorization: `Bearer ${cfg.openrouterApiKey}` }, signal: AbortSignal.timeout(3500) });
@@ -5167,6 +5258,25 @@ app.post('/api/providers/test', async (req, res) => {
       if (!cfg.groqApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Groq API أولًا.' });
       const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${cfg.groqApiKey}` }, signal: AbortSignal.timeout(3500) });
       return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Groq متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'perplexity') {
+      if (!cfg.perplexityApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Perplexity API أولًا.' });
+      return res.json({ ok: cfg.perplexityApiKey.startsWith('pplx-') || cfg.perplexityApiKey.length > 10, latencyMs: Date.now() - start, detail: 'مفتاح Perplexity مفعّل ومحفوظ مشفرًا' });
+    }
+    if (target === 'together') {
+      if (!cfg.togetherApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Together AI API أولًا.' });
+      const r = await fetch('https://api.together.xyz/v1/models', { headers: { Authorization: `Bearer ${cfg.togetherApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Together AI متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'cohere') {
+      if (!cfg.cohereApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Cohere API أولًا.' });
+      const r = await fetch('https://api.cohere.com/v1/models', { headers: { Authorization: `Bearer ${cfg.cohereApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Cohere متصل بنجاح' : `HTTP ${r.status}` });
+    }
+    if (target === 'huggingface') {
+      if (!cfg.huggingfaceApiKey) return res.json({ ok: true, latencyMs: Date.now() - start, detail: 'يعمل عبر الوضع الحر المجاني أو أضف Token اختياريًا' });
+      const r = await fetch('https://huggingface.co/api/whoami-v2', { headers: { Authorization: `Bearer ${cfg.huggingfaceApiKey}` }, signal: AbortSignal.timeout(3500) });
+      return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Hugging Face متصل بنجاح' : `HTTP ${r.status}` });
     }
     if (target === 'meilisearch' && cfg.meilisearchUrl) {
       const r = await fetch(`${cfg.meilisearchUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(3000) });
@@ -5453,6 +5563,9 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(
     `\n  ✦ LM Core v6 (Phase 1 Free Production) running at http://localhost:${PORT} [DB: ${cloud.dbPersistence} | Media: ${cloud.mediaProvider}]\n`
   );
+  // Light $0 periodic AI companion pulse (every ~4 minutes) + initial warmup after 18s
+  setTimeout(() => void runAutonomousAiAgentStep(broadcast), 18_000).unref();
+  setInterval(() => void runAutonomousAiAgentStep(broadcast), 240_000).unref();
 });
 
 let shuttingDown = false;

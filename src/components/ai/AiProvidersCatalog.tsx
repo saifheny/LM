@@ -9,10 +9,14 @@ export interface AiCompanyModel {
 export interface AiCompanyDef {
   id: string;
   name: string;
+  category: 'cloud' | 'local';
   configField: string;
   statusField: string;
   keyUrl: string;
+  consoleLabel: string;
   placeholder: string;
+  summaryAr: string;
+  freeTierAr: string;
   steps: string[];
   models: AiCompanyModel[];
   renderLogo: (size?: number) => React.ReactNode;
@@ -33,20 +37,25 @@ export function shortenModelLabel(label: string): string {
 }
 
 /**
- * Curated Flagship Recent Text/Chat/Reasoning Models ONLY (Sorted Newest & Most Popular First — ZERO Image/TTS/Embedding Clutter!)
+ * Unified AI Providers & Local/Open-Source Engines Catalog with accurate geometric brand marks
  */
 export const AI_COMPANIES: AiCompanyDef[] = [
   {
     id: 'gemini',
-    name: 'Google',
+    name: 'Google Gemini',
+    category: 'cloud',
     configField: 'geminiApiKey',
     statusField: 'geminiConfigured',
     keyUrl: 'https://aistudio.google.com/apikey',
+    consoleLabel: 'Google AI Studio',
     placeholder: 'AIzaSy...',
+    summaryAr: 'يدعم المحادثات السريعة، فهم الصور والملفات الصوتية مباشرة، والبحث اللحظي عبر Google.',
+    freeTierAr: 'باقة مجانية سخية جدًا بدون بطاقة بنكية للبدء.',
     steps: [
-      'افتح Google AI Studio وسجّل الدخول بحساب Google.',
-      'اضغط Create API Key وانسخ المفتاح.',
-      'الصقه هنا ليتم جلب أحدث نماذج Google تلقائيًا.',
+      'افتح Google AI Studio عبر الرابط الرسمي وسجّل الدخول بحساب Google.',
+      'من القائمة الجانبية أو أعلى الصفحة اضغط على Get API Key ثم Create API Key.',
+      'اختر مشروعًا جديدًا أو افتراضيًا وانسخ المفتاح الذي يبدأ بـ AIzaSy.',
+      'الصق المفتاح بالأسفل واضغط حفظ ثم اختبار الاتصال للتأكد من التفعيل.',
     ],
     models: [
       { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', tag: 'Fast' },
@@ -54,34 +63,73 @@ export const AI_COMPANIES: AiCompanyDef[] = [
       { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', tag: 'Latest' },
       { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', tag: 'Lite' },
       { id: 'gemini-4-neon', label: 'Gemini 4 Neon', tag: 'Flagship' },
-      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', tag: 'Pro' },
-      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', tag: 'Pro' },
-      { id: 'gemini-4-argon', label: 'Gemini 4 Argon', tag: 'Pro' },
-      { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', tag: 'Fast' },
-      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', tag: 'Fast' },
       { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', tag: 'Reasoning' },
       { id: 'gemma-4-31b-it', label: 'Gemma 4 31B', tag: 'Open' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
-        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05" />
-        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+        <path
+          d="M12 2C12.9 7.3 16.7 11.1 22 12C16.7 12.9 12.9 16.7 12 22C11.1 16.7 7.3 12.9 2 12C7.3 11.1 11.1 7.3 12 2Z"
+          fill="url(#lm_gemini_g)"
+        />
+        <defs>
+          <linearGradient id="lm_gemini_g" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#4285F4" />
+            <stop offset="0.5" stopColor="#9B72CB" />
+            <stop offset="1" stopColor="#D96570" />
+          </linearGradient>
+        </defs>
+      </svg>
+    ),
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    category: 'cloud',
+    configField: 'groqApiKey',
+    statusField: 'groqConfigured',
+    keyUrl: 'https://console.groq.com/keys',
+    consoleLabel: 'Groq Console',
+    placeholder: 'gsk_...',
+    summaryAr: 'سرعة استجابة فائقة لتشغيل نماذج Llama 4 و Whisper للتفريغ الصوتي الفوري.',
+    freeTierAr: 'باقة مجانية مفعّلة للاستخدام اليومي وتفريغ الصوتيات بسرعة البرق.',
+    steps: [
+      'افتح Groq Console وسجّل الدخول مجانًا.',
+      'انتقل إلى قسم API Keys من الشريط الجانبي.',
+      'اضغط Create API Key، أطلق اسمًا مثل LM App وانسخ المفتاح (gsk_...).',
+      'الصق المفتاح هنا واحفظه لتشغيل الدردشة السريعة وWhisper.',
+    ],
+    models: [
+      { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', tag: 'Fast' },
+      { id: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout', tag: 'New' },
+      { id: 'qwen-qwq-32b', label: 'Qwen QwQ 32B', tag: 'Reasoning' },
+      { id: 'deepseek-r1-distill-llama-70b', label: 'DeepSeek R1 70B', tag: 'Reasoning' },
+    ],
+    renderLogo: (s = 20) => (
+      <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+        <path
+          d="M12 3.2C7.14 3.2 3.2 7.14 3.2 12s3.94 8.8 8.8 8.8 8.8-3.94 8.8-8.8V11h-8.2v3h4.95c-.75 2.05-2.72 3.5-5.05 3.5-3.04 0-5.5-2.46-5.5-5.5s2.46-5.5 5.5-5.5c1.5 0 2.86.6 3.85 1.58l2.2-2.2A8.74 8.74 0 0 0 12 3.2Z"
+          fill="#F55036"
+        />
       </svg>
     ),
   },
   {
     id: 'openai',
     name: 'OpenAI',
+    category: 'cloud',
     configField: 'openaiApiKey',
     statusField: 'openaiConfigured',
     keyUrl: 'https://platform.openai.com/api-keys',
+    consoleLabel: 'OpenAI Platform',
     placeholder: 'sk-...',
+    summaryAr: 'نماذج GPT-5 و GPT-4.1 و o3 للاستنتاج العميق، المحادثات، وتحليل النصوص والصور.',
+    freeTierAr: 'يعتمد على رصيد حساب المطورين (Pay-as-you-go).',
     steps: [
-      'افتح OpenAI Platform → API Keys.',
-      'اضغط Create new secret key وانسخه.',
-      'الصقه هنا لتحديث وجلب أحدث نماذج OpenAI.',
+      'سجّل الدخول إلى OpenAI Platform.',
+      'افتح صفحة API Keys من قائمة الحساب.',
+      'اضغط Create new secret key، اختر الاسم ثم انسخ المفتاح فور ظهوره.',
+      'أدخل المفتاح هنا واحفظ التغييرات.',
     ],
     models: [
       { id: 'gpt-5', label: 'GPT-5', tag: 'New' },
@@ -89,12 +137,9 @@ export const AI_COMPANIES: AiCompanyDef[] = [
       { id: 'o3', label: 'o3', tag: 'Reasoning' },
       { id: 'o4-mini', label: 'o4-mini', tag: 'Reasoning' },
       { id: 'gpt-4.1', label: 'GPT-4.1', tag: 'Flagship' },
-      { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', tag: 'Fast' },
-      { id: 'gpt-4.1-nano', label: 'GPT-4.1 nano', tag: 'Lite' },
       { id: 'gpt-4o', label: 'GPT-4o', tag: 'Omni' },
-      { id: 'gpt-4o-mini', label: 'GPT-4o mini', tag: 'Lite' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="#FFFFFF">
         <path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z" />
       </svg>
@@ -102,24 +147,28 @@ export const AI_COMPANIES: AiCompanyDef[] = [
   },
   {
     id: 'anthropic',
-    name: 'Anthropic',
+    name: 'Anthropic Claude',
+    category: 'cloud',
     configField: 'anthropicApiKey',
     statusField: 'anthropicConfigured',
     keyUrl: 'https://console.anthropic.com/settings/keys',
+    consoleLabel: 'Anthropic Console',
     placeholder: 'sk-ant-...',
+    summaryAr: 'نماذج Claude Opus 4 و Sonnet 4 المتميزة في الأسلوب العربي والكتابة المتزنة.',
+    freeTierAr: 'متاح عبر حساب Anthropic للمطورين.',
     steps: [
-      'افتح Anthropic Console → API Keys.',
-      'أنشئ مفتاحًا جديدًا وانسخه.',
-      'الصقه هنا لتحديث جميع نماذج Claude تلقائيًا.',
+      'افتح Anthropic Console وسجّل الدخول.',
+      'انتقل إلى Settings ثم قسم API Keys.',
+      'اضغط Create Key وانسخ المفتاح (sk-ant-...).',
+      'الصق المفتاح بالأسفل واحفظه.',
     ],
     models: [
       { id: 'claude-opus-4-20250514', label: 'Claude Opus 4', tag: 'Flagship' },
       { id: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4', tag: 'New' },
       { id: 'claude-3-7-sonnet-latest', label: 'Claude 3.7 Sonnet', tag: 'Reasoning' },
-      { id: 'claude-3-5-sonnet-latest', label: 'Claude 3.5 Sonnet', tag: 'Pro' },
       { id: 'claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku', tag: 'Fast' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="#D97757">
         <path d="M13.827 3.52h3.603L24 20.48h-3.603l-6.57-16.96zm-7.258 0h3.767L16.906 20.48h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm4.132 9.959L8.453 7.687 6.205 13.48H10.7z" />
       </svg>
@@ -128,48 +177,86 @@ export const AI_COMPANIES: AiCompanyDef[] = [
   {
     id: 'deepseek',
     name: 'DeepSeek',
+    category: 'cloud',
     configField: 'deepseekApiKey',
     statusField: 'deepseekConfigured',
     keyUrl: 'https://platform.deepseek.com/api_keys',
+    consoleLabel: 'DeepSeek Platform',
     placeholder: 'sk-...',
+    summaryAr: 'نماذج DeepSeek V3 و DeepSeek R1 القوية في التحليل والاستنتاج بتكلفة منخفضة.',
+    freeTierAr: 'رصيد ترحيبي مجاني عند تسجيل الحساب.',
     steps: [
-      'افتح DeepSeek Platform → API Keys.',
-      'أنشئ مفتاح API وانسخه.',
-      'الصقه هنا لتفعيل DeepSeek V3 و R1 تلقائيًا.',
+      'افتح منصة DeepSeek للمطورين.',
+      'من القائمة اليسرى اختر API Keys.',
+      'أنشئ مفتاحًا جديدًا وانسخه ثم الصقه هنا.',
     ],
     models: [
       { id: 'deepseek-reasoner', label: 'DeepSeek R1', tag: 'Reasoning' },
       { id: 'deepseek-chat', label: 'DeepSeek V3', tag: 'Flagship' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
         <path
-          d="M21.2 10.6c-.8-.3-1.8-.1-2.5.4-.6-2.9-3.2-5.1-6.4-5.1-3.6 0-6.6 2.8-6.8 6.4-1.3.4-2.5 1.3-3 2.5-.2.5.3 1 .8.8 1-.4 2.1-.3 3 .2 1.2 1.5 3.2 2.4 5.5 2.4 4.2 0 7.5-2.8 8.3-6.5.6-.1 1.2-.3 1.6-.7.3-.3.1-.3-.5-.4z"
+          d="M20.6 9.8c-.7-.3-1.6-.1-2.2.4-.5-2.8-3-4.9-6-4.9-3.4 0-6.2 2.7-6.4 6.1-1.3.4-2.4 1.2-2.9 2.4-.2.5.3 1 .8.8.9-.4 2-.3 2.8.2 1.2 1.4 3.1 2.3 5.2 2.3 4 0 7.2-2.7 7.9-6.2.6-.1 1.1-.3 1.5-.7.3-.3.1-.3-.7-.4Z"
           fill="#4D6BFE"
         />
-        <circle cx="15.1" cy="10.4" r="1.15" fill="#FFFFFF" />
+        <circle cx="14.7" cy="10" r="1.2" fill="#FFFFFF" />
+      </svg>
+    ),
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    category: 'cloud',
+    configField: 'perplexityApiKey',
+    statusField: 'perplexityConfigured',
+    keyUrl: 'https://www.perplexity.ai/settings/api',
+    consoleLabel: 'Perplexity Settings',
+    placeholder: 'pplx-...',
+    summaryAr: 'محرك بحث واستنتاج فوري عبر الويب مدعوم بنماذج Sonar بالمصادر الموثوقة.',
+    freeTierAr: 'يدعم باقة المطورين مع بحث مباشر لحظي.',
+    steps: [
+      'افتح إعدادات حسابك في Perplexity → تبويب API.',
+      'اضغط Generate لإصدار مفتاح يبدأ بـ pplx-.',
+      'انسخه والصقه في الحقل بالأسفل ثم اضغط حفظ.',
+    ],
+    models: [
+      { id: 'sonar-reasoning-pro', label: 'Sonar Reasoning Pro', tag: 'New' },
+      { id: 'sonar-pro', label: 'Sonar Pro', tag: 'Search' },
+      { id: 'sonar', label: 'Sonar', tag: 'Fast' },
+    ],
+    renderLogo: (s = 20) => (
+      <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+        <path d="M12 2.2v19.6" stroke="#22D3EE" strokeWidth="1.75" strokeLinecap="round" />
+        <path d="M4.8 7.5H19.2V16.5H4.8V7.5Z" stroke="#22D3EE" strokeWidth="1.65" strokeLinejoin="round" />
+        <path d="M6.2 4L12 8.2L17.8 4" stroke="#22D3EE" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M4.8 11.8L12 8.2L19.2 11.8" stroke="#22D3EE" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M6.2 20L12 15.8L17.8 20" stroke="#22D3EE" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     ),
   },
   {
     id: 'xai',
-    name: 'xAI',
+    name: 'xAI Grok',
+    category: 'cloud',
     configField: 'xaiApiKey',
     statusField: 'xaiConfigured',
     keyUrl: 'https://console.x.ai/',
+    consoleLabel: 'xAI Console',
     placeholder: 'xai-...',
+    summaryAr: 'نماذج Grok 3 و Grok 3 Mini من xAI للتفكير السريع وفهم الأحداث الجارية.',
+    freeTierAr: 'يتيح رصيد اختبار شهري عند ربط الحساب.',
     steps: [
       'افتح xAI Console وسجّل الدخول.',
-      'أنشئ مفتاح API من قسم API Keys.',
-      'الصقه هنا لتحديث كل نماذج Grok تلقائيًا.',
+      'من القائمة افتح API Keys وأنشئ مفتاحًا جديدًا.',
+      'انسخ المفتاح (xai-...) والصقه بالأسفل.',
     ],
     models: [
       { id: 'grok-3', label: 'Grok 3', tag: 'Flagship' },
       { id: 'grok-3-mini', label: 'Grok 3 Mini', tag: 'Reasoning' },
       { id: 'grok-3-fast', label: 'Grok 3 Fast', tag: 'Fast' },
-      { id: 'grok-2-latest', label: 'Grok 2', tag: 'Stable' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="#FFFFFF">
         <path d="M3.1 21L10.3 11.4L3.6 3H7.4L12.3 9.2L17.1 3H20.8L14.2 11.5L21 21H17.2L12.1 14.2L7 21H3.1Z" />
       </svg>
@@ -178,22 +265,25 @@ export const AI_COMPANIES: AiCompanyDef[] = [
   {
     id: 'mistral',
     name: 'Mistral AI',
+    category: 'cloud',
     configField: 'mistralApiKey',
     statusField: 'mistralConfigured',
     keyUrl: 'https://console.mistral.ai/api-keys',
+    consoleLabel: 'La Plateforme Mistral',
     placeholder: '...',
+    summaryAr: 'نماذج أوروبية متعددة اللغات سريعة الأداء وخفيفة في التكلفة.',
+    freeTierAr: 'باقة تجربة مجانية سريعة للتطوير والاختبار.',
     steps: [
-      'افتح Mistral Console → API Keys.',
-      'اضغط Create new key وانسخه.',
-      'الصقه هنا لتحديث وجلب كل نماذج Mistral.',
+      'افتح Mistral Console (La Plateforme) وسجّل الدخول.',
+      'اذهب إلى API Keys واضغط Create new key.',
+      'انسخ المفتاح والصقه هنا ثم احفظ.',
     ],
     models: [
       { id: 'mistral-large-latest', label: 'Mistral Large', tag: 'Flagship' },
       { id: 'mistral-medium-latest', label: 'Mistral Medium 3', tag: 'New' },
-      { id: 'codestral-latest', label: 'Codestral', tag: 'Code' },
       { id: 'mistral-small-latest', label: 'Mistral Small', tag: 'Fast' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
         <path d="M3 4H7V8H3V4ZM17 4H21V8H17V4Z" fill="#FACC15" />
         <path d="M3 8H11V12H3V8ZM13 8H21V12H13V8Z" fill="#F59E0B" />
@@ -203,49 +293,27 @@ export const AI_COMPANIES: AiCompanyDef[] = [
     ),
   },
   {
-    id: 'groq',
-    name: 'Groq',
-    configField: 'groqApiKey',
-    statusField: 'groqConfigured',
-    keyUrl: 'https://console.groq.com/keys',
-    placeholder: 'gsk_...',
-    steps: [
-      'افتح Groq Console وأنشئ مفتاحًا.',
-      'الصقه هنا لتحديث كل النماذج فائقة السرعة تلقائيًا.',
-    ],
-    models: [
-      { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', tag: 'Fast' },
-      { id: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout', tag: 'New' },
-      { id: 'qwen-qwq-32b', label: 'Qwen QwQ 32B', tag: 'Reasoning' },
-      { id: 'deepseek-r1-distill-llama-70b', label: 'DeepSeek R1 70B', tag: 'Reasoning' },
-    ],
-    renderLogo: (s = 18) => (
-      <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
-        <path
-          d="M12 3C7.03 3 3 7.03 3 12s4.03 9 9 9 9-4.03 9-9v-1h-9v3.2h5.2c-.8 2.2-2.9 3.6-5.2 3.6-3.2 0-5.8-2.6-5.8-5.8S8.8 6.2 12 6.2c1.6 0 3 .6 4 1.7l2.4-2.3C16.8 4 14.5 3 12 3z"
-          fill="#F55036"
-        />
-      </svg>
-    ),
-  },
-  {
     id: 'openrouter',
     name: 'OpenRouter',
+    category: 'cloud',
     configField: 'openrouterApiKey',
     statusField: 'openrouterConfigured',
     keyUrl: 'https://openrouter.ai/keys',
+    consoleLabel: 'OpenRouter Keys',
     placeholder: 'sk-or-...',
+    summaryAr: 'بوابة واحدة موحدة تمنحك عشرات النماذج المجانية والعالمية بمفتاح واحد فقط.',
+    freeTierAr: 'يتضمن عشرات النماذج المجانية (:free) بدون رسوم.',
     steps: [
-      'افتح OpenRouter Keys وأنشئ مفتاحًا موحدًا.',
-      'تُجلب أحدث النماذج العالمية (مجانية ومدفوعة) مباشرة.',
+      'افتح OpenRouter وسجّل الدخول.',
+      'انتقل إلى Keys واضغط Create Key.',
+      'انسخ المفتاح (sk-or-...) والصقه هنا واحفظ.',
     ],
     models: [
       { id: 'deepseek/deepseek-r1', label: 'DeepSeek R1', tag: 'Reasoning' },
       { id: 'meta-llama/llama-4-maverick', label: 'Llama 4 Maverick', tag: 'New' },
-      { id: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B', tag: 'Open' },
-      { id: 'qwen/qwen-2.5-72b-instruct', label: 'Qwen 2.5 72B', tag: 'Pro' },
+      { id: 'qwen/qwen-2.5-72b-instruct', label: 'Qwen 2.5 72B', tag: 'Open' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
         <path d="M3 12h6.5c2 0 3-1.5 4.2-3.3C14.8 7 15.8 6 18 6h2.5" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
         <path d="M9.5 12c2 0 3 1.5 4.2 3.3C14.8 17 15.8 18 18 18h2.5" stroke="#A78BFA" strokeWidth="2.1" strokeLinecap="round" />
@@ -254,71 +322,57 @@ export const AI_COMPANIES: AiCompanyDef[] = [
     ),
   },
   {
-    id: 'perplexity',
-    name: 'Perplexity',
-    configField: 'perplexityApiKey',
-    statusField: 'perplexityConfigured',
-    keyUrl: 'https://www.perplexity.ai/settings/api',
-    placeholder: 'pplx-...',
-    steps: [
-      'افتح Perplexity API Settings وأنشئ مفتاحًا.',
-      'الصقه هنا لتفعيل نماذج Sonar للبحث المباشر.',
-    ],
-    models: [
-      { id: 'sonar-reasoning-pro', label: 'Sonar Reasoning Pro', tag: 'New' },
-      { id: 'sonar-pro', label: 'Sonar Pro', tag: 'Search' },
-      { id: 'sonar', label: 'Sonar', tag: 'Fast' },
-    ],
-    renderLogo: (s = 18) => (
-      <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
-        <path d="M12 2.5v19M5.5 6.5L12 12l6.5-5.5M5.5 17.5L12 12l6.5 5.5" stroke="#20B8CD" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        <rect x="6" y="7" width="12" height="10" stroke="#20B8CD" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-    ),
-  },
-  {
     id: 'together',
     name: 'Together AI',
+    category: 'cloud',
     configField: 'togetherApiKey',
     statusField: 'togetherConfigured',
     keyUrl: 'https://api.together.xyz/settings/api-keys',
+    consoleLabel: 'Together Studio',
     placeholder: '...',
+    summaryAr: 'تشغيل سحابي سريع للنماذج مفتوحة المصدر مثل Llama 4 و Qwen و DeepSeek.',
+    freeTierAr: 'يمنح رصيد تجربة مجاني فور إنشاء الحساب.',
     steps: [
-      'افتح Together AI → API Keys وانسخ المفتاح.',
-      'الصقه هنا لجلب وتحديث جميع النماذج تلقائيًا.',
+      'سجّل الدخول إلى Together AI.',
+      'افتح Settings → API Keys وانسخ المفتاح.',
+      'الصقه بالأسفل واضغط حفظ.',
     ],
     models: [
       { id: 'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8', label: 'Llama 4 Maverick', tag: 'New' },
       { id: 'deepseek-ai/DeepSeek-R1', label: 'DeepSeek R1', tag: 'Reasoning' },
-      { id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', label: 'Llama 3.3 Turbo', tag: 'Turbo' },
       { id: 'Qwen/Qwen2.5-72B-Instruct-Turbo', label: 'Qwen 2.5 Turbo', tag: 'Turbo' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
-        <circle cx="8" cy="8" r="2.7" fill="#3B82F6" />
-        <circle cx="16" cy="8" r="2.7" fill="#60A5FA" />
-        <circle cx="8" cy="16" r="2.7" fill="#60A5FA" />
-        <circle cx="16" cy="16" r="2.7" fill="#FFFFFF" />
+        <circle cx="7.5" cy="7.5" r="3" fill="#3B82F6" />
+        <circle cx="16.5" cy="7.5" r="3" fill="#60A5FA" />
+        <circle cx="7.5" cy="16.5" r="3" fill="#60A5FA" />
+        <circle cx="16.5" cy="16.5" r="3" fill="#FFFFFF" />
       </svg>
     ),
   },
   {
     id: 'cohere',
     name: 'Cohere',
+    category: 'cloud',
     configField: 'cohereApiKey',
     statusField: 'cohereConfigured',
     keyUrl: 'https://dashboard.cohere.com/api-keys',
+    consoleLabel: 'Cohere Dashboard',
     placeholder: '...',
+    summaryAr: 'سلسلة Command A & R+ متميزة جدًا في فهم وتوليد النصوص العربية الطويلة.',
+    freeTierAr: 'يوجد مفتاح Trial مجاني للتجربة والتطوير.',
     steps: [
-      'افتح Cohere Dashboard → API Keys.',
-      'انسخ المفتاح والصقه هنا لجلب أحدث نماذج Command.',
+      'افتح لوحة تحكم Cohere.',
+      'اذهب إلى API Keys وانسخ Trial key.',
+      'الصقه هنا واحفظ التغييرات.',
     ],
     models: [
       { id: 'command-a-03-2025', label: 'Command A', tag: 'New' },
       { id: 'command-r-plus', label: 'Command R+', tag: 'Arabic' },
       { id: 'command-r', label: 'Command R', tag: 'Fast' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
         <path d="M5.5 7.5C5.5 5 7.5 3.5 11.2 3.5C15.5 3.5 18.5 5.4 18.5 8.5C18.5 11.5 15.2 12.6 11 12.6H8.5C6.8 12.6 5.5 10.6 5.5 7.5Z" fill="#39D393" />
         <circle cx="8.2" cy="17.2" r="3.2" fill="#D18EE2" />
@@ -327,15 +381,49 @@ export const AI_COMPANIES: AiCompanyDef[] = [
     ),
   },
   {
+    id: 'huggingface',
+    name: 'Hugging Face (Whisper & Vision)',
+    category: 'local',
+    configField: 'huggingfaceApiKey',
+    statusField: 'huggingfaceConfigured',
+    keyUrl: 'https://huggingface.co/settings/tokens',
+    consoleLabel: 'Hugging Face Tokens',
+    placeholder: 'hf_... (اختياري)',
+    summaryAr: 'تشغيل النماذج مفتوحة المصدر لتفريغ الصوت (Whisper) ووصف الصور تلقائيًا مجانًا.',
+    freeTierAr: 'مجاني 100% — وضع الحر يعمل تلقائيًا وإضافة Token ترفع حدود الطلبات.',
+    steps: [
+      'افتح Hugging Face → Settings → Access Tokens.',
+      'اضغط Create new token واختر الصلاحية Read فقط.',
+      'انسخ التوكن (hf_...) والصقه هنا لسرعة واستقرار أعلى أثناء تفريغ الفويس والصور.',
+    ],
+    models: [
+      { id: 'openai/whisper-large-v3-turbo', label: 'Whisper v3 Turbo', tag: 'Audio' },
+      { id: 'Salesforce/blip-image-captioning-large', label: 'BLIP Vision', tag: 'Vision' },
+    ],
+    renderLogo: (s = 20) => (
+      <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="9" fill="#FFD21E" />
+        <circle cx="9.2" cy="10" r="1.35" fill="#1F2937" />
+        <circle cx="14.8" cy="10" r="1.35" fill="#1F2937" />
+        <path d="M8.5 14.2C9.4 15.8 10.6 16.4 12 16.4C13.4 16.4 14.6 15.8 15.5 14.2" stroke="#1F2937" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
     id: 'ollama',
-    name: 'Ollama',
+    name: 'Ollama (تشغيل محلي)',
+    category: 'local',
     configField: 'ollamaUrl',
     statusField: 'ollamaConfigured',
-    keyUrl: 'https://ollama.com',
+    keyUrl: 'https://ollama.com/download',
+    consoleLabel: 'موقع Ollama الرسمي',
     placeholder: 'http://localhost:11434',
+    summaryAr: 'تشغيل نماذج الذكاء الاصطناعي بالكامل على جهازك المحلي بدون إنترنت أو أي تكلفة.',
+    freeTierAr: 'مجاني ومفتوح المصدر 100% — بدون حدود استخدام أو مفاتيح مدفوعة.',
     steps: [
-      'ثبّت Ollama على جهازك وشغّل أي نموذج محلي.',
-      'تُجلب كل النماذج المثبتة على جهازك تلقائيًا.',
+      'حمّل وثبّت تطبيق Ollama على جهازك من الرابط الرسمي.',
+      'افتح موجه الأوامر وشغّل أي نموذج مثل: ollama run gemma3 أو qwen2.5.',
+      'تأكد من أن الخادم يعمل محليًا على العنوان http://localhost:11434 ثم اضغط اختبار الاتصال.',
     ],
     models: [
       { id: 'gemma4', label: 'Gemma 4', tag: 'Local' },
@@ -343,16 +431,16 @@ export const AI_COMPANIES: AiCompanyDef[] = [
       { id: 'llama3.3', label: 'Llama 3.3', tag: 'Local' },
       { id: 'qwen2.5', label: 'Qwen 2.5', tag: 'Local' },
     ],
-    renderLogo: (s = 18) => (
+    renderLogo: (s = 20) => (
       <svg width={s} height={s} viewBox="0 0 24 24" fill="none">
         <path
-          d="M8.5 4.5C7.7 4.5 7.2 5.4 7.5 6.8L8.2 9.4C6.5 10.4 5.6 12.2 5.8 14.5C6.1 17.8 8.7 20 12 20C15.3 20 17.9 17.8 18.2 14.5C18.4 12.2 17.5 10.4 15.8 9.4L16.5 6.8C16.8 5.4 16.3 4.5 15.5 4.5C14.6 4.5 13.8 5.9 13.4 7.7C12.9 7.6 12.5 7.5 12 7.5C11.5 7.5 11.1 7.6 10.6 7.7C10.2 5.9 9.4 4.5 8.5 4.5Z"
+          d="M8.6 4.5C7.8 4.5 7.3 5.5 7.6 6.9L8.3 9.4C6.6 10.4 5.7 12.2 5.9 14.4C6.2 17.7 8.7 19.8 12 19.8C15.3 19.8 17.8 17.7 18.1 14.4C18.3 12.2 17.4 10.4 15.7 9.4L16.4 6.9C16.7 5.5 16.2 4.5 15.4 4.5C14.5 4.5 13.8 5.9 13.4 7.7C12.9 7.6 12.5 7.5 12 7.5C11.5 7.5 11.1 7.6 10.6 7.7C10.2 5.9 9.5 4.5 8.6 4.5Z"
           stroke="#FFFFFF"
-          strokeWidth="1.7"
+          strokeWidth="1.75"
           strokeLinejoin="round"
         />
-        <circle cx="9.8" cy="13.2" r="1" fill="#FFFFFF" />
-        <circle cx="14.2" cy="13.2" r="1" fill="#FFFFFF" />
+        <circle cx="9.8" cy="13.2" r="1.05" fill="#FFFFFF" />
+        <circle cx="14.2" cy="13.2" r="1.05" fill="#FFFFFF" />
       </svg>
     ),
   },

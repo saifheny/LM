@@ -968,9 +968,10 @@ export function ProfileView({
                   )}
 
                   {post.musicUrl && post.mediaUrls.length === 0 && (
-                    <div className="mt-2 p-3 rounded-2xl bg-[#181920]">
+                    <div className="mt-2 max-w-[340px]">
                       <SmartVoicePill
                         url={post.musicUrl}
+                        transcript={post.musicTranscript}
                         title={post.musicTitle || (lang === 'en' ? 'Attached Audio' : 'مقطع صوتي')}
                       />
                     </div>
@@ -985,38 +986,52 @@ export function ProfileView({
                     </div>
                   )}
 
-                  {/* Embedded Quoted Post Card */}
-                  {post.quotedPost && (
-                    <div
-                      onClick={() => onOpenProfile(post.quotedPost!.userId)}
-                      className="mt-2 rounded-2xl bg-[#101925] border border-[#94B3D6]/[0.12] hover:border-[#94B3D6]/[0.24] p-3 space-y-2 cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-2 text-xs">
-                        <UserAvatar
-                          initials={post.quotedPost.avatarInitials}
-                          avatarUrl={post.quotedPost.avatarUrl}
-                          size={22}
-                        />
-                        <span className="font-semibold text-white truncate">{post.quotedPost.displayName}</span>
-                        {post.quotedPost.verified && <VerifiedIcon />}
-                        
-                        <span className="text-[#697C93]">·</span>
-                        <span className="text-[10.5px] text-[#8DA2BC]">{post.quotedPost.createdAt}</span>
-                      </div>
-                      {post.quotedPost.content && (
-                        <p className="text-xs text-[#D7E3F0] leading-relaxed line-clamp-3">
-                          {post.quotedPost.content}
-                        </p>
-                      )}
-                      {post.quotedPost.mediaUrl && (
-                        <img
-                          src={post.quotedPost.mediaUrl}
-                          alt=""
-                          className="w-full max-h-[200px] rounded-xl object-cover border border-white/[0.08]"
-                        />
-                      )}
-                    </div>
-                  )}
+                  {/* Embedded Recursive Multi-Level Quoted Post Card */}
+                  {post.quotedPost && (() => {
+                    const renderProfileQuoted = (qp: NonNullable<typeof post.quotedPost>, depth = 0): React.ReactNode => {
+                      if (!qp || depth > 2) return null;
+                      const qMedia = qp.mediaUrls && qp.mediaUrls.length > 0 ? qp.mediaUrls : qp.mediaUrl ? [qp.mediaUrl] : [];
+                      return (
+                        <div
+                          onClick={e => {
+                            e.stopPropagation();
+                            onOpenProfile(qp.userId);
+                          }}
+                          className={`rounded-2xl border border-[#94B3D6]/[0.14] hover:border-[#94B3D6]/[0.28] p-3 space-y-2 cursor-pointer transition-colors ${
+                            depth === 0 ? 'mt-2 bg-[#101925]' : 'mt-1.5 bg-[#0C121B]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-xs min-w-0">
+                            <UserAvatar initials={qp.avatarInitials} avatarUrl={qp.avatarUrl} size={20} />
+                            <span className="font-semibold text-white truncate">{qp.displayName}</span>
+                            {qp.verified && <VerifiedIcon />}
+                            {qp.isAiAccount && (
+                              <span className="px-1.5 py-[1px] rounded bg-[#25F4EE]/15 text-[#25F4EE] text-[9px] font-bold">
+                                AI
+                              </span>
+                            )}
+                            <span className="text-[#697C93]">·</span>
+                            <span className="text-[10.5px] text-[#8DA2BC] shrink-0">{qp.createdAt}</span>
+                          </div>
+                          {qp.content && (
+                            <p className="text-xs text-[#D7E3F0] leading-relaxed line-clamp-3">{qp.content}</p>
+                          )}
+                          {qp.musicUrl && qMedia.length === 0 && (
+                            <div onClick={e => e.stopPropagation()} className="max-w-[300px]">
+                              <SmartVoicePill url={qp.musicUrl} title={qp.musicTitle || 'مقطع صوتي'} compact />
+                            </div>
+                          )}
+                          {qMedia.length > 0 && (
+                            <div className="rounded-xl overflow-hidden border border-white/[0.08]">
+                              <MediaCollageGrid urls={qMedia} onSelect={() => {}} />
+                            </div>
+                          )}
+                          {qp.quotedPost && renderProfileQuoted(qp.quotedPost, depth + 1)}
+                        </div>
+                      );
+                    };
+                    return renderProfileQuoted(post.quotedPost, 0);
+                  })()}
 
                   {/* Live Profile Post Engagement Bar — Open Borderless, Enlarged Crisp Icons! */}
                   <div className="pt-1 flex items-center justify-between gap-3 text-[#A6A7B2]">
