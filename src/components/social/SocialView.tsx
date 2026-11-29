@@ -1789,13 +1789,13 @@ export function SocialView({
           </div>
         )}
 
-        {/* Floating Top Feed Capsule: لك | المتابَعون | الأكثر تفاعلًا + New Posts Pill */}
+        {/* Floating Top Feed Tabs: لك | المتابَعون | الأكثر تفاعلًا + New Posts Trigger (Zero Container) */}
         {!activeHashtag && (
           <div
             style={{ top: 'max(10px, env(safe-area-inset-top))' }}
             className="sticky z-20 px-3 py-1.5 flex items-center justify-center pointer-events-none"
           >
-            <div className="pointer-events-auto inline-flex items-center gap-4 px-4 py-1.5 rounded-full bg-[#181920]/78 backdrop-blur-xl border border-white/[0.08] shadow-lg">
+            <div className="pointer-events-auto inline-flex items-center gap-5 py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
               {[
                 { id: 'for_you' as const, ar: 'لك', en: 'For You' },
                 { id: 'following' as const, ar: 'المتابَعون', en: 'Following' },
@@ -1936,15 +1936,15 @@ export function SocialView({
                         {post.isEdited && <span className="text-[10.5px] text-[#7A7A85]">(معدّل)</span>}
                       </div>
 
-                      <div onClick={e => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
+                      <div onClick={e => e.stopPropagation()} className="flex items-center gap-2 shrink-0">
                         {post.userId !== user.id && (
                           <button
                             type="button"
                             onClick={() => toggleFollowAuthor(post.userId)}
-                            className={`h-7 px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                            className={`px-1 py-0.5 text-[12px] font-bold cursor-pointer transition-colors ${
                               followingIdSet.has(post.userId)
-                                ? 'bg-white/[0.08] text-[#D4D4D8] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
-                                : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
+                                ? 'text-[#8E8E93] hover:text-[#FDA4AF]'
+                                : 'text-[#FE2C55] hover:text-[#FB7185]'
                             }`}
                           >
                             {followingIdSet.has(post.userId)
@@ -2117,7 +2117,7 @@ export function SocialView({
                             className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2"
                           >
                             <div className="pointer-events-auto flex items-center gap-1.5 max-w-[82%]">
-                              <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/72 backdrop-blur-xl border border-white/15 min-w-0">
+                              <div className="flex items-center gap-1.5 py-0.5 drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] min-w-0">
                                 <Music
                                   className={`w-3.5 h-3.5 shrink-0 transition-colors ${
                                     isPostMusicPlaying ? 'text-[#34D399]' : 'text-white/80'
@@ -2141,9 +2141,9 @@ export function SocialView({
                                   setAudioHubPost(post);
                                 }}
                                 title={lang === 'en' ? 'Use this audio' : 'استخدام الصوت'}
-                                className="w-7 h-7 rounded-full bg-black/72 hover:bg-[#25F4EE] hover:text-black border border-white/15 text-white shrink-0 flex items-center justify-center cursor-pointer transition-colors"
+                                className="p-1 text-white/90 hover:text-[#25F4EE] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] shrink-0 flex items-center justify-center cursor-pointer transition-colors"
                               >
-                                <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+                                <Plus className="w-4 h-4" strokeWidth={2.5} />
                               </button>
                             </div>
 
@@ -2154,10 +2154,10 @@ export function SocialView({
                                 togglePostMusic(post.id, post.musicUrl!);
                               }}
                               title={isPostMusicPlaying ? 'إيقاف الموسيقى' : 'تشغيل الموسيقى'}
-                              className={`pointer-events-auto w-9 h-9 rounded-full backdrop-blur-xl border flex items-center justify-center cursor-pointer shadow-lg transition-all ${
+                              className={`pointer-events-auto p-1.5 flex items-center justify-center cursor-pointer drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] transition-all ${
                                 isPostMusicPlaying
-                                  ? 'bg-[#10B981]/80 border-[#6EE7B7]/60 text-black scale-105'
-                                  : 'bg-black/72 border-white/25 text-white hover:bg-white hover:text-black'
+                                  ? 'text-[#34D399] scale-110'
+                                  : 'text-white/90 hover:text-white'
                               }`}
                             >
                               {isPostMusicPlaying ? (
@@ -2266,7 +2266,7 @@ export function SocialView({
                                 openReactorsSheet(post);
                               }}
                               title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
-                              className="px-1.5 py-0.5 rounded-full hover:bg-white/[0.08] text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
+                              className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
                             >
                               •••
                             </button>
@@ -2305,7 +2305,7 @@ export function SocialView({
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0">
                         {post.musicUrl && (
                           <button
                             type="button"
@@ -2314,7 +2314,7 @@ export function SocialView({
                               setAudioHubPost(post);
                             }}
                             title={lang === 'en' ? 'Use this sound' : 'استخدام هذا الصوت'}
-                            className="w-9 h-9 rounded-full text-[#A6A7B2] hover:text-[#25F4EE] hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
+                            className="p-1 text-[#A6A7B2] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
                           >
                             <Plus className="w-5 h-5" strokeWidth={2.1} />
                           </button>
@@ -2323,7 +2323,7 @@ export function SocialView({
                           type="button"
                           onClick={() => toggleSavePost(post.id)}
                           title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
-                          className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                          className={`p-1 flex items-center justify-center cursor-pointer transition-colors ${
                             post.savedByMe ? 'text-[#FACC15]' : 'hover:text-white'
                           }`}
                         >
@@ -2388,13 +2388,7 @@ export function SocialView({
                                     onReveal={() => setRevealedComments(prev => ({ ...prev, [c.id]: true }))}
                                   >
                                     {c.audioUrl ? (
-                                      <div
-                                        className={`mt-1.5 p-2.5 rounded-2xl border max-w-[300px] ${
-                                          c.aiSummoned
-                                            ? 'lm-ai-summon-ring'
-                                            : 'bg-[#15151B] border-white/[0.08]'
-                                        }`}
-                                      >
+                                      <div className="mt-1.5 max-w-[300px]">
                                         <SmartVoicePill
                                           url={c.audioUrl}
                                           transcript={c.transcript}
@@ -2546,13 +2540,7 @@ export function SocialView({
                                           onReveal={() => setRevealedComments(prev => ({ ...prev, [rep.id]: true }))}
                                         >
                                           {rep.audioUrl ? (
-                                            <div
-                                              className={`mt-1 p-2 rounded-2xl border max-w-[280px] ${
-                                                rep.aiSummoned
-                                                  ? 'lm-ai-summon-ring'
-                                                  : 'bg-[#15151B] border-white/[0.08]'
-                                              }`}
-                                            >
+                                            <div className="mt-1 max-w-[280px]">
                                               <SmartVoicePill
                                                 url={rep.audioUrl}
                                                 transcript={rep.transcript}
@@ -2890,15 +2878,15 @@ export function SocialView({
                           </div>
                         </button>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0">
                           {dPost.userId !== user.id && (
                             <button
                               type="button"
                               onClick={() => toggleFollowAuthor(dPost.userId)}
-                              className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                              className={`px-1 py-0.5 text-[12px] font-bold cursor-pointer transition-colors ${
                                 followingIdSet.has(dPost.userId)
-                                  ? 'bg-white/[0.08] text-[#D4D4D8] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
-                                  : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
+                                  ? 'text-[#8E8E93] hover:text-[#FDA4AF]'
+                                  : 'text-[#FE2C55] hover:text-[#FB7185]'
                               }`}
                             >
                               {followingIdSet.has(dPost.userId)
@@ -2914,7 +2902,7 @@ export function SocialView({
                             type="button"
                             onClick={() => toggleSavePost(dPost.id)}
                             title={dPost.savedByMe ? 'إزالة من المحفوظات' : 'حفظ المنشور'}
-                            className={`w-8 h-8 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
+                            className={`p-1 flex items-center justify-center cursor-pointer transition-colors ${
                               dPost.savedByMe ? 'text-[#FACC15]' : 'text-[#96A7BC] hover:text-white'
                             }`}
                           >
@@ -3059,13 +3047,13 @@ export function SocialView({
 
                     {/* COMMENTS SECTION HEADER + Sort Filter (الأحدث / الأكثر تفاعلًا) */}
                     <div className="flex items-center justify-between px-1 pt-1 gap-2">
-                      <div className="flex items-center gap-2 text-[13.5px] font-bold text-white">
+                      <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-white">
                         <span>{lang === 'en' ? 'Comments' : 'التعليقات'}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[11px] font-mono-num text-[#D4D4D8]">
+                        <span className="text-[12px] font-mono-num text-[#8E8E93]">
                           {dComments.length}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-3.5">
                         {[
                           { id: 'latest' as const, label: lang === 'en' ? 'Latest' : 'الأحدث' },
                           { id: 'top' as const, label: lang === 'en' ? 'Top' : 'الأكثر إعجابًا' },
@@ -3074,10 +3062,10 @@ export function SocialView({
                             key={s.id}
                             type="button"
                             onClick={() => setCommentSort(s.id)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
+                            className={`pb-0.5 text-[12px] font-bold cursor-pointer transition-colors ${
                               commentSort === s.id
-                                ? 'bg-white text-black'
-                                : 'bg-white/[0.06] text-[#A6A7B2] hover:text-white'
+                                ? 'text-white border-b-2 border-[#FE2C55]'
+                                : 'text-[#8E8E93] hover:text-white'
                             }`}
                           >
                             {s.label}

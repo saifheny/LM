@@ -263,14 +263,14 @@ export function SmartVoicePill({
         <button
           type="button"
           onClick={togglePlay}
-          className={`${compact ? 'w-8 h-8' : 'w-9 h-9'} rounded-full bg-[#F5F5F7] text-black flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-90`}
+          className={`${compact ? 'w-7 h-7' : 'w-8 h-8'} flex items-center justify-center shrink-0 cursor-pointer text-[#F5F5F7] hover:text-white transition-transform active:scale-90`}
         >
           {loadingAudio ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <Loader2 className="w-4 h-4 animate-spin" />
           ) : playing ? (
-            <Pause className="w-3.5 h-3.5 fill-current" />
+            <Pause className="w-4 h-4 fill-current" />
           ) : (
-            <Play className="w-3.5 h-3.5 fill-current ms-0.5" />
+            <Play className="w-4 h-4 fill-current ms-0.5" />
           )}
         </button>
 
@@ -321,12 +321,12 @@ export function SmartVoicePill({
                   ? fmtAudioSec(totalSec)
                   : 'صوتي'}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={cycleSpeed}
                 title="تغيير سرعة التشغيل (إبطاء / تسريع)"
-                className="px-2 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#F1F1F2] font-semibold cursor-pointer"
+                className="px-0.5 text-[11px] text-[#E4E4E7] hover:text-white font-semibold cursor-pointer transition-colors"
               >
                 {speed}x
               </button>
@@ -335,8 +335,8 @@ export function SmartVoicePill({
                 onClick={handleToggleTranscript}
                 title="تحويل الصوت إلى نص"
                 aria-label="تحويل الصوت إلى نص"
-                className={`w-6 h-5 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                  showTranscript ? 'bg-[#F5F5F7] text-black' : 'bg-white/[0.08] hover:bg-white/[0.15] text-[#D4D4D8]'
+                className={`w-5 h-5 flex items-center justify-center cursor-pointer transition-colors ${
+                  showTranscript ? 'text-[#25F4EE]' : 'text-[#A1A1AA] hover:text-white'
                 }`}
               >
                 {transcribing ? (
@@ -351,7 +351,7 @@ export function SmartVoicePill({
       </div>
 
       {showTranscript && (
-        <div className="text-[12px] leading-relaxed text-[#E4E4E7] pt-1.5 border-t border-white/[0.08]">
+        <div className="text-[12px] leading-relaxed text-[#E4E4E7] pt-1">
           {transcribing ? (
             <div className="flex items-center gap-1.5 text-[#9E9EA8]">
               <Loader2 className="w-3 h-3 animate-spin" />

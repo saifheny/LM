@@ -161,9 +161,13 @@ const storage = multer.diskStorage({
 const upload = multer({ storage, limits: { fileSize: 65 * 1024 * 1024, files: 1 } });
 
 const server = http.createServer(app);
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 70_000;
+server.requestTimeout = 45_000;
+
 const wss = new WebSocketServer({ server, path: '/ws' });
 const wsClients = new Set<WebSocket>();
-const wsMeta = new Map<WebSocket, { clientId: string; userId?: string }>();
+const wsMeta = new Map<WebSocket, { clientId: string; userId?: string; isAlive: boolean }>();
 
 function broadcast(event: string, payload: unknown) {
   const frame = JSON.stringify({ event, payload, ts: Date.now() });
@@ -205,13 +209,31 @@ function relayWsSignal(
 wss.on('connection', (ws) => {
   const clientId = `ws_${uuid().slice(0, 8)}`;
   wsClients.add(ws);
-  wsMeta.set(ws, { clientId });
+  wsMeta.set(ws, { clientId, isAlive: true });
   ws.send(JSON.stringify({ event: 'system:connected', payload: { status: 'online', clientId }, ts: Date.now() }));
+
+  ws.on('pong', () => {
+    const meta = wsMeta.get(ws);
+    if (meta) meta.isAlive = true;
+  });
+
+  ws.on('error', () => {
+    wsClients.delete(ws);
+    wsMeta.delete(ws);
+  });
 
   ws.on('message', raw => {
     try {
       const msg = JSON.parse(String(raw)) as { type?: string; payload?: Record<string, unknown>; userId?: string };
       if (!msg?.type) return;
+      if (msg.type === 'ws:ping') {
+        const meta = wsMeta.get(ws);
+        if (meta) meta.isAlive = true;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ event: 'ws:pong', payload: { ts: Date.now() }, ts: Date.now() }));
+        }
+        return;
+      }
       if (msg.type === 'ws:register') {
         const uid = msg.userId || (msg.payload?.userId as string | undefined);
         const cur = wsMeta.get(ws);
@@ -231,6 +253,25 @@ wss.on('connection', (ws) => {
     wsMeta.delete(ws);
   });
 });
+
+// Keepalive ping every 25s so Cloudflare/mobile proxies NEVER drop idle WebSockets at 100s
+setInterval(() => {
+  for (const client of wsClients) {
+    const meta = wsMeta.get(client);
+    if (meta && !meta.isAlive) {
+      wsClients.delete(client);
+      wsMeta.delete(client);
+      try { client.terminate(); } catch { /* ignore */ }
+      continue;
+    }
+    if (meta) meta.isAlive = false;
+    try {
+      if (client.readyState === WebSocket.OPEN) client.ping();
+    } catch {
+      // ignore
+    }
+  }
+}, 25_000).unref();
 
 liveEngine.setBroadcaster(broadcast);
 liveEngine.startTicker();
@@ -5834,6 +5875,14 @@ if (fs.existsSync(distDir)) {
   });
 }
 
+// Global Express error shield + process crash guards
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const msg = err instanceof Error ? err.message : 'Internal server error';
+  if (!res.headersSent) {
+    res.status(500).json({ ok: false, error: msg });
+  }
+});
+
 const PORT = Number(process.env.PORT || 4000);
 server.listen(PORT, '0.0.0.0', () => {
   const cloud = getCloudStorageStatus();
@@ -5844,6 +5893,13 @@ server.listen(PORT, '0.0.0.0', () => {
   setTimeout(() => void runAutonomousAiAgentStep(broadcast), 18_000).unref();
   setInterval(() => void processDueAiActions(broadcast), 25_000).unref();
   setInterval(() => void runAutonomousAiAgentStep(broadcast), 240_000).unref();
+});
+
+process.on('uncaughtException', err => {
+  console.error('[LM UncaughtException]', err?.message || err);
+});
+process.on('unhandledRejection', err => {
+  console.error('[LM UnhandledRejection]', err instanceof Error ? err.message : err);
 });
 
 let shuttingDown = false;

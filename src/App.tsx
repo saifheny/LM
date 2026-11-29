@@ -21,6 +21,41 @@ const ApiHubView = lazy(() => import('./components/settings/ApiHubView').then(m 
 
 const VALID_TABS: NavTab[] = ['social', 'videos', 'live', 'chat', 'ai', 'profile', 'settings'];
 
+class AppViewErrorBoundary extends React.Component<
+  { resetKey: string; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { resetKey: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full w-full bg-[#121212] text-[#F1F1F2] flex flex-col items-center justify-center p-6 text-center gap-3">
+          <p className="text-sm font-semibold">حدث خلل مؤقت في عرض الصفحة</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-full bg-[#FE2C55] text-white text-xs font-bold cursor-pointer"
+          >
+            إعادة التحميل
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function ViewLoadingFallback() {
   return (
     <div className="h-full w-full bg-[#0A0A0C] flex items-center justify-center">
@@ -458,7 +493,8 @@ export function App() {
           setLoggedOut(true);
         }}
       >
-        <Suspense fallback={<ViewLoadingFallback />}>
+        <AppViewErrorBoundary resetKey={activeTab}>
+          <Suspense fallback={<ViewLoadingFallback />}>
           {activeTab === 'social' && (
             <SocialView
               user={currentUser}
@@ -560,7 +596,8 @@ export function App() {
           {activeTab === 'settings' && (
             <ApiHubView lang={lang} />
           )}
-        </Suspense>
+          </Suspense>
+        </AppViewErrorBoundary>
       </AppShell>
 
       {/* Global Real WebRTC Voice-Only Call Studio (Works across ALL tabs!) */}

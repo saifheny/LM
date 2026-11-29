@@ -2361,7 +2361,65 @@ export function ChatView({
                         );
                       }
 
-                      // 5. Compact Text / Voice / AI / Link Messages — Strictly 2 Colors (Outgoing vs Incoming)!
+                      // 4b. Frameless Voice Messages — Zero bubble container
+                      if (msg.msgType === 'audio' && msg.mediaUrl) {
+                        return (
+                          <div
+                            onClick={e => handleBubbleClick(e, msg)}
+                            style={{ WebkitTouchCallout: 'none' }}
+                            className="cursor-pointer py-1 px-0.5 max-w-[300px] sm:max-w-[330px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                          >
+                            {(isAi || msg.aiSummoned) && (
+                              <div className={`mb-1 flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                <AiSummonBadge label="AI" compact />
+                              </div>
+                            )}
+                            {!isMine && !isAi && activeConv?.type !== 'dm' && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onOpenProfile?.(msg.senderId);
+                                }}
+                                className="mb-1 block text-[11px] font-semibold text-[#60A5FA] hover:underline cursor-pointer"
+                              >
+                                {msg.displayName}
+                              </button>
+                            )}
+                            <SmartVoicePill
+                              compact
+                              url={msg.mediaUrl}
+                              transcript={msg.transcript}
+                              recordId={msg.id}
+                              table="messages"
+                              accent={msg.aiSummoned ? 'ai' : 'default'}
+                              isMine={isMine}
+                              onPlayActive={el => {
+                                floatingAudioElRef.current = el;
+                                setFloatingVoice({
+                                  msgId: msg.id,
+                                  senderLabel: isMine ? (lang === 'en' ? 'You' : 'أنت') : msg.displayName,
+                                  timeLabel: msg.createdAt,
+                                  playing: true,
+                                  speed: el.playbackRate || 1,
+                                  progressPct: 0,
+                                });
+                              }}
+                            />
+                            <div
+                              className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] font-mono-num ${
+                                isMine ? 'text-white/80' : 'text-[#8E8E93]'
+                              }`}
+                            >
+                              {msg.isEdited && <span>معدّلة ·</span>}
+                              <span>{msg.createdAt}</span>
+                              {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      // 5. Compact Text / AI / Link Messages — Strictly 2 Colors (Outgoing vs Incoming)!
                       return (
                       <div
                         onClick={e => handleBubbleClick(e, msg)}
@@ -2391,28 +2449,7 @@ export function ChatView({
                           </button>
                         )}
 
-                        {msg.msgType === 'audio' && msg.mediaUrl ? (
-                          <SmartVoicePill
-                            compact
-                            url={msg.mediaUrl}
-                            transcript={msg.transcript}
-                            recordId={msg.id}
-                            table="messages"
-                            accent={msg.aiSummoned ? 'ai' : 'default'}
-                            isMine={isMine}
-                            onPlayActive={el => {
-                              floatingAudioElRef.current = el;
-                              setFloatingVoice({
-                                msgId: msg.id,
-                                senderLabel: isMine ? (lang === 'en' ? 'You' : 'أنت') : msg.displayName,
-                                timeLabel: msg.createdAt,
-                                playing: true,
-                                speed: el.playbackRate || 1,
-                                progressPct: 0,
-                              });
-                            }}
-                          />
-                        ) : msg.isSpoiler && !revealedSpoilers[msg.id] ? (
+                        {msg.isSpoiler && !revealedSpoilers[msg.id] ? (
                           <button
                             type="button"
                             onClick={e => {
@@ -3543,9 +3580,9 @@ export function ChatView({
                     ) : sharedAudio.length === 0 ? (
                       <div className="py-6 text-center text-xs text-[#7A7A85]">لا توجد رسائل صوتية مشتركة</div>
                     ) : (
-                      <div className="space-y-2">
+                      <div className="space-y-1.5">
                         {sharedAudio.map(a => (
-                          <div key={a.id} className="p-2.5 rounded-xl bg-white/[0.04]">
+                          <div key={a.id} className="py-1.5">
                             <SmartVoicePill url={a.mediaUrl!} transcript={a.transcript} compact />
                           </div>
                         ))}

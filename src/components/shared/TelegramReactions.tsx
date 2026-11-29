@@ -725,12 +725,12 @@ export function TelegramReactionPill({
       whileTap={{ scale: 0.9 }}
       onClick={handleClick}
       title={hasAi ? 'تفاعل معه LM AI أيضًا' : undefined}
-      className={`relative shrink-0 ps-1.5 pe-2.5 py-0.5 rounded-full text-xs flex items-center gap-1 transition-colors cursor-pointer select-none ${
+      className={`relative shrink-0 px-0.5 py-0.5 text-xs flex items-center gap-1 transition-colors cursor-pointer select-none ${
         active
-          ? 'bg-white/[0.16] border border-white/[0.26] text-white'
+          ? 'text-white font-bold'
           : hasAi
-            ? 'bg-[#1B1D26] border border-[#25F4EE]/35 text-[#E4E4E7]'
-            : 'bg-[#131318] border border-white/[0.08] text-[#A1A1AA] hover:border-white/[0.18]'
+            ? 'text-[#25F4EE] font-semibold'
+            : 'text-[#C4C4CC] hover:text-white'
       }`}
     >
       <ReactionBurstEffect bursts={bursts} />

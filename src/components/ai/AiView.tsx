@@ -1219,7 +1219,7 @@ export function AiView({ user, lang }: AiViewProps) {
                     {t.audioUrl ? (
                       <div
                         onClick={e => e.stopPropagation()}
-                        className="max-w-[85%] rounded-3xl rounded-ee-md px-3.5 py-2.5 bg-[#1B1B22] border border-white/[0.1]"
+                        className="max-w-[85%] py-1"
                       >
                         <SmartVoicePill
                           url={t.audioUrl}

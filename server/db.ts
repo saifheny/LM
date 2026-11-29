@@ -21,7 +21,7 @@ export const DB_PATH = path.join(DATA_DIR, 'lm.db');
 await restoreDatabaseSnapshotIfConfigured(DB_PATH);
 
 export const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
 
 const TARGET_DB_VERSION = 13;
 

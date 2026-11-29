@@ -20,12 +20,39 @@ export const RTC_CONFIG: RTCConfiguration = {
 
 let ws: WebSocket | null = null;
 let retryTimer: number | null = null;
+let pingTimer: number | null = null;
+let retryAttempt = 0;
+let lifecycleBound = false;
 let currentUserId: string | null = null;
 let currentClientId: string | null = null;
 let isOnline = false;
 
 const eventListeners = new Set<EventListener>();
 const statusListeners = new Set<StatusListener>();
+
+function clearKeepalive() {
+  if (pingTimer) {
+    window.clearInterval(pingTimer);
+    pingTimer = null;
+  }
+}
+
+function bindLifecycleReconnect() {
+  if (lifecycleBound || typeof window === 'undefined') return;
+  lifecycleBound = true;
+  const nudge = () => {
+    if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      retryAttempt = 0;
+      connectWsHub();
+    } else if (ws.readyState === WebSocket.OPEN) {
+      sendRaw({ type: 'ws:ping' });
+    }
+  };
+  window.addEventListener('online', nudge);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') nudge();
+  });
+}
 
 function emitStatus(online: boolean) {
   isOnline = online;
@@ -45,20 +72,27 @@ function sendRaw(obj: Record<string, unknown>) {
 }
 
 export function connectWsHub() {
+  bindLifecycleReconnect();
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${window.location.host}/ws`);
 
   ws.onopen = () => {
+    retryAttempt = 0;
     emitStatus(true);
     if (currentUserId) {
       sendRaw({ type: 'ws:register', userId: currentUserId });
     }
+    clearKeepalive();
+    pingTimer = window.setInterval(() => {
+      sendRaw({ type: 'ws:ping' });
+    }, 24_000);
   };
 
   ws.onmessage = ev => {
     try {
       const frame = JSON.parse(ev.data) as WsEventFrame;
+      if (frame.event === 'ws:pong') return;
       if (frame.event === 'system:connected') {
         const p = frame.payload as { clientId?: string } | undefined;
         if (p?.clientId) currentClientId = p.clientId;
@@ -75,11 +109,22 @@ export function connectWsHub() {
     }
   };
 
+  ws.onerror = () => {
+    try {
+      ws?.close();
+    } catch {
+      // ignore
+    }
+  };
+
   ws.onclose = () => {
+    clearKeepalive();
     emitStatus(false);
     ws = null;
     if (retryTimer) window.clearTimeout(retryTimer);
-    retryTimer = window.setTimeout(connectWsHub, 2200);
+    const delay = Math.min(6000, 1400 + retryAttempt * 900);
+    retryAttempt = Math.min(retryAttempt + 1, 6);
+    retryTimer = window.setTimeout(connectWsHub, delay);
   };
 }
 

@@ -112,22 +112,44 @@ export async function api<T = Record<string, unknown>>(
 ): Promise<T> {
   const token = getAuthToken();
   const deviceId = getOrCreateDeviceId();
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-LM-Device-Id': deviceId,
-      'X-LM-Device-Profile': getDeviceProfileHeader(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options?.headers || {}),
-    },
-    ...options,
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+  const method = String(options?.method || 'GET').toUpperCase();
+  const maxAttempts = method === 'GET' ? 2 : 1;
+
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 14_000);
+    try {
+      const res = await fetch(path, {
+        credentials: 'same-origin',
+        signal: options?.signal || controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-LM-Device-Id': deviceId,
+          'X-LM-Device-Profile': getDeviceProfileHeader(),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options?.headers || {}),
+        },
+        ...options,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `Request failed (${res.status})`);
+      }
+      return data as T;
+    } catch (err) {
+      lastErr = err;
+      const isTransient = err instanceof TypeError || (err instanceof DOMException && err.name === 'AbortError');
+      if (attempt < maxAttempts && isTransient) {
+        await new Promise(r => setTimeout(r, 450));
+        continue;
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
-  return data as T;
+  throw lastErr;
 }
 
 export async function apiGet<T = Record<string, unknown>>(path: string): Promise<T> {

@@ -60,10 +60,10 @@ export function ActionMenuOrb({
         whileTap={{ scale: 0.9 }}
         onClick={() => setOpen(v => !v)}
         aria-label="خيارات"
-        className={`${compact ? 'w-7 h-7' : 'w-8 h-8'} rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+        className={`${compact ? 'w-7 h-7' : 'w-8 h-8'} flex items-center justify-center cursor-pointer transition-colors ${
           open
-            ? 'bg-white/[0.15] text-white border border-white/20'
-            : 'bg-white/[0.04] hover:bg-white/[0.12] text-[#9E9EA8] hover:text-white border border-transparent'
+            ? 'text-white'
+            : 'text-[#9E9EA8] hover:text-white'
         }`}
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
@@ -178,11 +178,11 @@ export function QuickRemovePill({
         }
       }}
       title={confirm ? 'اضغط مجددًا للتأكيد' : label}
-      className={`inline-flex items-center gap-1.5 rounded-full transition-all cursor-pointer py-0.5 ${
+      className={`inline-flex items-center gap-1.5 transition-all cursor-pointer py-0.5 ${
         confirm
-          ? 'px-2.5 py-1 bg-[#EF4444]/20 border border-[#EF4444]/40 text-[#FCA5A5] text-[12px] font-semibold'
+          ? 'text-[#FCA5A5] text-[12px] font-bold'
           : iconOnly
-          ? 'w-7 h-7 justify-center hover:bg-white/[0.08] text-[#9E9EA8] hover:text-[#FB7185]'
+          ? 'w-7 h-7 justify-center text-[#9E9EA8] hover:text-[#FB7185]'
           : 'text-[12.5px] font-medium text-[#9E9EA8] hover:text-[#FB7185]'
       }`}
     >

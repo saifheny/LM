@@ -1178,7 +1178,7 @@ export function ShortVideosView({
     >
       <div className="relative w-full h-full max-w-[500px] mx-auto bg-black overflow-hidden">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/70 via-black/30 to-transparent z-20" />
-        {/* Centered Top Tabs: Safe Top Inset + متابعون | أصدقاء | لك */}
+        {/* Centered Top Tabs: Safe Top Inset + متابعون | أصدقاء | لك (Zero Container!) */}
         <div
           style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
           className="absolute inset-x-3.5 sm:inset-x-4 z-30 flex items-center justify-between pointer-events-none"
@@ -1187,12 +1187,12 @@ export function ShortVideosView({
             type="button"
             onClick={() => setMuted(m => !m)}
             aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-            className="pointer-events-auto w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+            className="pointer-events-auto p-1.5 text-white/90 hover:text-white flex items-center justify-center cursor-pointer drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] active:scale-95 transition-transform"
           >
             {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
           </button>
 
-          <div className="pointer-events-auto flex items-center gap-4 text-[14px] font-bold px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.35)]">
+          <div className="pointer-events-auto flex items-center gap-5 text-[14.5px] font-bold py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
             {[
               { id: 'following' as const, ar: 'متابعون', en: 'Following' },
               { id: 'friends' as const, ar: 'أصدقاء', en: 'Friends' },
@@ -1222,9 +1222,9 @@ export function ShortVideosView({
               setUploadOpen(true);
             }}
             aria-label="نشر فيديو جديد"
-            className="pointer-events-auto w-10 h-10 rounded-full bg-[#FE2C55] hover:bg-[#EA284E] text-white flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+            className="pointer-events-auto p-1.5 text-white hover:text-[#FE2C55] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] active:scale-95 transition-all"
           >
-            <Plus className="w-5 h-5" strokeWidth={2.5} />
+            <Plus className="w-6 h-6" strokeWidth={2.6} />
           </button>
         </div>
 
@@ -1397,9 +1397,9 @@ export function ShortVideosView({
                         <button
                           type="button"
                           onClick={() => followCreator(v.userId)}
-                          className="ms-0.5 px-2.5 py-0.5 rounded-full bg-[#FE2C55] hover:bg-[#EA284E] text-[11px] font-bold text-white inline-flex items-center gap-0.5 cursor-pointer transition-colors shrink-0"
+                          className="ms-1 px-1 py-0.5 text-[12px] font-bold text-[#FE2C55] hover:text-[#FB7185] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] inline-flex items-center gap-0.5 cursor-pointer transition-colors shrink-0"
                         >
-                          <Plus className="w-3 h-3" strokeWidth={2.8} />
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2.8} />
                           <span>متابعة</span>
                         </button>
                       )}
@@ -1570,9 +1570,9 @@ export function ShortVideosView({
                       type="button"
                       onClick={() => openAudioSheet(v)}
                       title={v.audioTitle || 'صفحة الصوت'}
-                      className="w-10 h-10 rounded-full bg-[#1C1D24] border border-white/25 hover:border-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
+                      className="p-1 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] active:scale-95 transition-all"
                     >
-                      <Music2 className="w-4 h-4 text-white" />
+                      <Music2 className="w-6 h-6" strokeWidth={2} />
                     </button>
                   </div>
                   )}
@@ -1895,11 +1895,7 @@ export function ShortVideosView({
                           onReveal={() => setRevealedComments(prev => ({ ...prev, [c.id]: true }))}
                         >
                         {c.audioUrl ? (
-                          <div
-                            className={`mt-1.5 p-2.5 rounded-2xl border ${
-                              c.aiSummoned ? 'lm-ai-summon-ring' : 'bg-[#1A1A20] border-white/[0.08]'
-                            }`}
-                          >
+                          <div className="mt-1.5 max-w-[300px]">
                             <SmartVoicePill
                               url={c.audioUrl}
                               transcript={c.transcript}
@@ -2103,11 +2099,7 @@ export function ShortVideosView({
                                 onReveal={() => setRevealedComments(prev => ({ ...prev, [rep.id]: true }))}
                               >
                               {rep.audioUrl ? (
-                                <div
-                                  className={`mt-1 p-2 rounded-xl border ${
-                                    rep.aiSummoned ? 'lm-ai-summon-ring' : 'bg-[#1A1A20] border-white/[0.08]'
-                                  }`}
-                                >
+                                <div className="mt-1 max-w-[280px]">
                                   <SmartVoicePill
                                     url={rep.audioUrl}
                                     transcript={rep.transcript}
@@ -2897,14 +2889,14 @@ export function ShortVideosView({
         <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto">
           <div
             style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-            className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 sticky top-0 bg-[#0B0C10]/95 backdrop-blur-md z-20"
+            className="px-4 pb-3 flex items-center justify-between gap-3 sticky top-0 z-20"
           >
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setAudioSheetTitle(null)}
                 title="رجوع"
-                className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                className="p-1.5 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>

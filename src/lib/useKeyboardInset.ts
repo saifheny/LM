@@ -65,18 +65,21 @@ export function useMobileKeyboardInset() {
       if (isEditableTarget(e.target)) {
         root.dataset.kbFocus = '1';
         const node = e.target as HTMLElement;
-        for (const scrollDelay of [140, 320]) {
-          sweepTimers.push(
-            window.setTimeout(() => {
-              if (document.activeElement === node) {
-                try {
-                  node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-                } catch {
-                  // ignore
+        const isFixedDocked = Boolean(node.closest('.fixed, [data-kb-fixed="true"]'));
+        if (!isFixedDocked) {
+          for (const scrollDelay of [140, 320]) {
+            sweepTimers.push(
+              window.setTimeout(() => {
+                if (document.activeElement === node) {
+                  try {
+                    node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+                  } catch {
+                    // ignore
+                  }
                 }
-              }
-            }, scrollDelay)
-          );
+              }, scrollDelay)
+            );
+          }
         }
       }
       sync();
