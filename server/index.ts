@@ -451,7 +451,7 @@ function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string): Map<st
       pid,
       seededSort.slice(0, 2).map(r => {
         const isPlatformAi = r.user_id === 'lm_ai';
-        const isAi = isPlatformAi || Boolean(r.is_ai_account);
+        const isAi = isPlatformAi;
         return {
           id: String(r.id),
           postId: String(r.post_id),
@@ -462,7 +462,7 @@ function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string): Map<st
           avatarColor: '#27272A',
           avatarInitials: isPlatformAi ? 'AI' : String(r.avatar_initials || 'LM'),
           avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
-          verified: isAi ? false : Boolean(r.verified),
+          verified: isPlatformAi ? false : Boolean(r.verified),
           isAi,
           aiSummoned: Boolean(r.ai_summoned),
           content: String(r.content || ''),
@@ -1745,7 +1745,7 @@ type MusicCatalogTrack = {
   title: string;
   artist: string;
   mood: string;
-  category: 'studio' | 'arabic' | 'foreign' | 'user';
+  category: 'studio' | 'arabic' | 'foreign' | 'quran' | 'user';
   durationSec: number;
   license: string;
   accent: string;
@@ -1756,7 +1756,182 @@ type MusicCatalogTrack = {
 };
 
 const itunesMusicCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
+const quranSurahCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
 const ARABIC_CHAR_RX = /[\u0600-\u06FF]/;
+
+const ARABIC_ARTIST_SEEDS = [
+  'Amr Diab', 'Sherine Abdel Wahab', 'Tamer Hosny', 'Cairokee', 'Wegz', 'Marwan Pablo',
+  'Elissa', 'Fairuz', 'Nancy Ajram', 'Wael Kfoury', 'Assala Nasri', 'Mohamed Hamaki',
+  'Tamer Ashour', 'Angham', 'Ramy Sabry', 'Bahaa Sultan', 'Hussain Al Jassmi',
+  'Majid Al Mohandis', 'Kadim Al Sahir', 'Ragheb Alama', 'George Wassouf',
+  'Umm Kulthum', 'Abdel Halim Hafez', 'Massar Egbari', 'Afroto', 'Ahmed Saad',
+  'Marwan Moussa', 'Nawal El Zoghbi', 'Carole Samaha', 'Myriam Fares', 'Fadl Shaker',
+];
+
+const FOREIGN_ARTIST_SEEDS = [
+  'The Weeknd', 'Billie Eilish', 'Coldplay', 'Imagine Dragons', 'Kendrick Lamar',
+  'Travis Scott', 'Taylor Swift', 'Dua Lipa', 'Ed Sheeran', 'Arctic Monkeys',
+  'Lana Del Rey', 'Drake', 'Adele', 'Post Malone', 'Bad Bunny', 'Sia',
+  'Daft Punk', 'Bruno Mars', 'Linkin Park', 'Eminem', 'SZA', 'Tame Impala',
+  'Hans Zimmer', 'Sam Smith', 'Hozier', 'Stromae', 'Indila', 'David Guetta',
+];
+
+const QURAN_RECITERS = [
+  { id: 'ar.alafasy', name: 'مشاري راشد العفاسي' },
+  { id: 'ar.husary', name: 'محمود خليل الحصري' },
+  { id: 'ar.minshawi', name: 'محمد صديق المنشاوي' },
+  { id: 'ar.abdulbasitmurattal', name: 'عبد الباسط عبد الصمد' },
+  { id: 'ar.mahermuaiqly', name: 'ماهر المعيقلي' },
+  { id: 'ar.shaatree', name: 'أبو بكر الشاطري' },
+];
+
+const QURAN_SURAH_INDEX: Array<{ num: number; name: string; keywords: string[] }> = [
+  { num: 1, name: 'الفاتحة', keywords: ['الفاتحة', 'الحمد'] },
+  { num: 2, name: 'البقرة', keywords: ['البقرة', 'الكرسي', 'آية الكرسي'] },
+  { num: 3, name: 'آل عمران', keywords: ['آل عمران', 'عمران'] },
+  { num: 12, name: 'يوسف', keywords: ['يوسف'] },
+  { num: 18, name: 'الكهف', keywords: ['الكهف'] },
+  { num: 19, name: 'مريم', keywords: ['مريم'] },
+  { num: 20, name: 'طه', keywords: ['طه'] },
+  { num: 24, name: 'النور', keywords: ['النور'] },
+  { num: 36, name: 'يس', keywords: ['يس', 'ياسين'] },
+  { num: 55, name: 'الرحمن', keywords: ['الرحمن'] },
+  { num: 56, name: 'الواقعة', keywords: ['الواقعة'] },
+  { num: 67, name: 'الملك', keywords: ['الملك', 'تبارك'] },
+  { num: 78, name: 'النبأ', keywords: ['النبأ', 'عم'] },
+  { num: 87, name: 'الأعلى', keywords: ['الأعلى'] },
+  { num: 93, name: 'الضحى', keywords: ['الضحى'] },
+  { num: 94, name: 'الشرح', keywords: ['الشرح', 'ألم نشرح'] },
+  { num: 97, name: 'القدر', keywords: ['القدر'] },
+  { num: 103, name: 'العصر', keywords: ['العصر'] },
+  { num: 112, name: 'الإخلاص', keywords: ['الإخلاص', 'قل هو الله أحد'] },
+  { num: 113, name: 'الفلق', keywords: ['الفلق'] },
+  { num: 114, name: 'الناس', keywords: ['الناس'] },
+];
+
+const QURAN_CURATED_GEMS: Array<{ globalAyah: number; title: string; dur: number }> = [
+  { globalAyah: 262, title: 'آية الكرسي — البقرة ٢٥٥', dur: 45 },
+  { globalAyah: 292, title: 'لله ما في السماوات — خواتيم البقرة ٢٨٤', dur: 26 },
+  { globalAyah: 293, title: 'آمن الرسول — خواتيم البقرة ٢٨٥', dur: 38 },
+  { globalAyah: 1, title: 'الفاتحة — بسم الله الرحمن الرحيم', dur: 12 },
+  { globalAyah: 7, title: 'الفاتحة — اهدنا الصراط المستقيم', dur: 16 },
+  { globalAyah: 2826, title: 'سورة النور — الله نور السماوات والأرض', dur: 42 },
+  { globalAyah: 4902, title: 'سورة الرحمن — فبأي آلاء ربكما تكذبان', dur: 18 },
+  { globalAyah: 5242, title: 'سورة الملك — تبارك الذي بيده الملك', dur: 22 },
+  { globalAyah: 6080, title: 'سورة الضحى — والضحى والليل إذا سجى', dur: 15 },
+  { globalAyah: 6091, title: 'سورة الشرح — ألم نشرح لك صدرك', dur: 14 },
+  { globalAyah: 6126, title: 'سورة القدر — إنا أنزلناه في ليلة القدر', dur: 18 },
+  { globalAyah: 6222, title: 'سورة الإخلاص — قل هو الله أحد', dur: 10 },
+  { globalAyah: 6226, title: 'سورة الفلق — قل أعوذ برب الفلق', dur: 12 },
+  { globalAyah: 6231, title: 'سورة الناس — قل أعوذ برب الناس', dur: 12 },
+  { globalAyah: 3763, title: 'سورة يس — سلام قولا من رب رحيم', dur: 16 },
+  { globalAyah: 2150, title: 'سورة الكهف — إنهم فتية آمنوا بربهم', dur: 24 },
+  { globalAyah: 2251, title: 'سورة مريم — كهيعص', dur: 18 },
+  { globalAyah: 2349, title: 'سورة طه — ما أنزلنا عليك القرآن لتشقى', dur: 18 },
+];
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function interleaveByArtist(lists: MusicCatalogTrack[][]): MusicCatalogTrack[] {
+  const out: MusicCatalogTrack[] = [];
+  const seenUrl = new Set<string>();
+  const seenTitleArtist = new Set<string>();
+  const maxLen = lists.reduce((m, l) => Math.max(m, l.length), 0);
+  for (let i = 0; i < maxLen; i++) {
+    for (const list of lists) {
+      const t = list[i];
+      if (!t) continue;
+      const taKey = `${t.title.toLowerCase()}::${t.artist.toLowerCase()}`;
+      if (seenUrl.has(t.url) || seenTitleArtist.has(taKey)) continue;
+      seenUrl.add(t.url);
+      seenTitleArtist.add(taKey);
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+async function fetchQuranSurahTracks(surahNum: number, reciterId: string, reciterName: string, limit = 10): Promise<MusicCatalogTrack[]> {
+  const key = `${surahNum}::${reciterId}`;
+  const cached = quranSurahCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return shuffleArray(cached.tracks).slice(0, limit);
+  }
+  try {
+    const resp = await fetch(`https://api.alquran.cloud/v1/surah/${surahNum}/${encodeURIComponent(reciterId)}`, {
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!resp.ok) return [];
+    const json = (await resp.json()) as {
+      data?: {
+        name?: string;
+        ayahs?: Array<{ number?: number; numberInSurah?: number; audio?: string; text?: string }>;
+      };
+    };
+    const sName = String(json.data?.name || `سورة ${surahNum}`).trim();
+    const list: MusicCatalogTrack[] = (json.data?.ayahs || [])
+      .filter(a => a.audio && /^https:\/\//i.test(a.audio))
+      .slice(0, 30)
+      .map(a => {
+        const snippet = String(a.text || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+        return {
+          id: `qr_${reciterId}_${a.number}`,
+          title: `${sName} (${a.numberInSurah}) — ${snippet}`,
+          artist: reciterName,
+          mood: 'القرآن الكريم',
+          category: 'quran',
+          durationSec: 25,
+          license: 'Al-Quran Cloud',
+          accent: '#10B981',
+          artworkUrl: null,
+          isUserTrack: false,
+          kind: 'catalog',
+          url: String(a.audio),
+        };
+      });
+    quranSurahCache.set(key, { expiresAt: Date.now() + 60 * 60_000, tracks: list });
+    return list.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+function getCuratedQuranTracks(query = '', limit = 18): MusicCatalogTrack[] {
+  const q = query.trim().toLowerCase();
+  const matchedReciter = QURAN_RECITERS.find(r => q && r.name.includes(q));
+  const out: MusicCatalogTrack[] = [];
+  const gems = q
+    ? QURAN_CURATED_GEMS.filter(g => g.title.includes(q))
+    : shuffleArray(QURAN_CURATED_GEMS);
+  const pool = gems.length > 0 ? gems : shuffleArray(QURAN_CURATED_GEMS);
+
+  for (let i = 0; i < pool.length && out.length < limit; i++) {
+    const gem = pool[i];
+    const rec = matchedReciter || QURAN_RECITERS[(i + Math.floor(Math.random() * QURAN_RECITERS.length)) % QURAN_RECITERS.length];
+    out.push({
+      id: `qr_${rec.id}_${gem.globalAyah}`,
+      title: gem.title,
+      artist: rec.name,
+      mood: 'القرآن الكريم',
+      category: 'quran',
+      durationSec: gem.dur,
+      license: 'Islamic Network',
+      accent: '#10B981',
+      artworkUrl: null,
+      isUserTrack: false,
+      kind: 'catalog',
+      url: `https://cdn.islamic.network/quran/audio/128/${rec.id}/${gem.globalAyah}.mp3`,
+    });
+  }
+  return out;
+}
 
 async function fetchItunesMusicFree(term: string, category: 'arabic' | 'foreign', limit = 12): Promise<MusicCatalogTrack[]> {
   const cleanTerm = term.trim();
@@ -1799,51 +1974,90 @@ async function fetchItunesMusicFree(term: string, category: 'arabic' | 'foreign'
           url: String(r.previewUrl),
         };
       });
-    itunesMusicCache.set(cacheKey, { expiresAt: Date.now() + 15 * 60_000, tracks });
+    itunesMusicCache.set(cacheKey, { expiresAt: Date.now() + 25 * 60_000, tracks });
     return tracks;
   } catch {
     return [];
   }
 }
 
-async function getCuratedArabicAndForeignTracks(): Promise<MusicCatalogTrack[]> {
-  const [ar1, ar2, en1] = await Promise.all([
-    fetchItunesMusicFree('Amr Diab Tamally Maak', 'arabic', 6),
-    fetchItunesMusicFree('Sherine Fairuz Elissa', 'arabic', 6),
-    fetchItunesMusicFree('The Weeknd Coldplay Imagine Dragons', 'foreign', 8),
+async function getDiverseCatalogTracks(opts: {
+  category?: 'all' | 'arabic' | 'foreign' | 'quran';
+  arBatchCount?: number;
+  enBatchCount?: number;
+} = {}): Promise<MusicCatalogTrack[]> {
+  const cat = opts.category || 'all';
+  const arCount = opts.arBatchCount ?? 7;
+  const enCount = opts.enBatchCount ?? 7;
+
+  const pickedAr = cat === 'foreign' || cat === 'quran' ? [] : shuffleArray(ARABIC_ARTIST_SEEDS).slice(0, arCount);
+  const pickedEn = cat === 'arabic' || cat === 'quran' ? [] : shuffleArray(FOREIGN_ARTIST_SEEDS).slice(0, enCount);
+
+  const [arLists, enLists] = await Promise.all([
+    Promise.all(pickedAr.map(term => fetchItunesMusicFree(term, 'arabic', 6))),
+    Promise.all(pickedEn.map(term => fetchItunesMusicFree(term, 'foreign', 6))),
   ]);
-  const seen = new Set<string>();
-  const merged: MusicCatalogTrack[] = [];
-  for (const t of [...ar1, ...ar2, ...en1]) {
-    if (seen.has(t.url)) continue;
-    seen.add(t.url);
-    merged.push(t);
-  }
-  return merged;
+
+  const arMixed = interleaveByArtist(arLists.map(l => shuffleArray(l)));
+  const enMixed = interleaveByArtist(enLists.map(l => shuffleArray(l)));
+  const quranList = cat === 'arabic' || cat === 'foreign' ? [] : getCuratedQuranTracks('', 16);
+
+  if (cat === 'arabic') return arMixed;
+  if (cat === 'foreign') return enMixed;
+  if (cat === 'quran') return quranList;
+  return interleaveByArtist([quranList, arMixed, enMixed]);
 }
+
+app.get('/api/music/discover', async (req, res) => {
+  const catRaw = String(req.query.category || 'all').toLowerCase();
+  const cat =
+    catRaw === 'arabic' || catRaw === 'foreign' || catRaw === 'quran' ? catRaw : 'all';
+  const tracks = await getDiverseCatalogTracks({
+    category: cat,
+    arBatchCount: cat === 'arabic' ? 10 : 7,
+    enBatchCount: cat === 'foreign' ? 10 : 7,
+  });
+  res.json({ ok: true, tracks });
+});
 
 app.get('/api/music/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const catRaw = String(req.query.category || 'all').toLowerCase();
+  const cat =
+    catRaw === 'arabic' || catRaw === 'foreign' || catRaw === 'quran' ? catRaw : 'all';
+
   if (!q) {
-    const curated = await getCuratedArabicAndForeignTracks();
-    const filtered =
-      catRaw === 'arabic'
-        ? curated.filter(t => t.category === 'arabic')
-        : catRaw === 'foreign'
-          ? curated.filter(t => t.category === 'foreign')
-          : curated;
-    return res.json({ ok: true, tracks: filtered });
+    const tracks = await getDiverseCatalogTracks({
+      category: cat,
+      arBatchCount: cat === 'arabic' ? 10 : 7,
+      enBatchCount: cat === 'foreign' ? 10 : 7,
+    });
+    return res.json({ ok: true, tracks });
   }
-  const preferAr = catRaw === 'arabic' || (catRaw !== 'foreign' && ARABIC_CHAR_RX.test(q));
+
+  if (cat === 'quran' || /قرآن|قران|سورة|آية|اية|تلاوة|العفاسي|الحصري|المنشاوي|عبد\s*الباسط|المعيقلي|الفاتحة|البقرة|الكهف|يس|الرحمن|الملك|مريم|طه|يوسف|القدر|الإخلاص|الناس|الفلق/i.test(q)) {
+    const cleanQ = q.replace(/سورة|تلاوة|القارئ|الشيخ/g, '').trim();
+    const reciter = QURAN_RECITERS.find(r => r.name.includes(cleanQ)) || QURAN_RECITERS[Math.floor(Math.random() * QURAN_RECITERS.length)];
+    const surahHit = QURAN_SURAH_INDEX.find(s => s.keywords.some(k => cleanQ.includes(k) || k.includes(cleanQ)));
+    const surahTracks = surahHit
+      ? await fetchQuranSurahTracks(surahHit.num, reciter.id, reciter.name, 18)
+      : await fetchQuranSurahTracks(18, reciter.id, reciter.name, 8);
+    const gemHits = getCuratedQuranTracks(cleanQ, 12);
+    const mergedQ = interleaveByArtist([surahTracks, gemHits]);
+    if (cat === 'quran') {
+      return res.json({ ok: true, tracks: mergedQ });
+    }
+    const extraAr = await fetchItunesMusicFree(q, 'arabic', 6);
+    return res.json({ ok: true, tracks: interleaveByArtist([mergedQ, extraAr]) });
+  }
+
+  const preferAr = cat === 'arabic' || (cat !== 'foreign' && ARABIC_CHAR_RX.test(q));
   const [arHits, enHits] = await Promise.all([
-    catRaw === 'foreign' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'arabic', 10),
-    catRaw === 'arabic' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'foreign', 10),
+    cat === 'foreign' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'arabic', 18),
+    cat === 'arabic' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'foreign', 18),
   ]);
-  const ordered = preferAr ? [...arHits, ...enHits] : [...enHits, ...arHits];
-  const seen = new Set<string>();
-  const unique = ordered.filter(t => (seen.has(t.url) ? false : (seen.add(t.url), true)));
-  res.json({ ok: true, tracks: unique });
+  const ordered = preferAr ? interleaveByArtist([arHits, enHits]) : interleaveByArtist([enHits, arHits]);
+  res.json({ ok: true, tracks: ordered });
 });
 
 app.get('/api/music/library', async (req, res) => {
@@ -1880,7 +2094,11 @@ app.get('/api/music/library', async (req, res) => {
     kind: 'studio' as const,
   }));
 
-  const catalogTracks = await getCuratedArabicAndForeignTracks();
+  const catalogTracks = await getDiverseCatalogTracks({
+    category: 'all',
+    arBatchCount: 7,
+    enBatchCount: 7,
+  });
   res.json({ ok: true, userTracks, tracks: [...userTracks, ...catalogTracks, ...studioTracks] });
 });
 
@@ -3004,7 +3222,7 @@ app.get('/api/posts/:id/comments', (req, res) => {
     ok: true,
     comments: rows.map(r => {
       const isPlatformAi = r.user_id === 'lm_ai';
-      const isAi = isPlatformAi || Boolean(r.is_ai_account);
+      const isAi = isPlatformAi;
       const cid = String(r.id);
       const rCnt = commentReports.get(cid) || 0;
       return {
@@ -3017,7 +3235,7 @@ app.get('/api/posts/:id/comments', (req, res) => {
         avatarColor: '#27272A',
         avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
         avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
-        verified: isAi ? false : Boolean(r.verified),
+        verified: isPlatformAi ? false : Boolean(r.verified),
         isAi,
         aiSummoned: Boolean(r.ai_summoned),
         content: r.content || '',
@@ -3532,7 +3750,7 @@ app.get('/api/videos/:id/comments', (req, res) => {
   const vcReports = getReportCountsMap('video_comment');
   const comments = rows.map(r => {
     const isPlatformAi = r.user_id === 'lm_ai';
-    const isAi = isPlatformAi || Boolean(r.is_ai_account);
+    const isAi = isPlatformAi;
     let likedBy: string[] = [];
     try { likedBy = JSON.parse(String(r.liked_by_json || '[]')); } catch { likedBy = []; }
     const rCnt = vcReports.get(String(r.id)) || 0;
@@ -3546,7 +3764,7 @@ app.get('/api/videos/:id/comments', (req, res) => {
       avatarColor: '#27272A',
       avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
       avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
-      verified: isAi ? false : Boolean(r.verified),
+      verified: isPlatformAi ? false : Boolean(r.verified),
       isAi,
       aiSummoned: Boolean(r.ai_summoned),
       content: r.content || '',

@@ -491,9 +491,6 @@ export function ProfileView({
                 <div className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
                   <span className="truncate">{profileUser.displayName}</span>
                   {profileUser.verified && <VerifiedIcon />}
-                  {profileUser.isAiAccount && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-white/[0.09] text-[#25F4EE] text-[9.5px] font-bold">AI</span>
-                  )}
                 </div>
               </div>
             </div>
@@ -670,9 +667,6 @@ export function ProfileView({
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">{profileUser.displayName}</h1>
               {profileUser.verified && <VerifiedIcon />}
-              {profileUser.isAiAccount && (
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.09] text-[#25F4EE] text-[10.5px] font-bold">AI</span>
-              )}
               {!isMe && isFriend && (
                 <span className="text-[11px] font-semibold text-[#34D399]">· {lang === 'ar' ? 'أصدقاء' : 'Friends'}</span>
               )}
@@ -1017,11 +1011,6 @@ export function ProfileView({
                             <UserAvatar initials={qp.avatarInitials} avatarUrl={qp.avatarUrl} size={20} />
                             <span className="font-semibold text-white truncate">{qp.displayName}</span>
                             {qp.verified && <VerifiedIcon />}
-                            {qp.isAiAccount && (
-                              <span className="px-1.5 py-[1px] rounded bg-[#25F4EE]/15 text-[#25F4EE] text-[9px] font-bold">
-                                AI
-                              </span>
-                            )}
                             <span className="text-[#697C93]">·</span>
                             <span className="text-[10.5px] text-[#8DA2BC] shrink-0">{qp.createdAt}</span>
                           </div>

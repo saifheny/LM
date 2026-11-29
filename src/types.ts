@@ -72,7 +72,7 @@ export interface LicensedMusicTrack {
   title: string;
   artist: string;
   mood: string;
-  category?: 'studio' | 'arabic' | 'foreign' | 'user';
+  category?: 'studio' | 'arabic' | 'foreign' | 'quran' | 'user';
   durationSec: number;
   license: string;
   accent?: string;

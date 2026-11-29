@@ -131,7 +131,6 @@ function renderRecursiveQuotedCard(
         <UserAvatar initials={quoted.avatarInitials} avatarUrl={quoted.avatarUrl} size={22} />
         <span className="font-semibold text-white truncate">{quoted.displayName}</span>
         {quoted.verified && <VerifiedIcon />}
-        {quoted.isAiAccount && <AiSummonBadge label="AI" compact />}
         <span className="text-[#585860]">·</span>
         <span className="text-[10.5px] text-[#7A7A85] shrink-0">{quoted.createdAt}</span>
       </div>
@@ -449,11 +448,13 @@ export function SocialView({
     const timer = window.setTimeout(async () => {
       try {
         const cat =
-          musicMoodFilter === 'أغاني عربية'
-            ? 'arabic'
-            : musicMoodFilter === 'أغاني أجنبية'
-              ? 'foreign'
-              : 'all';
+          musicMoodFilter === 'القرآن الكريم'
+            ? 'quran'
+            : musicMoodFilter === 'أغاني عربية'
+              ? 'arabic'
+              : musicMoodFilter === 'أغاني أجنبية'
+                ? 'foreign'
+                : 'all';
         const res = await apiGet<{ ok: boolean; tracks: LicensedMusicTrack[] }>(
           `/api/music/search?q=${encodeURIComponent(q)}&category=${cat}`
         );
@@ -2076,7 +2077,6 @@ export function SocialView({
                           {post.displayName}
                         </button>
                         {post.verified && <VerifiedIcon />}
-                        {post.isAiAccount && <AiSummonBadge label="AI" compact />}
                         
                         <span className="text-[#585860]">·</span>
                         <span className="text-xs text-[#7A7A85]">{post.createdAt}</span>
@@ -3168,7 +3168,6 @@ export function SocialView({
                             <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-white group-hover:underline truncate">
                               <span className="truncate">{dPost.displayName}</span>
                               {dPost.verified && <VerifiedIcon />}
-                              {dPost.isAiAccount && <AiSummonBadge label="AI" compact />}
                             </div>
                             <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
                               {dPost.createdAt}
@@ -4648,13 +4647,14 @@ export function SocialView({
                 </div>
               )}
 
-              {/* Music Search + Arabic & Foreign Songs + Mood Filter Pills */}
+              {/* Music Search + Holy Qur'an + Massive Diverse Arabic & Foreign Songs */}
               {(() => {
                 const userTracks = musicLibrary.filter(tr => tr.isUserTrack);
                 const moods = Array.from(
                   new Set(musicLibrary.filter(tr => !tr.isUserTrack).map(tr => tr.mood))
                 ).sort((a, b) => {
-                  const rank = (m: string) => (m === 'أغاني عربية' ? 0 : m === 'أغاني أجنبية' ? 1 : 2);
+                  const rank = (m: string) =>
+                    m === 'القرآن الكريم' ? 0 : m === 'أغاني عربية' ? 1 : m === 'أغاني أجنبية' ? 2 : 3;
                   return rank(a) - rank(b);
                 });
                 const activeList = musicSearchQuery.trim() && musicSearchResults !== null ? musicSearchResults : musicLibrary;
@@ -4667,28 +4667,77 @@ export function SocialView({
                         ? userTracks
                         : activeList.filter(tr => !tr.isUserTrack && tr.mood === musicMoodFilter);
 
+                async function refreshDiverseBatch() {
+                  setMusicSearching(true);
+                  try {
+                    const cat =
+                      musicMoodFilter === 'القرآن الكريم'
+                        ? 'quran'
+                        : musicMoodFilter === 'أغاني عربية'
+                          ? 'arabic'
+                          : musicMoodFilter === 'أغاني أجنبية'
+                            ? 'foreign'
+                            : 'all';
+                    const res = await apiGet<{ ok: boolean; tracks: LicensedMusicTrack[] }>(
+                      `/api/music/discover?category=${cat}&t=${Date.now()}`
+                    );
+                    if (Array.isArray(res.tracks) && res.tracks.length > 0) {
+                      setMusicLibrary(prev => {
+                        const mine = prev.filter(x => x.isUserTrack);
+                        const studio = prev.filter(x => !x.isUserTrack && x.kind === 'studio');
+                        const keepOther =
+                          cat === 'all'
+                            ? []
+                            : prev.filter(x => !x.isUserTrack && x.kind !== 'studio' && x.category !== cat);
+                        const merged = [...mine, ...res.tracks, ...keepOther, ...studio];
+                        const seen = new Set<string>();
+                        return merged.filter(x => (seen.has(x.url) ? false : (seen.add(x.url), true)));
+                      });
+                    }
+                  } catch {
+                    // ignore
+                  } finally {
+                    setMusicSearching(false);
+                  }
+                }
+
                 return (
                   <>
-                    <div className="flex items-center gap-2 rounded-full bg-white/[0.06] border border-white/[0.1] focus-within:border-[#25F4EE]/60 px-3 py-1.5">
-                      <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-                      <input
-                        value={musicSearchQuery}
-                        onChange={e => setMusicSearchQuery(e.target.value)}
-                        placeholder={lang === 'en' ? 'Search Arabic or English songs / artists...' : 'ابحث عن أغنية عربية أو أجنبية أو فنان...'}
-                        className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
-                      />
-                      {musicSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMusicSearchQuery('');
-                            setMusicSearchResults(null);
-                          }}
-                          className="text-[#8E8E93] hover:text-white cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 flex items-center gap-2 rounded-full bg-white/[0.06] border border-white/[0.1] focus-within:border-[#25F4EE]/60 px-3 py-1.5">
+                        <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
+                        <input
+                          value={musicSearchQuery}
+                          onChange={e => setMusicSearchQuery(e.target.value)}
+                          placeholder={
+                            lang === 'en'
+                              ? 'Search Arabic/English songs, artists, or Quran Surahs...'
+                              : 'ابحث عن أغنية عربية أو أجنبية أو سورة قرآنية / قارئ...'
+                          }
+                          className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
+                        />
+                        {musicSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMusicSearchQuery('');
+                              setMusicSearchResults(null);
+                            }}
+                            className="text-[#8E8E93] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={musicSearching}
+                        onClick={() => void refreshDiverseBatch()}
+                        title={lang === 'en' ? 'Load fresh diverse tracks' : 'تشكيلة جديدة متنوعة'}
+                        className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-[#25F4EE] shrink-0 cursor-pointer transition-colors disabled:opacity-45"
+                      >
+                        {lang === 'en' ? 'Shuffle More' : 'تشكيلة جديدة'}
+                      </button>
                     </div>
 
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -4723,8 +4772,12 @@ export function SocialView({
                           onClick={() => setMusicMoodFilter(mood)}
                           className={`px-3 py-1 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
                             musicMoodFilter === mood
-                              ? 'bg-white text-black font-semibold'
-                              : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
+                              ? mood === 'القرآن الكريم'
+                                ? 'bg-[#10B981] text-black font-semibold'
+                                : 'bg-white text-black font-semibold'
+                              : mood === 'القرآن الكريم'
+                                ? 'bg-[#10B981]/14 text-[#6EE7B7] border border-[#34D399]/25 hover:bg-[#10B981]/22'
+                                : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
                           }`}
                         >
                           {mood}

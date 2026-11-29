@@ -785,7 +785,7 @@ export function AppShell({
         } ${
           isFullHeightViewport
             ? 'overflow-hidden'
-            : 'overflow-y-auto pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-0'
+            : 'overflow-y-auto pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-24'
         }`}
       >
         {(pullDistance > 8 || pullRefreshing) && !isFullHeightViewport && (
@@ -803,7 +803,7 @@ export function AppShell({
         {children}
       </main>
 
-      {/* Community Scroll-to-Top Floating Orb (Shown cleanly when bottom bar hides or deep scroll) */}
+      {/* Community Scroll-to-Top Floating Orb (Tucked cleanly at corner — NEVER overlaps last post actions!) */}
       <AnimatePresence>
         {activeTab === 'social' && !composerFocused && (bottomDockHidden || mainScrolledDeep) && (
           <motion.button
@@ -817,12 +817,13 @@ export function AppShell({
             style={{
               bottom: 'max(18px, calc(env(safe-area-inset-bottom) + 14px))',
             }}
-            className={`fixed left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-full bg-[#17171F]/95 hover:bg-[#1E1E28] border border-white/[0.14] text-white shadow-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+            title={lang === 'en' ? 'Back to top' : 'الرجوع للأعلى'}
+            className={`fixed end-4 sm:end-7 z-40 h-10 w-10 sm:w-auto sm:px-3.5 rounded-full bg-[#17171F]/95 hover:bg-[#1E1E28] border border-white/[0.14] text-white shadow-xl items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer ${
               !bottomDockHidden ? 'hidden md:flex' : 'flex'
             }`}
           >
-            <ArrowUp className="w-3.5 h-3.5 text-[#25F4EE]" />
-            <span>{lang === 'en' ? 'Back to top' : 'الرجوع للأعلى'}</span>
+            <ArrowUp className="w-4 h-4 text-[#25F4EE]" />
+            <span className="hidden sm:inline">{lang === 'en' ? 'Back to top' : 'الرجوع للأعلى'}</span>
           </motion.button>
         )}
       </AnimatePresence>
