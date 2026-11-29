@@ -40,7 +40,7 @@ import { UserAvatar } from '../shared/LmBrandMark';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { ObsidianComposerPill } from '../shared/HardwareUI';
 import { SplitComposerOrb } from '../layout/AppShell';
-import { useLayout } from '../../context/LayoutContext';
+import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { api, apiGet, apiPost } from '../../lib/api';
@@ -315,6 +315,12 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
   const [hostCamOff, setHostCamOff] = useState(false);
   const [hostFacing, setHostFacing] = useState<'user' | 'environment'>('user');
   const [hostControlsOpen, setHostControlsOpen] = useState(false);
+  useBackLayer(goLiveOpen, 'live_studio', () => {
+    setGoLiveSettingsOpen(false);
+    setGoLiveOpen(false);
+  });
+  useBackLayer(goLiveSettingsOpen, 'live_studio_settings', () => setGoLiveSettingsOpen(false));
+  useBackLayer(hostControlsOpen, 'live_host_controls', () => setHostControlsOpen(false));
   const [hostModerateMsg, setHostModerateMsg] = useState<LiveChatMessage | null>(null);
   const [blockedUsersList, setBlockedUsersList] = useState<
     Array<{ id: string; username: string; displayName: string; avatarInitials: string; avatarUrl: string | null }>
@@ -486,8 +492,14 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
       studioPreviewStreamRef.current = null;
       if (!navigator.mediaDevices?.getUserMedia) return;
       try {
+        const wantLandscape = goLiveOrientation === 'landscape';
         const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: goLiveFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: {
+            facingMode: goLiveFacing,
+            width: { ideal: wantLandscape ? 1920 : 1080 },
+            height: { ideal: wantLandscape ? 1080 : 1920 },
+            aspectRatio: { ideal: wantLandscape ? 16 / 9 : 9 / 16 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -1923,8 +1935,8 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
             transition={{ duration: 0.2 }}
             className="fixed inset-0 z-[72] h-[100dvh] w-full bg-black text-white overflow-hidden select-none"
           >
-            {/* 100% Full-Screen Live Camera Feed Background */}
-            <div className="absolute inset-0 bg-gradient-to-b from-[#17121E] via-[#0B0B10] to-black">
+            {/* 100% Full-Screen Live Camera Feed Background (Snaps cleanly to 16:9 cinema frame in Landscape mode!) */}
+            <div className="absolute inset-0 bg-gradient-to-b from-[#17121E] via-[#0B0B10] to-black flex items-center justify-center">
               <video
                 ref={studioPreviewVideoRef}
                 autoPlay
@@ -1938,9 +1950,11 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                         ? 'contrast(1.12) brightness(1.05)'
                         : 'none',
                 }}
-                className={`w-full h-full ${goLiveOrientation === 'landscape' ? 'object-contain bg-black' : 'object-cover'} ${
-                  goLiveFacing === 'user' ? 'scale-x-[-1]' : ''
-                }`}
+                className={`${
+                  goLiveOrientation === 'landscape'
+                    ? 'w-full max-w-4xl aspect-video max-h-[68dvh] rounded-2xl object-cover bg-black'
+                    : 'w-full h-full object-cover'
+                } ${goLiveFacing === 'user' ? 'scale-x-[-1]' : ''}`}
               />
               {/* Soft Top & Bottom Legibility Vignettes Over Camera */}
               <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />

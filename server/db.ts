@@ -476,6 +476,14 @@ export function initDatabase() {
       created_at TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS audio_song_ids (
+      url TEXT PRIMARY KEY,
+      title TEXT,
+      artist TEXT,
+      status TEXT DEFAULT 'none',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS conversation_members (
       conversation_id TEXT NOT NULL,
       user_id TEXT NOT NULL,

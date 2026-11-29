@@ -50,7 +50,7 @@ import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shar
 import { TranslateSheetModal, TRANSLATE_SHEET_LANGUAGES } from '../shared/TranslateSheetModal';
 import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
 import { SplitComposerOrb } from '../layout/AppShell';
-import { useLayout } from '../../context/LayoutContext';
+import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { MessageListSkeleton } from '../shared/EmptyState2026';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
@@ -579,10 +579,35 @@ export function ChatView({
     return () => window.removeEventListener('keydown', onKey);
   }, [deleteConfirmMsg, contextMsg, hubOpen, editingMsg, setDraft]);
 
-  useEffect(() => {
-    if (!msgSearchOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  // System Back button: closes sheets first, then leaves the open thread back to the conversation list
+  useBackLayer(Boolean(contextMsg), 'chat_ctx', () => setContextMsg(null));
+  useBackLayer(hubOpen, 'chat_hub', () => setHubOpen(false));
+  useBackLayer(infoOpen, 'chat_info', () => setInfoOpen(false));
+  useBackLayer(newChatOpen, 'chat_new', () => setNewChatOpen(false));
+  useBackLayer(msgSearchOpen, 'chat_search', () => {
+    setMsgSearchOpen(false);
+    setMsgSearchQ('');
+  });
+  useBackLayer(
+    !mobileShowList && activeConvId !== '' && typeof window !== 'undefined' && window.innerWidth < 1024,
+    'chat_thread',
+    () => {
+      setMobileShowList(true);
+      setMobileNavExpanded(false);
     }
+  );
+
+  const scrolledConvRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (msgSearchOpen) return;
+    if (messages.length === 0) {
+      scrolledConvRef.current = null;
+      return;
+    }
+    // First paint of a conversation jumps instantly to the newest message (no visible top→bottom scroll)
+    const firstPaint = scrolledConvRef.current !== activeConvId;
+    scrolledConvRef.current = activeConvId;
+    messagesEndRef.current?.scrollIntoView({ behavior: firstPaint ? 'auto' : 'smooth', block: 'end' });
   }, [messages.length, activeConvId, aiTypingConvId, msgSearchOpen]);
 
   useEffect(() => {
@@ -1814,6 +1839,10 @@ export function ChatView({
                       setConfirmDeleteConv(false);
                       setInfoOpen(true);
                     } else if (activeConv.peerUserId && onOpenProfile) {
+                      setContextMsg(null);
+                      setHubOpen(false);
+                      setComposerFocused(false);
+                      setMobileNavExpanded(false);
                       onOpenProfile(activeConv.peerUserId);
                     }
                   }}
@@ -2893,7 +2922,7 @@ export function ChatView({
         return (
           <div
             onClick={() => setContextMsg(null)}
-            className="fixed inset-0 z-[72] bg-black/62 backdrop-blur-[8px] flex flex-col items-center justify-center p-4 gap-3"
+            className="fixed inset-0 z-[72] bg-black/74 flex flex-col items-center justify-center p-4 gap-3"
           >
             {/* 1. Floating Telegram Reaction Pill Strip ABOVE Message */}
             <div onClick={e => e.stopPropagation()} className="max-w-full">

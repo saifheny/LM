@@ -33,6 +33,7 @@ import {
   ChevronRight,
   Camera,
   Hash,
+  LayoutGrid,
   Monitor,
   Smartphone,
   Timer,
@@ -51,7 +52,7 @@ import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shar
 import { ReportContentModal, ReportRequest, SensitiveCommentShield, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal, TRANSLATE_SHEET_LANGUAGES } from '../shared/TranslateSheetModal';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
-import { useLayout } from '../../context/LayoutContext';
+import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
 
@@ -393,11 +394,14 @@ export function ShortVideosView({
       }
       try {
         // Request natural un-cropped camera sensor framing (NEVER force portrait sensor crop that zooms into the face!)
+        // Request the sensor framing that MATCHES the chosen mode: 9:16 portrait vs 16:9 landscape (wide mode now truly switches)
+        const wantLandscape = studioOrientation === 'landscape';
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: cameraFacing },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: wantLandscape ? 1920 : 1080 },
+            height: { ideal: wantLandscape ? 1080 : 1920 },
+            aspectRatio: { ideal: wantLandscape ? 16 / 9 : 9 / 16 },
           },
           audio: true,
         });
@@ -435,7 +439,7 @@ export function ShortVideosView({
       cancelled = true;
       stopStudioCamera();
     };
-  }, [uploadOpen, studioStep, cameraFacing, lang, stopStudioCamera]);
+  }, [uploadOpen, studioStep, cameraFacing, studioOrientation, lang, stopStudioCamera]);
 
   // Edit Own Pulse Comment Inline
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
@@ -452,6 +456,13 @@ export function ShortVideosView({
   const [editDesc, setEditDesc] = useState('');
   const [editTags, setEditTags] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // System Back button closes the top-most Pulse layer first (comments / share / audio page / studio / edit)
+  useBackLayer(Boolean(drawerVideo), 'pulse_comments', () => setDrawerVideo(null));
+  useBackLayer(Boolean(shareVideo), 'pulse_share', () => setShareVideo(null));
+  useBackLayer(Boolean(audioSheetTitle), 'pulse_audio', () => setAudioSheetTitle(null));
+  useBackLayer(uploadOpen, 'pulse_studio', () => closeCreatorStudio());
+  useBackLayer(Boolean(editingVideo), 'pulse_edit', () => setEditingVideo(null));
 
   // Sensitive Content Blur & Universal Reporting
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
@@ -1392,12 +1403,12 @@ export function ShortVideosView({
                       <button
                         type="button"
                         onClick={() => onOpenProfile?.(v.userId)}
-                        className="inline-flex items-center gap-2 hover:underline cursor-pointer min-w-0 max-w-[68%]"
+                        className="inline-flex items-center gap-2 hover:underline cursor-pointer min-w-0 max-w-full"
                       >
                         <span className="shrink-0">
                           <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={30} />
                         </span>
-                        <span className="truncate max-w-[165px]">{v.displayName}</span>
+                        <span className="truncate max-w-[210px] text-sm font-semibold">{v.displayName}</span>
                       </button>
                       {v.verified && <span className="shrink-0"><VerifiedIcon /></span>}
                       {v.userId !== user.id && !v.isFollowingAuthor && (
@@ -1503,6 +1514,8 @@ export function ShortVideosView({
                         : 'bottom-[calc(118px+env(safe-area-inset-bottom))]'
                     }`}
                   >
+                    {/* Rail avatar + follow "+" badge disappears completely once you follow the creator */}
+                    {!(v.userId !== user.id && v.isFollowingAuthor) && (
                     <div className="relative mb-1">
                       <button
                         type="button"
@@ -1524,6 +1537,7 @@ export function ShortVideosView({
                         </button>
                       )}
                     </div>
+                    )}
 
                     <button type="button" onClick={() => toggleLike(v)} className="flex flex-col items-center gap-1 cursor-pointer active:scale-95 transition-transform">
                       <Heart
@@ -1567,14 +1581,28 @@ export function ShortVideosView({
                       />
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => openAudioSheet(v)}
-                      title={v.audioTitle || 'صفحة الصوت'}
-                      className="p-1 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] active:scale-95 transition-all"
-                    >
-                      <Music2 className="w-6 h-6" strokeWidth={2} />
-                    </button>
+                    <div className="relative">
+                      {/* Bottom-dock opener: sits right beside the Music icon on its free inner side, see-through */}
+                      {bottomDockHidden && (
+                        <button
+                          type="button"
+                          onClick={() => setBottomDockHidden(false)}
+                          aria-label="إظهار الشريط السفلي"
+                          title="الشريط السفلي"
+                          className="md:hidden absolute end-full me-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-transparent border border-white/30 text-white/80 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+                        >
+                          <LayoutGrid className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openAudioSheet(v)}
+                        title={v.audioTitle || 'صفحة الصوت'}
+                        className="p-1 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] active:scale-95 transition-all"
+                      >
+                        <Music2 className="w-6 h-6" strokeWidth={2} />
+                      </button>
+                    </div>
                   </div>
                   )}
 
@@ -1610,7 +1638,7 @@ export function ShortVideosView({
                       }}
                       className={`absolute md:inset-x-4 z-30 h-9 flex items-center cursor-pointer touch-none select-none transition-all duration-200 md:bottom-2 ${
                         bottomDockHidden
-                          ? 'start-16 end-3.5 bottom-[max(14px,calc(env(safe-area-inset-bottom)+10px))]'
+                          ? 'inset-x-3 bottom-[max(14px,calc(env(safe-area-inset-bottom)+10px))]'
                           : 'inset-x-3 bottom-[calc(82px+env(safe-area-inset-bottom))]'
                       }`}
                     >
@@ -2416,33 +2444,39 @@ export function ShortVideosView({
           <input ref={posterFileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleManualPosterFile} className="hidden" />
 
           {studioStep === 'capture' ? (
-            /* STEP 1: Full-Screen TikTok Camera + Gallery Studio */
-            <div className="relative flex-1 w-full max-w-[540px] mx-auto bg-black flex flex-col overflow-hidden">
-              {/* Live Camera Feed: Natural Un-Zoomed Framing + Live Visual Filters */}
-              <video
-                ref={studioVideoPreviewRef}
-                autoPlay
-                muted
-                playsInline
-                style={{
-                  filter:
-                    studioFilter === 'cinema'
-                      ? 'contrast(1.14) saturate(1.22)'
-                      : studioFilter === 'warm'
-                        ? 'sepia(0.24) saturate(1.28) brightness(1.04)'
-                        : studioFilter === 'bw'
-                          ? 'grayscale(1) contrast(1.18)'
-                          : 'none',
-                }}
-                onLoadedMetadata={e => {
-                  const vw = e.currentTarget.videoWidth;
-                  const vh = e.currentTarget.videoHeight;
-                  setStudioCameraIsWide(vw > vh);
-                }}
-                className={`absolute inset-0 w-full h-full bg-black ${
-                  studioOrientation === 'landscape' || studioCameraIsWide ? 'object-contain' : 'object-cover'
-                } ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''} ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
-              />
+            /* STEP 1: Full-Screen TikTok Camera + Gallery Studio (Snaps cleanly between 9:16 & 16:9 Wide Cinema Frame!) */
+            <div className={`relative flex-1 w-full ${studioOrientation === 'landscape' ? 'max-w-5xl' : 'max-w-[540px]'} mx-auto bg-black flex flex-col overflow-hidden transition-all duration-200`}>
+              {/* Live Camera Feed: True 16:9 Centered Cinema Viewport in Wide Mode, Full 9:16 in Portrait */}
+              <div className={
+                studioOrientation === 'landscape'
+                  ? 'absolute inset-x-3 sm:inset-x-8 top-1/2 -translate-y-1/2 aspect-video max-h-[64dvh] rounded-2xl overflow-hidden bg-black border border-white/[0.12]'
+                  : 'absolute inset-0 bg-black'
+              }>
+                <video
+                  ref={studioVideoPreviewRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  style={{
+                    filter:
+                      studioFilter === 'cinema'
+                        ? 'contrast(1.14) saturate(1.22)'
+                        : studioFilter === 'warm'
+                          ? 'sepia(0.24) saturate(1.28) brightness(1.04)'
+                          : studioFilter === 'bw'
+                            ? 'grayscale(1) contrast(1.18)'
+                            : 'none',
+                  }}
+                  onLoadedMetadata={e => {
+                    const vw = e.currentTarget.videoWidth;
+                    const vh = e.currentTarget.videoHeight;
+                    setStudioCameraIsWide(vw > vh);
+                  }}
+                  className={`w-full h-full bg-black ${
+                    studioOrientation === 'landscape' ? 'object-cover' : studioCameraIsWide ? 'object-contain' : 'object-cover'
+                  } ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''} ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
+                />
+              </div>
 
               {/* Animated Centered 3-2-1 Countdown Overlay Before Recording Starts */}
               {countdownLeft > 0 && (

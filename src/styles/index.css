@@ -288,13 +288,50 @@ select {
 html[data-theme='oled'],
 html[data-theme='oled'] body,
 html[data-theme='oled'] #root,
-html[data-theme='oled'] .bg-\[\#121212\] {
+html[data-theme='oled'] .bg-\[\#121212\],
+html[data-theme='oled'] .bg-\[\#101015\],
+html[data-theme='oled'] .bg-\[\#14141A\],
+html[data-theme='oled'] .bg-\[\#171820\] {
   background-color: #000000 !important;
 }
 
 html[data-theme='oled'] .bg-\[\#181920\],
-html[data-theme='oled'] .bg-\[\#161823\] {
-  background-color: #09090C !important;
+html[data-theme='oled'] .bg-\[\#161823\],
+html[data-theme='oled'] .bg-\[\#1C1D24\],
+html[data-theme='oled'] .bg-\[\#1E1F28\] {
+  background-color: #07070A !important;
+}
+
+html[data-theme='oled'] .lm-wp-space,
+html[data-theme='oled'] .lm-wp-orbit,
+html[data-theme='oled'] .lm-wp-lunar {
+  background-color: #000000 !important;
+  background-image: radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 255, 255, 0.02), transparent 65%) !important;
+}
+
+html[data-theme='oled'] .lm-msg-in {
+  background: #0D0E12 !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+html[data-theme='oled'] .lm-msg-out {
+  background: linear-gradient(135deg, #1E151B 0%, #161116 100%) !important;
+  border-color: rgba(254, 44, 85, 0.28) !important;
+}
+
+/* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */
+@media (max-width: 380px) {
+  .lm-mobile-dock {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .lm-mobile-dock svg {
+    width: 19px;
+    height: 19px;
+  }
+  .lm-mobile-dock span {
+    font-size: 9px;
+  }
 }
 
 /* Auto-hide mobile bottom dock smoothly whenever any keyboard/editable input is active across ANY section */

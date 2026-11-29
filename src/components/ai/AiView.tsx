@@ -32,7 +32,7 @@ import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { FacebookReactionButton } from '../shared/TelegramReactions';
 import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import { SplitComposerOrb } from '../layout/AppShell';
-import { useLayout } from '../../context/LayoutContext';
+import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { AI_COMPANIES, AiCompanyDef, AiCompanyModel, shortenModelLabel } from './AiProvidersCatalog';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
@@ -247,6 +247,8 @@ export function AiView({ user, lang }: AiViewProps) {
 
   // In-Place API Key Setup Guide Sheet
   const [setupCompany, setSetupCompany] = useState<AiCompanyDef | null>(null);
+  useBackLayer(Boolean(setupCompany), 'ai_setup', () => setSetupCompany(null));
+  useBackLayer(historyOpen, 'ai_history', () => setHistoryOpen(false));
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [setupFeedback, setSetupFeedback] = useState('');
 
@@ -1142,7 +1144,7 @@ export function AiView({ user, lang }: AiViewProps) {
                       e.preventDefault();
                       sendPrompt(prompt);
                     }}
-                    className="w-full rounded-[28px] bg-[#14141B]/95 backdrop-blur-2xl border border-white/[0.12] focus-within:border-white/[0.24] shadow-[0_24px_64px_rgba(0,0,0,0.68)] px-4 pt-3.5 pb-2.5 transition-colors"
+                    className="w-full rounded-[28px] bg-transparent border border-white/[0.16] focus-within:bg-[#14141B] focus-within:border-white/[0.26] focus-within:shadow-[0_24px_64px_rgba(0,0,0,0.68)] px-4 pt-3.5 pb-2.5 transition-all duration-200"
                   >
                     <textarea
                       ref={desktopTaRef}
@@ -1499,7 +1501,7 @@ export function AiView({ user, lang }: AiViewProps) {
                     e.preventDefault();
                     sendPrompt(prompt);
                   }}
-                  className="w-full rounded-[24px] bg-[#1C1D24] border border-white/[0.1] focus-within:border-white/[0.22] px-4 pt-3 pb-2.5 transition-colors"
+                  className="w-full rounded-[24px] bg-transparent border border-white/[0.16] focus-within:bg-[#1C1D24] focus-within:border-white/[0.24] px-4 pt-3 pb-2.5 transition-all duration-200"
                 >
                   <textarea
                     ref={desktopTaRef}
@@ -1553,6 +1555,7 @@ export function AiView({ user, lang }: AiViewProps) {
                   <LiveVoiceRecorder onCancel={() => setRecordingVoice(false)} onSend={handleSendVoicePrompt} />
                 ) : (
                   <ObsidianComposerPill
+                    transparent
                     value={prompt}
                     onChange={setPrompt}
                     onSubmit={e => {

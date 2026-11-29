@@ -1,4 +1,11 @@
 import { v4 as uuid } from 'uuid';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseBuffer } from 'music-metadata';
+import ffmpegPath from 'ffmpeg-static';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { isTrustedMediaUrl, loadTrustedMediaBytes } from './cloudStorage.ts';
 import {
@@ -280,10 +287,97 @@ export async function transcribeAudioSmart(audioUrl: string): Promise<{ transcri
 }
 
 const activeUploadPreJobs = new Set<string>();
+
+const SONG_ID_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recognize_song.py');
+const activeSongJobs = new Set<string>();
+
+/**
+ * $0 Song Identification (ShazamIO open-source client). Caches result in SQLite so the AI can say
+ * exactly which song is playing ("هذه أغنية X - Y"); when nothing matches the AI only knows it's music.
+ */
+export async function identifySongSmart(audioUrl: string): Promise<{ title: string; artist: string } | null> {
+  if (!audioUrl || !isTrustedMediaUrl(audioUrl)) return null;
+  const cached = db.prepare('SELECT title, artist, status FROM audio_song_ids WHERE url = ?').get(audioUrl) as
+    | { title?: string; artist?: string; status?: string }
+    | undefined;
+  if (cached) {
+    return cached.status === 'found' && cached.title ? { title: cached.title, artist: cached.artist || '' } : null;
+  }
+  if (activeSongJobs.has(audioUrl)) return null;
+  activeSongJobs.add(audioUrl);
+  let tmpFile: string | null = null;
+  try {
+    const loaded = await loadTrustedMediaBytes(audioUrl, UPLOADS_DIR, 12 * 1024 * 1024);
+    if (!loaded || loaded.buffer.length < 4000) return null;
+
+    // 1. Instant zero-cost embedded ID3/MP4 music tag check via music-metadata
+    try {
+      const meta = await parseBuffer(loaded.buffer, { mimeType: loaded.mimeType || undefined });
+      const tagTitle = meta.common.title?.trim();
+      const tagArtist = meta.common.artist?.trim() || meta.common.albumArtist?.trim() || '';
+      if (tagTitle && tagTitle.length >= 2 && !/^track\s*\d+$/i.test(tagTitle)) {
+        db.prepare('INSERT OR REPLACE INTO audio_song_ids (url, title, artist, status) VALUES (?, ?, ?, ?)').run(
+          audioUrl,
+          tagTitle,
+          tagArtist,
+          'found'
+        );
+        return { title: tagTitle, artist: tagArtist };
+      }
+    } catch {
+      // fall through to ShazamIO acoustic recognition
+    }
+
+    // 2. Free open-source ShazamIO acoustic recognition (with ffmpeg-static on PATH for webm/m4a/mp4!)
+    const ext = path.extname(loaded.filename || '') || '.mp3';
+    tmpFile = path.join(os.tmpdir(), `lm_song_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+    fs.writeFileSync(tmpFile, loaded.buffer);
+
+    const ffDir = ffmpegPath ? path.dirname(ffmpegPath) : '';
+    const childEnv = ffDir ? { ...process.env, PATH: `${ffDir}${path.delimiter}${process.env.PATH || ''}` } : process.env;
+
+    const result = await new Promise<{ found?: boolean; title?: string; artist?: string } | null>(resolve => {
+      let out = '';
+      const proc = spawn('python', [SONG_ID_SCRIPT, tmpFile!], { windowsHide: true, env: childEnv });
+      const killer = setTimeout(() => {
+        try { proc.kill(); } catch { /* ignore */ }
+        resolve(null);
+      }, 45_000);
+      proc.stdout.on('data', d => { out += String(d); });
+      proc.on('error', () => { clearTimeout(killer); resolve(null); });
+      proc.on('close', () => {
+        clearTimeout(killer);
+        const line = out.trim().split(/\r?\n/).filter(Boolean).pop() || '';
+        try { resolve(JSON.parse(line)); } catch { resolve(null); }
+      });
+    });
+    if (result === null) return null; // transient failure → retry later
+    const found = Boolean(result.found && result.title);
+    db.prepare('INSERT OR REPLACE INTO audio_song_ids (url, title, artist, status) VALUES (?, ?, ?, ?)').run(
+      audioUrl,
+      found ? String(result.title) : null,
+      found ? String(result.artist || '') : null,
+      found ? 'found' : 'none'
+    );
+    return found ? { title: String(result.title), artist: String(result.artist || '') } : null;
+  } catch {
+    return null;
+  } finally {
+    activeSongJobs.delete(audioUrl);
+    if (tmpFile) {
+      try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+    }
+  }
+}
+
 export function preTranscribeUploadedAudio(audioUrl: string): void {
   if (!audioUrl || activeUploadPreJobs.has(audioUrl)) return;
   activeUploadPreJobs.add(audioUrl);
-  void transcribeAudioSmart(audioUrl).finally(() => activeUploadPreJobs.delete(audioUrl));
+  void transcribeAudioSmart(audioUrl)
+    .catch(() => null)
+    .then(() => identifySongSmart(audioUrl))
+    .catch(() => null)
+    .finally(() => activeUploadPreJobs.delete(audioUrl));
 }
 
 async function analyzeImageSmart(imageUrl: string): Promise<string | null> {
@@ -370,6 +464,7 @@ export async function preAnalyzePostMediaAndAudio(postId: string): Promise<void>
         db.prepare('UPDATE posts SET music_transcript = ? WHERE id = ?').run(tr.transcript, postId);
       }
     }
+    if (row.music_url) await identifySongSmart(row.music_url);
 
     if (!row.media_summary) {
       let urls: string[] = [];
@@ -631,6 +726,9 @@ export function buildFullPostContextForAi(postId: string): string {
     seen.add(currentId);
     const row = db.prepare(`
       SELECT p.id, p.content, p.media_summary, p.music_title, p.music_transcript, p.quoted_post_id,
+             (SELECT s.title || CASE WHEN COALESCE(s.artist,'') <> '' THEN ' - ' || s.artist ELSE '' END
+                FROM audio_song_ids s WHERE s.url = p.music_url AND s.status = 'found') AS song_id,
+             (CASE WHEN p.music_url IS NOT NULL AND p.music_url <> '' THEN 1 ELSE 0 END) AS has_music,
              u.display_name, u.username
       FROM posts p LEFT JOIN users u ON p.user_id = u.id
       WHERE p.id = ?
@@ -641,6 +739,8 @@ export function buildFullPostContextForAi(postId: string): string {
           media_summary?: string | null;
           music_title?: string | null;
           music_transcript?: string | null;
+          song_id?: string | null;
+          has_music?: number;
           quoted_post_id?: string | null;
           display_name?: string;
           username?: string;
@@ -653,6 +753,8 @@ export function buildFullPostContextForAi(postId: string): string {
     if (row.content?.trim()) segs.push(`النص: ${row.content.trim()}`);
     if (row.media_summary?.trim()) segs.push(`محتوى الصور: ${row.media_summary.trim()}`);
     if (row.music_title?.trim()) segs.push(`الصوت المرفق: ${row.music_title.trim()}`);
+    if (row.song_id?.trim()) segs.push(`تم التعرف على الأغنية عبر بصمة الصوت: ${row.song_id.trim()} (اذكرها إن سُئلت عنها)`);
+    else if (row.has_music) segs.push('ملاحظة: يوجد صوت/موسيقى مرفقة لكن لم يتم تحديد اسم الأغنية بدقة — لا تخترع اسمًا.');
     if (row.music_transcript?.trim()) segs.push(`النص الكامل للصوت: ${row.music_transcript.trim()}`);
     parts.push(segs.join('\n'));
 

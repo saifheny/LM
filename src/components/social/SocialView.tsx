@@ -56,6 +56,7 @@ import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton, REACTION_LIST, resolveReaction } from '../shared/TelegramReactions';
+import { useBackLayer } from '../../context/LayoutContext';
 import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
 import { ActionMenuOrb, QuickRemovePill } from '../shared/ActionOrb2026';
 import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shared/ModalChrome2026';
@@ -651,6 +652,24 @@ export function SocialView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [lightbox, detailPostId, onClearFocusedPost]);
+
+  // System Back button closes the top-most open layer (viewer / sheet / page) before leaving the section
+  useBackLayer(Boolean(lightbox), 'soc_lightbox', () => {
+    setLightbox(null);
+    setLightboxZoomed(false);
+  });
+  useBackLayer(Boolean(detailPostId), 'soc_detail', () => {
+    setDetailPostId(null);
+    onClearFocusedPost?.();
+  });
+  useBackLayer(Boolean(activeStory), 'soc_story', () => setActiveStory(null));
+  useBackLayer(Boolean(activeHashtag), 'soc_hashtag', () => onSelectHashtag?.(null));
+  useBackLayer(Boolean(quotingPost), 'soc_quote', () => setQuotingPost(null));
+  useBackLayer(composerExpanded, 'soc_composer', () => setComposerExpanded(false));
+  useBackLayer(storyStudioOpen, 'soc_story_studio', () => setStoryStudioOpen(false));
+  useBackLayer(Boolean(audioHubPost), 'soc_audio_hub', () => setAudioHubPost(null));
+  useBackLayer(Boolean(reactorsSheetPost), 'soc_reactors', () => setReactorsSheetPost(null));
+  useBackLayer(musicPickerOpen, 'soc_music_picker', () => setMusicPickerOpen(false));
 
   function stopPreviewMusic() {
     if (previewAudioRef.current) {
@@ -2194,8 +2213,8 @@ export function SocialView({
 
                         {doubleTapPostId === post.id && (
                           <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-                            <div className="w-16 h-16 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center animate-ping">
-                              {resolveReaction('love').renderIcon(40)}
+                            <div className="flex items-center justify-center animate-ping">
+                              {resolveReaction('love').renderIcon(48)}
                             </div>
                           </div>
                         )}

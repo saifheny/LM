@@ -38,6 +38,7 @@ import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { useBackLayer } from '../../context/LayoutContext';
 
 interface ProfileViewProps {
   profileUserId: string;
@@ -181,8 +182,15 @@ export function ProfileView({
     }
   }
 
+  useBackLayer(Boolean(peopleSheet), 'profile_people', () => setPeopleSheet(null));
+  useBackLayer(qrOpen, 'profile_qr', () => setQrOpen(false));
+  useBackLayer(editOpen, 'profile_edit', () => setEditOpen(false));
+  useBackLayer(Boolean(editingVideo), 'profile_edit_vid', () => setEditingVideo(null));
+
   useEffect(() => {
     setPeopleSheet(null);
+    setStickyHeaderVisible(false);
+    setProfileUser(null);
     setTab('posts');
     loadProfile();
   }, [loadProfile]);

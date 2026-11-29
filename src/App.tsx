@@ -3,7 +3,7 @@ import { Bell, X } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from './types';
 import { apiGet, apiPost, setAuthToken } from './lib/api';
 import { registerWsUser, subscribeWs, subscribeWsStatus } from './lib/wsHub';
-import { LayoutProvider } from './context/LayoutContext';
+import { LayoutProvider, useLayout } from './context/LayoutContext';
 import { useMobileKeyboardInset } from './lib/useKeyboardInset';
 import { AppShell } from './components/layout/AppShell';
 import { CallLaunchRequest, WebRtcCallController } from './components/shared/WebRtcCallModal';
@@ -54,6 +54,12 @@ class AppViewErrorBoundary extends React.Component<
     }
     return this.props.children;
   }
+}
+
+function LayerPopBridge({ popRef }: { popRef: React.MutableRefObject<(() => boolean) | null> }) {
+  const { popTopBackLayer } = useLayout();
+  popRef.current = popTopBackLayer;
+  return null;
 }
 
 function ViewLoadingFallback() {
@@ -124,6 +130,74 @@ export function App() {
   } | null>(null);
   const liveToastTimerRef = useRef<number | null>(null);
 
+  // ── Global SPA Back-Stack: system Back walks to the previous in-app screen instead of leaving the site ──
+  const tabRef = useRef<NavTab>(activeTab);
+  tabRef.current = activeTab;
+  const profileRef = useRef<string>(profileUserId);
+  profileRef.current = profileUserId;
+  const navStackRef = useRef<Array<{ tab: NavTab; profileId: string }>>([]);
+  const guardRef = useRef(false);
+  const layerCountRef = useRef(0);
+  const navReadyRef = useRef(false);
+  const popLayerRef = useRef<(() => boolean) | null>(null);
+
+  const ensureGuard = useCallback(() => {
+    if (guardRef.current) return;
+    try {
+      window.history.pushState({ lm: 1 }, '');
+      guardRef.current = true;
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const pushNav = useCallback(() => {
+    if (!navReadyRef.current) return;
+    const entry = { tab: tabRef.current, profileId: profileRef.current };
+    const last = navStackRef.current[navStackRef.current.length - 1];
+    if (last && last.tab === entry.tab && last.profileId === entry.profileId) return;
+    navStackRef.current.push(entry);
+    if (navStackRef.current.length > 40) navStackRef.current.shift();
+    ensureGuard();
+  }, [ensureGuard]);
+
+  const handleLayerCount = useCallback(
+    (count: number) => {
+      layerCountRef.current = count;
+      if (count > 0) ensureGuard();
+    },
+    [ensureGuard]
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      const hadGuard = guardRef.current;
+      guardRef.current = false;
+      if (popLayerRef.current?.()) {
+        if (layerCountRef.current > 0 || navStackRef.current.length > 0) ensureGuard();
+        return;
+      }
+      const prev = navStackRef.current.pop();
+      if (prev) {
+        setProfileUserId(prev.profileId);
+        profileRef.current = prev.profileId;
+        setActiveTabState(prev.tab);
+        try {
+          localStorage.setItem('lm_active_tab', prev.tab);
+          if (prev.profileId) localStorage.setItem('lm_profile_user_id', prev.profileId);
+        } catch {
+          // ignore
+        }
+        if (navStackRef.current.length > 0 || layerCountRef.current > 0) ensureGuard();
+        return;
+      }
+      // Nothing left inside the app to go back to → let the browser leave normally.
+      if (hadGuard) window.history.back();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [ensureGuard]);
+
   const shareApp = useCallback(() => {
     setSharePayload({
       kind: 'app',
@@ -138,6 +212,7 @@ export function App() {
   }, []);
 
   const setActiveTab = useCallback((t: NavTab) => {
+    if (t !== tabRef.current) pushNav();
     setActiveTabState(prev => {
       try {
         if (t !== 'ai' || prev !== 'ai') {
@@ -154,11 +229,13 @@ export function App() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [pushNav]);
 
   const openProfile = useCallback(
     (uid: string) => {
+      if (tabRef.current === 'profile' && profileRef.current !== uid) pushNav();
       setProfileUserId(uid);
+      profileRef.current = uid;
       try {
         localStorage.setItem('lm_profile_user_id', uid);
       } catch {
@@ -166,7 +243,7 @@ export function App() {
       }
       setActiveTab('profile');
     },
-    [setActiveTab]
+    [setActiveTab, pushNav]
   );
 
   const openProfileByUsername = useCallback(
@@ -269,6 +346,7 @@ export function App() {
       // retry on reconnect
     } finally {
       setAuthLoaded(true);
+      navReadyRef.current = true;
     }
   }, []);
 
@@ -465,8 +543,10 @@ export function App() {
   }
 
   return (
-    <LayoutProvider activeTab={activeTab} onSelectTab={setActiveTab}>
+    <LayoutProvider activeTab={activeTab} onSelectTab={setActiveTab} onLayerCountChange={handleLayerCount}>
+      <LayerPopBridge popRef={popLayerRef} />
       <AppShell
+        scrollResetKey={`${activeTab}:${profileUserId}`}
         user={currentUser}
         allUsers={users}
         activeTab={activeTab}

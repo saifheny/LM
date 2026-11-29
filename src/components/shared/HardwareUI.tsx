@@ -96,11 +96,11 @@ export function ObsidianComposerPill({
   return (
     <form
       onSubmit={onSubmit}
-      className={`w-full min-h-[48px] rounded-[24px] ps-4 pe-1.5 py-1.5 flex gap-2 transition-colors duration-150 ${
+      className={`w-full min-h-[46px] sm:min-h-[48px] rounded-[24px] ps-4 pe-1.5 py-1.5 flex gap-2 transition-all duration-200 ${
         isGhostTransparent
-          ? 'bg-black/38 backdrop-blur-sm border border-white/[0.14]'
+          ? 'bg-transparent border border-white/[0.16]'
           : transparent
-            ? 'bg-[#16171D]/96 border border-white/[0.14]'
+            ? 'bg-[#16171D]/96 border border-white/[0.22] shadow-lg'
             : 'bg-[#1E1F28] border border-white/[0.08]'
       } ${multiline ? 'items-end' : 'items-center'}`}
     >

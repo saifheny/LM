@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -38,7 +38,7 @@ import {
   NavAiIcon,
   NavBellIcon,
 } from '../shared/Icons2026Pro';
-import { useLayout } from '../../context/LayoutContext';
+import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost } from '../../lib/api';
 import { t } from '../../lib/i18n';
 
@@ -58,6 +58,7 @@ interface AppShellProps {
   onOpenNotification: (n: NotificationItem) => void;
   onShareApp?: () => void;
   onLogout: () => void;
+  scrollResetKey?: string;
   children: React.ReactNode;
 }
 
@@ -157,10 +158,10 @@ export function SplitComposerOrb({
             }}
             aria-label="الشريط السفلي"
             title="الشريط السفلي"
-            className={`md:hidden w-[46px] h-[46px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-all ${
+            className={`md:hidden w-[46px] h-[46px] rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-all duration-200 ${
               transparent
-                ? 'bg-black/22 hover:bg-[#14141B]/95 backdrop-blur-md border border-white/[0.18] text-white/85 hover:text-white'
-                : 'bg-[#17212B]/95 backdrop-blur-xl border border-[#94B3D6]/[0.18] text-[#D7E3F0] hover:text-white'
+                ? 'bg-transparent border border-white/[0.2] text-white/75 hover:text-white'
+                : 'bg-[#17212B]/96 backdrop-blur-xl border border-[#94B3D6]/[0.24] text-white shadow-lg'
             }`}
           >
             <LayoutGrid className="w-[19px] h-[19px]" strokeWidth={1.9} />
@@ -253,8 +254,12 @@ export function SplitComposerOrb({
                 setSplitOpen(v => !v);
               }}
               aria-label="خيارات"
-              className={`w-[48px] h-[48px] rounded-full bg-[#0B0B0E]/95 backdrop-blur-2xl border transition-all duration-200 flex items-center justify-center cursor-pointer active:scale-95 ${
-                splitOpen ? 'border-white/35 text-white bg-[#1A1A22]' : 'border-white/[0.13] text-[#D4D4D8] hover:text-white'
+              className={`w-[48px] h-[48px] rounded-full border transition-all duration-200 flex items-center justify-center cursor-pointer active:scale-95 ${
+                splitOpen
+                  ? 'border-white/35 text-white bg-[#1A1A22]'
+                  : transparent
+                    ? 'bg-transparent border-white/[0.16] text-white/75 hover:text-white'
+                    : 'bg-[#0B0B0E]/95 backdrop-blur-2xl border-white/[0.13] text-[#D4D4D8] hover:text-white'
               }`}
             >
               <Plus className={`w-5 h-5 transition-transform duration-200 ${splitOpen ? 'rotate-45' : ''}`} strokeWidth={1.9} />
@@ -282,6 +287,7 @@ export function AppShell({
   onOpenNotification,
   onShareApp,
   onLogout,
+  scrollResetKey,
   children,
 }: AppShellProps) {
   const {
@@ -453,6 +459,16 @@ export function AppShell({
     setBottomDockHidden(false);
   }, [activeTab, setComposerFocused, setMobileNavExpanded, setBottomDockHidden]);
 
+  useLayoutEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [activeTab, scrollResetKey]);
+
+  useBackLayer(accountOpen, 'shell_account', () => setAccountOpen(false));
+  useBackLayer(searchOpen, 'shell_search', () => setSearchOpen(false));
+  useBackLayer(notifsOpen, 'shell_notifs', () => setNotifsOpen(false));
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -521,7 +537,6 @@ export function AppShell({
   const shouldRenderMobileBottomDock =
     !composerFocused && (!isComposerManagedView || mobileNavExpanded);
 
-  const showPulseCornerOrb = activeTab === 'videos' && bottomDockHidden && !composerFocused;
   const isFullHeightViewport = activeTab === 'videos' || activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai';
   const CollapseIcon = lang === 'ar' ? PanelRightClose : PanelLeftClose;
 
@@ -792,28 +807,7 @@ export function AppShell({
         )}
       </AnimatePresence>
 
-      {/* PULSE ("نبض") CORNER MORPH ORB */}
-      <AnimatePresence>
-        {showPulseCornerOrb && (
-          <motion.button
-            key="pulse-corner-dock-orb"
-            type="button"
-            initial={{ opacity: 0, scale: 0.4, y: 16 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.4, y: 16 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            onClick={e => {
-              e.stopPropagation();
-              setBottomDockHidden(false);
-            }}
-            aria-label="إظهار الشريط السفلي"
-            style={{ bottom: 'max(14px, calc(env(safe-area-inset-bottom) + 10px))' }}
-            className="md:hidden fixed start-3.5 z-40 w-10 h-10 rounded-full bg-black/88 backdrop-blur-xl border border-white/[0.16] text-white flex items-center justify-center shadow-2xl cursor-pointer active:scale-90"
-          >
-            <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={1.9} />
-          </motion.button>
-        )}
-      </AnimatePresence>
+      {/* Bottom-dock corner orb moved inside Pulse right next to the Music icon for cleaner video HUD */}
 
       {/* 2026 Full-Screen Mobile Account Hub Page + Refined Desktop Account Sheet */}
       <AnimatePresence>
