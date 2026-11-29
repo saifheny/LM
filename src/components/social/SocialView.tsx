@@ -42,6 +42,7 @@ import {
   ArrowUp,
   ImagePlus,
   Music2,
+  Search,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -55,7 +56,7 @@ import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton, REACTION_LIST, resolveReaction } from '../shared/TelegramReactions';
-import { NavAiIcon } from '../shared/Icons2026Pro';
+import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
 import { ActionMenuOrb, QuickRemovePill } from '../shared/ActionOrb2026';
 import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import type { SharePayload } from '../shared/ShareSheetModal';
@@ -181,6 +182,11 @@ export function SocialView({
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [editingPostText, setEditingPostText] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+  const [savingCommentEdit, setSavingCommentEdit] = useState(false);
+  const [expandedReplyCounts, setExpandedReplyCounts] = useState<Record<string, number>>({});
+  const [focusCommentId, setFocusCommentId] = useState<string | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [myActiveStory, setMyActiveStory] = useState(false);
   const [activeStory, setActiveStory] = useState<StoryItem | null>(null);
@@ -188,11 +194,15 @@ export function SocialView({
   const [sendingStoryReply, setSendingStoryReply] = useState(false);
   const [storyFeedback, setStoryFeedback] = useState<string | null>(null);
   const [storyBurstRx, setStoryBurstRx] = useState<string | null>(null);
+  const [storyParticles, setStoryParticles] = useState<Array<{ id: number; reaction: string; xPct: number; drift: number }>>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  // Unified Hashtag Hub (Returns BOTH Community Posts + Pulse Videos!)
+  // Unified Full-Screen Hashtag Page (Returns BOTH Community Posts + Pulse Videos!)
   const [hashtagVideos, setHashtagVideos] = useState<ShortVideoItem[]>([]);
   const [hashtagFilter, setHashtagFilter] = useState<'all' | 'posts' | 'videos'>('all');
+  const [hashtagVisibleVideos, setHashtagVisibleVideos] = useState(6);
+  const [hashtagVisiblePosts, setHashtagVisiblePosts] = useState(6);
+  const [hashtagSearchDraft, setHashtagSearchDraft] = useState('');
 
   // Licensed Royalty-Free Studio Music Library + Pinned User Uploads + 60s Voice Recorder
   const [musicLibrary, setMusicLibrary] = useState<LicensedMusicTrack[]>([]);
@@ -367,8 +377,11 @@ export function SocialView({
 
   useEffect(() => {
     setHashtagFilter('all');
+    setHashtagVisibleVideos(6);
+    setHashtagVisiblePosts(6);
+    setHashtagSearchDraft(activeHashtag ? `#${activeHashtag}` : '');
     loadFeed();
-  }, [loadFeed]);
+  }, [loadFeed, activeHashtag]);
 
   useEffect(() => {
     try {
@@ -483,10 +496,24 @@ export function SocialView({
       setStoryProgressPct(prev => {
         const next = prev + (stepMs / durationMs) * 100;
         if (next >= 100) {
-          const idx = stories.findIndex(s => s.id === activeStory.id);
-          if (idx >= 0 && idx < stories.length - 1) {
-            setActiveStory(stories[idx + 1]);
+          const authorSlides = stories.filter(s => s.userId === activeStory.userId);
+          const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
+          if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
+            setActiveStory(authorSlides[slideIdx + 1]);
             return 0;
+          }
+          // Finished all stories of current author -> advance to next author cleanly
+          const authorIds: string[] = [];
+          for (const st of stories) {
+            if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
+          }
+          const aIdx = authorIds.indexOf(activeStory.userId);
+          if (aIdx >= 0 && aIdx < authorIds.length - 1) {
+            const nextAuthorFirst = stories.find(s => s.userId === authorIds[aIdx + 1]);
+            if (nextAuthorFirst) {
+              setActiveStory(nextAuthorFirst);
+              return 0;
+            }
           }
           setActiveStory(null);
           return 100;
@@ -674,10 +701,21 @@ export function SocialView({
   async function handleStoryReact(storyId: string, reactionId: string) {
     setStoryBurstRx(reactionId);
     setTimeout(() => setStoryBurstRx(cur => (cur === reactionId ? null : cur)), 650);
+    const pid = Date.now() + Math.floor(Math.random() * 10000);
+    const burst = [
+      { id: pid, reaction: reactionId, xPct: 22 + Math.random() * 56, drift: (Math.random() - 0.5) * 44 },
+      ...(reactionId === 'love'
+        ? [{ id: pid + 1, reaction: 'love', xPct: 28 + Math.random() * 44, drift: (Math.random() - 0.5) * 52 }]
+        : []),
+    ];
+    setStoryParticles(prev => [...prev.slice(-14), ...burst]);
+    setTimeout(() => {
+      setStoryParticles(prev => prev.filter(p => !burst.some(b => b.id === p.id)));
+    }, 1250);
     try {
       const res = await apiPost<{ ok: boolean; reactions: Record<string, number>; myReaction: string | null }>(
         `/api/stories/${storyId}/react`,
-        { userId: user.id, reaction: reactionId }
+        { userId: user.id, reaction: reactionId, multiTap: true }
       );
       setStories(prev =>
         prev.map(s => (s.id === storyId ? { ...s, reactions: res.reactions, myReaction: res.myReaction } : s))
@@ -978,9 +1016,17 @@ export function SocialView({
     setUploadedMediaUrls(prev => prev.filter((_, i) => i !== idx));
   }
 
+  const countTags = (s: string) =>
+    new Set((String(s || '').match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.toLowerCase())).size;
+
   async function submitPost(e: React.FormEvent) {
     e.preventDefault();
+    const rawContent = draft.trim() || pollQuestion.trim() || '';
     if (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic) return;
+    if (countTags(rawContent) > 5) {
+      notifyUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
+      return;
+    }
     setPublishing(true);
     try {
       const validPoll =
@@ -1167,6 +1213,10 @@ export function SocialView({
         setQuoteDraft('');
         return;
       }
+      if (countTags(trimmed) > 5) {
+        notifyUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
+        return;
+      }
       const created = await apiPost<{ ok: boolean; id?: string }>('/api/posts', {
         userId: user.id,
         content: trimmed,
@@ -1204,6 +1254,10 @@ export function SocialView({
 
   async function saveEditedPost(postId: string) {
     if (!editingPostText.trim()) return;
+    if (countTags(editingPostText) > 5) {
+      notifyUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
+      return;
+    }
     await api(`/api/posts/${postId}`, {
       method: 'PATCH',
       body: JSON.stringify({ userId: user.id, content: editingPostText.trim() }),
@@ -1211,6 +1265,32 @@ export function SocialView({
     setEditingPostId(null);
     setEditingPostText('');
     await loadFeed();
+  }
+
+  async function saveEditedComment(postId: string, commentId: string) {
+    if (!editingCommentText.trim() || savingCommentEdit) return;
+    if (countTags(editingCommentText) > 5) {
+      notifyUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
+      return;
+    }
+    setSavingCommentEdit(true);
+    try {
+      const clean = editingCommentText.trim();
+      await api(`/api/post-comments/${commentId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ userId: user.id, content: clean }),
+      });
+      setCommentsByPost(prev => ({
+        ...prev,
+        [postId]: (prev[postId] || []).map(c => (c.id === commentId ? { ...c, content: clean, isEdited: true } : c)),
+      }));
+      setEditingCommentId(null);
+      setEditingCommentText('');
+    } catch (err) {
+      notifyUploadError(err);
+    } finally {
+      setSavingCommentEdit(false);
+    }
   }
 
   async function deletePost(postId: string) {
@@ -1252,6 +1332,9 @@ export function SocialView({
   const closePostDetail = useCallback(() => {
     setDetailPostId(null);
     setRecordingPostId(null);
+    setExpandedReplyCounts({});
+    setFocusCommentId(null);
+    setEditingCommentId(null);
     onClearFocusedPost?.();
   }, [onClearFocusedPost]);
 
@@ -1262,6 +1345,18 @@ export function SocialView({
     }
   }, [focusedPostId, openPostDetail]);
 
+  // Smoothly scroll & highlight target comment when opened via Facebook-style random preview comment click!
+  useEffect(() => {
+    if (!detailPostId || !focusCommentId || loadingCommentsByPost[detailPostId]) return;
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(`post-comment-${focusCommentId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [detailPostId, focusCommentId, loadingCommentsByPost, commentsByPost]);
+
   async function toggleThread(postId: string) {
     openPostDetail(postId);
   }
@@ -1270,6 +1365,10 @@ export function SocialView({
     e.preventDefault();
     const text = (replyDrafts[postId] || '').trim();
     if (!text || submittingCommentPost === postId) return;
+    if (countTags(text) > 5) {
+      notifyUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
+      return;
+    }
     const parent = replyParentByPost[postId];
     const invokeAi =
       Boolean(replyAiModeByPost[postId]) ||
@@ -1354,13 +1453,23 @@ export function SocialView({
   }
 
   const showExpandIcon = composerActive || draft.length > 0 || uploadedMediaUrls.length > 0;
-  const myLatestStory = stories.find(s => s.userId === user.id) || null;
-  const followedStories = stories.filter(s => s.userId !== user.id);
+  const myStories = stories.filter(s => s.userId === user.id);
+  const myLatestStory = myStories[0] || null;
+  const followedStoryAuthors = Array.from(
+    stories
+      .filter(s => s.userId !== user.id)
+      .reduce((map, st) => {
+        if (!map.has(st.userId)) map.set(st.userId, st);
+        return map;
+      }, new Map<string, StoryItem>())
+      .values()
+  );
 
   return (
     <div
       onClick={() => {
         if (repostMenuPostId) setRepostMenuPostId(null);
+        setExpandedReplyCounts({});
         // Clicking anywhere outside an open comments section collapses it while PRESERVING drafts!
         if (Object.values(openThreads).some(Boolean)) {
           setOpenThreads({});
@@ -1371,12 +1480,12 @@ export function SocialView({
     >
       {/* Seamless Borderless Feed Column (ZERO Side Walls/Borders on Laptop, ZERO Sideways Overflow on Mobile!) */}
       <div className="max-w-[620px] w-full mx-auto min-h-full px-1 sm:px-0 overflow-x-hidden">
-        {/* Stories Strip: Safe Top Inset + Seamless Open Borderless Flow */}
+        {/* Stories Strip: Clean Borderless Avatars (ZERO Rings / ZERO Red "قصتك" Card!) */}
         <div
           style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
           className="px-3.5 sm:px-4 pb-3 flex items-center gap-3.5 sm:gap-4 overflow-x-auto no-scrollbar"
         >
-          {/* Your Story Tile (Colored Ring ONLY if you have an active story!) */}
+          {/* Your Story Tile (Clean Avatar + '+' to publish multiple stories anytime!) */}
           <div className="flex flex-col items-center gap-1.5 shrink-0 group">
             <div className="relative">
               <button
@@ -1390,15 +1499,9 @@ export function SocialView({
                     setStoryStudioOpen(true);
                   }
                 }}
-                className={`block p-[2px] rounded-full cursor-pointer transition-transform group-hover:scale-[1.03] ${
-                  myActiveStory
-                    ? 'bg-gradient-to-tr from-[#F59E0B] via-[#FB7185] to-[#FF2D55]'
-                    : 'border border-white/[0.22]'
-                }`}
+                className="block rounded-full cursor-pointer transition-transform group-hover:scale-[1.03]"
               >
-                <div className="p-[2px] rounded-full bg-[#121212]">
-                  <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={50} />
-                </div>
+                <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={50} />
               </button>
               <button
                 type="button"
@@ -1414,118 +1517,37 @@ export function SocialView({
                 <Plus className="w-3 h-3" strokeWidth={2.8} />
               </button>
             </div>
-            <span className={`text-[11px] font-medium max-w-[64px] truncate ${myActiveStory ? 'text-white' : 'text-[#A1A1AA]'}`}>
-              {lang === 'ar' ? 'قصتك' : 'Your Story'}
+            <span className="text-[11px] font-medium max-w-[64px] truncate text-[#A1A1AA]">
+              {myStories.length > 1
+                ? `${lang === 'ar' ? 'القصص' : 'Stories'} (${myStories.length})`
+                : lang === 'ar' ? 'نشر قصة' : 'Add Story'}
             </span>
           </div>
 
-          {followedStories.map(st => (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => setActiveStory(st)}
-              className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
-            >
-              <div className="p-[2px] rounded-full bg-gradient-to-tr from-[#F59E0B] via-[#FB7185] to-[#FF2D55] group-hover:scale-[1.04] transition-transform">
-                <div className="p-[2px] rounded-full bg-[#121212]">
-                  <UserAvatar initials={st.avatarInitials} avatarUrl={st.avatarUrl} size={50} />
-                </div>
-              </div>
-              <span className="text-[11px] text-[#C4C4CC] group-hover:text-white max-w-[64px] truncate transition-colors">
-                {st.displayName.split(' ')[0]}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* Unified Hashtag Hub Banner + Matching Pulse Videos Grid (Shows BOTH Community + Pulse!) */}
-        {activeHashtag && (
-          <div className="border-b border-white/[0.08] bg-gradient-to-b from-[#FB7185]/[0.08] to-transparent">
-            <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-xs flex-wrap">
-                <span className="px-2.5 py-1 rounded-full bg-[#FB7185]/18 border border-[#FB7185]/35 text-[#FDA4AF] font-semibold">
-                  #{activeHashtag}
-                </span>
-                <span className="text-[#A1A1AA] font-mono-num">
-                  {posts.length} منشور · {hashtagVideos.length} نبض
-                </span>
-              </div>
+          {followedStoryAuthors.map(st => {
+            const slideCount = stories.filter(s => s.userId === st.userId).length;
+            return (
               <button
+                key={st.userId}
                 type="button"
-                onClick={() => onSelectHashtag?.(null)}
-                className="px-2.5 py-1 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[11px] text-[#E4E4E7] flex items-center gap-1 cursor-pointer transition-colors"
+                onClick={() => setActiveStory(st)}
+                className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
               >
-                <X className="w-3 h-3" />
-                <span>عرض الكل</span>
-              </button>
-            </div>
-
-            {/* Unified Filter Pills */}
-            <div className="px-4 pb-3 flex items-center gap-1.5">
-              {[
-                { id: 'all' as const, label: `الكل (${posts.length + hashtagVideos.length})` },
-                { id: 'posts' as const, label: `المجتمع (${posts.length})` },
-                { id: 'videos' as const, label: `نبض (${hashtagVideos.length})` },
-              ].map(tab => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setHashtagFilter(tab.id)}
-                  className={`px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer transition-colors ${
-                    hashtagFilter === tab.id
-                      ? 'bg-white text-black font-semibold'
-                      : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Matching Pulse Short Videos Grid */}
-            {(hashtagFilter === 'all' || hashtagFilter === 'videos') && hashtagVideos.length > 0 && (
-              <div className="px-4 pb-4 space-y-2">
-                <div className="text-[11px] font-semibold text-[#C4C4CC]">فيديوهات نبض في #{activeHashtag}</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {hashtagVideos.map(v => (
-                    <div
-                      key={v.id}
-                      onClick={() => onOpenVideo?.(v.id)}
-                      className="group relative aspect-[9/14] rounded-2xl overflow-hidden bg-[#121217] border border-white/[0.09] cursor-pointer"
-                    >
-                      {v.posterUrl ? (
-                        <img
-                          src={v.posterUrl}
-                          alt=""
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      ) : (
-                        <video src={v.videoUrl || ''} muted className="w-full h-full object-cover" />
-                      )}
-                      {v.isSensitive && (
-                        <SensitiveMediaShield
-                          compact
-                          revealed={Boolean(revealedTagVideos[v.id])}
-                          onReveal={() => setRevealedTagVideos(prev => ({ ...prev, [v.id]: true }))}
-                        />
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 z-20 p-2 bg-gradient-to-t from-black/90 via-black/45 to-transparent space-y-0.5 pointer-events-none">
-                        <p className="text-[11px] font-medium text-white line-clamp-2 leading-snug">{v.title}</p>
-                        <div className="flex items-center justify-between text-[10px] text-white/75 font-mono-num">
-                          
-                          <span className="flex items-center gap-0.5 shrink-0">
-                            <Play className="w-2.5 h-2.5 fill-current text-[#FF2D55]" />
-                            {formatCount(v.viewsCount)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <div className="relative group-hover:scale-[1.04] transition-transform">
+                  <UserAvatar initials={st.avatarInitials} avatarUrl={st.avatarUrl} size={50} />
+                  {slideCount > 1 && (
+                    <span className="absolute -bottom-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#181920] text-white text-[9.5px] font-mono-num font-bold flex items-center justify-center">
+                      {slideCount}
+                    </span>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+                <span className="text-[11px] text-[#C4C4CC] group-hover:text-white max-w-[64px] truncate transition-colors">
+                  {st.displayName.split(' ')[0]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* Hidden Multi-Image, Story & Custom Audio File Inputs */}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={handleFileSelect} className="hidden" />
@@ -1765,7 +1787,7 @@ export function SocialView({
                   type="submit"
                   variant="luminous"
                   loading={publishing}
-                  disabled={!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic}
+                  disabled={(!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic) || countTags(draft) > 5}
                   label={lang === 'ar' ? 'نشر' : 'Post'}
                   loadingLabel="جارٍ النشر..."
                 />
@@ -1903,15 +1925,9 @@ export function SocialView({
                         e.stopPropagation();
                         onOpenProfile?.(post.userId);
                       }}
-                      className={`cursor-pointer rounded-full ${
-                        post.hasActiveStory
-                          ? 'p-[1.5px] bg-gradient-to-tr from-[#F59E0B] via-[#FB7185] to-[#FF2D55]'
-                          : ''
-                      }`}
+                      className="cursor-pointer rounded-full"
                     >
-                      <div className={post.hasActiveStory ? 'p-[1.5px] rounded-full bg-[#121212]' : ''}>
-                        <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={40} />
-                      </div>
+                      <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={40} />
                     </button>
                     {isThreadOpen && <div className="w-[1.5px] flex-1 bg-white/[0.12] mt-2" />}
                   </div>
@@ -2033,6 +2049,11 @@ export function SocialView({
                           onChange={e => setEditingPostText(e.target.value)}
                           className="w-full rounded-2xl bg-[#131318] border border-white/[0.15] p-3 text-sm text-white outline-none resize-none"
                         />
+                        {countTags(editingPostText) > 5 && (
+                          <div className="text-[11px] font-semibold text-[#FE2C55]">
+                            الحد الأقصى المسموح به هو 5 هاشتاجات فقط.
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
@@ -2043,8 +2064,9 @@ export function SocialView({
                           </button>
                           <button
                             type="button"
+                            disabled={!editingPostText.trim() || countTags(editingPostText) > 5}
                             onClick={() => saveEditedPost(post.id)}
-                            className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>حفظ</span>
@@ -2333,6 +2355,40 @@ export function SocialView({
                       </div>
                     </div>
 
+                    {/* Facebook-Style 1-2 Random Preview Comments Directly Under Post (Tap jumps right to comment!) */}
+                    {!isThreadOpen && post.previewComments && post.previewComments.length > 0 && (
+                      <div
+                        onClick={e => e.stopPropagation()}
+                        className="mt-2.5 space-y-2 ps-2 border-s border-white/[0.12]"
+                      >
+                        {post.previewComments.slice(0, 2).map(pc => (
+                          <button
+                            key={pc.id}
+                            type="button"
+                            onClick={() => {
+                              setFocusCommentId(pc.id);
+                              openPostDetail(post.id);
+                            }}
+                            className="w-full flex items-start gap-2 text-start group/pc hover:opacity-90 cursor-pointer transition-opacity"
+                          >
+                            <UserAvatar initials={pc.avatarInitials} avatarUrl={pc.avatarUrl} size={22} />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-1.5 text-[11.5px]">
+                                <span className="font-semibold text-white group-hover/pc:underline truncate">
+                                  {pc.displayName}
+                                </span>
+                                {pc.isAi && <AiSummonBadge label="AI" compact />}
+                                <span className="text-[10px] text-[#7A7A85]">· {pc.createdAt}</span>
+                              </div>
+                              <div className="text-[12.5px] text-[#D4D4D8] truncate">
+                                {pc.audioUrl ? (pc.transcript || '🎤 رسالة صوتية') : pc.content}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Threaded Comments with In-Composer Voice Button + Luxury AI Summon + Sensitive Shield + Report */}
                     {isThreadOpen && (
                       <div
@@ -2381,7 +2437,7 @@ export function SocialView({
                                     {c.verified && <VerifiedIcon />}
                                     {c.isAi && <AiSummonBadge label="AI" compact />}
                                     {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
-                                    <span className="text-[#7A7A85]">· {c.createdAt}</span>
+                                    <span className="text-[#7A7A85]">· {c.createdAt}{c.isEdited ? ' (معدّل)' : ''}</span>
                                   </div>
 
                                   <SensitiveCommentShield
@@ -2398,6 +2454,38 @@ export function SocialView({
                                           accent={c.aiSummoned ? 'ai' : 'default'}
                                           compact
                                         />
+                                      </div>
+                                    ) : editingCommentId === c.id ? (
+                                      <div className="mt-1.5 space-y-1.5">
+                                        <textarea
+                                          rows={2}
+                                          value={editingCommentText}
+                                          onChange={e => setEditingCommentText(e.target.value)}
+                                          className="w-full rounded-xl bg-[#0A0A0D] border border-white/[0.15] p-2 text-xs text-white outline-none resize-none"
+                                        />
+                                        {countTags(editingCommentText) > 5 && (
+                                          <div className="text-[10.5px] font-semibold text-[#FE2C55]">
+                                            الحد الأقصى 5 هاشتاجات فقط.
+                                          </div>
+                                        )}
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingCommentId(null)}
+                                            className="px-2.5 py-1 rounded-full bg-white/[0.07] text-[10.5px] text-[#A1A1AA] hover:text-white cursor-pointer"
+                                          >
+                                            إلغاء
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={savingCommentEdit || !editingCommentText.trim() || countTags(editingCommentText) > 5}
+                                            onClick={() => saveEditedComment(post.id, c.id)}
+                                            className="px-3 py-1 rounded-full bg-white text-black text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                          >
+                                            <Check className="w-3 h-3" />
+                                            <span>حفظ</span>
+                                          </button>
+                                        </div>
                                       </div>
                                     ) : c.userId === 'lm_ai' ? (
                                       <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
@@ -2446,6 +2534,16 @@ export function SocialView({
                                   <div className="mt-1 flex items-center gap-3 flex-wrap">
                                     <button
                                       type="button"
+                                      onClick={() => togglePostCommentLike(post.id, c.id)}
+                                      className={`inline-flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer py-0.5 transition-colors ${
+                                        c.likedByMe ? 'text-[#FE2C55]' : 'text-[#A6A7B2] hover:text-white'
+                                      }`}
+                                    >
+                                      <Heart className={`w-4 h-4 ${c.likedByMe ? 'fill-current' : ''}`} />
+                                      {(c.likesCount || 0) > 0 && <span className="font-mono-num">{c.likesCount}</span>}
+                                    </button>
+                                    <button
+                                      type="button"
                                       onClick={() => {
                                         setReplyParentByPost(prev => ({
                                           ...prev,
@@ -2476,6 +2574,20 @@ export function SocialView({
                                         </button>
                                       )}
 
+                                      {c.userId === user.id && !c.audioUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingCommentId(c.id);
+                                            setEditingCommentText(c.content);
+                                          }}
+                                          className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A6A7B2] hover:text-[#FBBF24] cursor-pointer py-0.5"
+                                        >
+                                          <StylusEditIcon className="w-3.5 h-3.5" />
+                                          <span>تعديل</span>
+                                        </button>
+                                      )}
+
                                       {c.userId === user.id && (
                                         <QuickRemovePill onRemove={() => deleteComment(post.id, c.id)} />
                                       )}
@@ -2501,9 +2613,14 @@ export function SocialView({
                                 </div>
                               </div>
 
-                              {replies.length > 0 && (
+                              {replies.length > 0 && (() => {
+                                const defaultPreview = replies.length > 1 ? 1 : 0;
+                                const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
+                                const visibleReplies = replies.slice(0, shownCount);
+                                const remainingReplies = replies.length - shownCount;
+                                return (
                                 <div className="ms-3.5 ps-3.5 border-s border-white/[0.12] space-y-2.5">
-                                  {replies.map(rep => (
+                                  {visibleReplies.map(rep => (
                                     <div key={rep.id} className="flex gap-2">
                                       {rep.isAi ? (
                                         <UserAvatar initials={rep.avatarInitials} avatarUrl={rep.avatarUrl} size={24} />
@@ -2651,8 +2768,44 @@ export function SocialView({
                                       </div>
                                     </div>
                                   ))}
+                                  <div className="flex items-center gap-3 pt-0.5">
+                                    {remainingReplies > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          setExpandedReplyCounts(prev => ({
+                                            ...prev,
+                                            [c.id]: Math.min(replies.length, (prev[c.id] ?? defaultPreview) + 12),
+                                          }));
+                                        }}
+                                        className="text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                                      >
+                                        {shownCount === 0
+                                          ? `عرض الردود (${remainingReplies})`
+                                          : `عرض المزيد من الردود (${remainingReplies})`}
+                                      </button>
+                                    )}
+                                    {shownCount > defaultPreview && (
+                                      <button
+                                        type="button"
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          setExpandedReplyCounts(prev => {
+                                            const next = { ...prev };
+                                            delete next[c.id];
+                                            return next;
+                                          });
+                                        }}
+                                        className="text-[11.5px] font-medium text-[#7A7A85] hover:text-white cursor-pointer"
+                                      >
+                                        إخفاء الردود
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
-                              )}
+                                );
+                              })()}
                             </div>
                           );
                         })
@@ -2847,7 +3000,10 @@ export function SocialView({
             </header>
 
             {/* Scrollable Stage: OPEN BORDERLESS POST ON TOP + OPEN BORDERLESS COMMENTS BELOW */}
-            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28">
+            <div
+              onClick={() => setExpandedReplyCounts({})}
+              className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28"
+            >
               <div className="max-w-[660px] mx-auto space-y-4">
                 {!dPost ? (
                   <div className="py-6">
@@ -3091,11 +3247,18 @@ export function SocialView({
                       ) : (
                         (commentSort === 'top'
                           ? [...dRootComments].sort((a, b) => (b.likesCount || 0) - (a.likesCount || 0))
-                          : dRootComments
+                          : [...dRootComments].reverse()
                         ).map(c => {
                           const replies = getDReplies(c.id);
+                          const isFocusedComment = focusCommentId === c.id;
                           return (
-                            <div key={c.id} className="py-3.5 space-y-2.5">
+                            <div
+                              id={`post-comment-${c.id}`}
+                              key={c.id}
+                              className={`py-3.5 space-y-2.5 transition-colors rounded-xl ${
+                                isFocusedComment ? 'bg-white/[0.04] px-2 -mx-2' : ''
+                              }`}
+                            >
                               <div className="flex gap-3 items-start">
                                 {c.isAi ? (
                                   <UserAvatar initials={c.avatarInitials} avatarUrl={c.avatarUrl} size={34} />
@@ -3120,6 +3283,7 @@ export function SocialView({
                                       {c.isAi && <AiSummonBadge label="AI" compact />}
                                       {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
                                       <span className="text-[11px] text-[#A6A7B2]">· {c.createdAt}</span>
+                                      {c.isEdited && <span className="text-[10px] text-[#A6A7B2]">(معدّل)</span>}
                                     </div>
 
                                     <SensitiveCommentShield
@@ -3136,6 +3300,38 @@ export function SocialView({
                                             accent={c.aiSummoned ? 'ai' : 'default'}
                                             compact
                                           />
+                                        </div>
+                                      ) : editingCommentId === c.id ? (
+                                        <div className="mt-1.5 space-y-1.5">
+                                          <textarea
+                                            rows={2}
+                                            value={editingCommentText}
+                                            onChange={e => setEditingCommentText(e.target.value)}
+                                            className="w-full rounded-xl bg-[#0A0A0D] border border-white/[0.15] p-2 text-xs text-white outline-none resize-none"
+                                          />
+                                          {countTags(editingCommentText) > 5 && (
+                                            <div className="text-[10.5px] font-semibold text-[#FE2C55]">
+                                              الحد الأقصى 5 هاشتاجات فقط.
+                                            </div>
+                                          )}
+                                          <div className="flex items-center justify-end gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => setEditingCommentId(null)}
+                                              className="px-2.5 py-1 rounded-full bg-white/[0.07] text-[10.5px] text-[#A1A1AA] hover:text-white cursor-pointer"
+                                            >
+                                              إلغاء
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={savingCommentEdit || !editingCommentText.trim() || countTags(editingCommentText) > 5}
+                                              onClick={() => saveEditedComment(dPost.id, c.id)}
+                                              className="px-3 py-1 rounded-full bg-white text-black text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                            >
+                                              <Check className="w-3 h-3" />
+                                              <span>حفظ</span>
+                                            </button>
+                                          </div>
                                         </div>
                                       ) : c.isAi ? (
                                         <div className="text-[14px] text-[#E6EEF7] leading-relaxed">
@@ -3225,6 +3421,20 @@ export function SocialView({
                                       </button>
                                     )}
 
+                                    {c.userId === user.id && !c.audioUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingCommentId(c.id);
+                                          setEditingCommentText(c.content);
+                                        }}
+                                        className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A6A7B2] hover:text-[#FBBF24] cursor-pointer py-0.5"
+                                      >
+                                        <StylusEditIcon className="w-3.5 h-3.5" />
+                                        <span>تعديل</span>
+                                      </button>
+                                    )}
+
                                     {c.userId === user.id && (
                                       <QuickRemovePill onRemove={() => deleteComment(dPost.id, c.id)} />
                                     )}
@@ -3247,9 +3457,14 @@ export function SocialView({
                                     )}
                                   </div>
 
-                                  {replies.length > 0 && (
+                                  {replies.length > 0 && (() => {
+                                    const defaultPreview = replies.length > 1 ? 1 : 0;
+                                    const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
+                                    const visibleReplies = replies.slice(0, shownCount);
+                                    const remainingReplies = replies.length - shownCount;
+                                    return (
                                     <div className="mt-2.5 ms-2 ps-3 border-s border-white/[0.12] space-y-2.5">
-                                      {replies.map(rep => (
+                                      {visibleReplies.map(rep => (
                                         <div key={rep.id} className="flex gap-2.5 items-start">
                                           <UserAvatar initials={rep.avatarInitials} avatarUrl={rep.avatarUrl} size={26} />
                                           <div className="flex-1 min-w-0">
@@ -3329,8 +3544,44 @@ export function SocialView({
                                           </div>
                                         </div>
                                       ))}
+                                      <div className="flex items-center gap-3 pt-0.5">
+                                        {remainingReplies > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              setExpandedReplyCounts(prev => ({
+                                                ...prev,
+                                                [c.id]: Math.min(replies.length, (prev[c.id] ?? defaultPreview) + 12),
+                                              }));
+                                            }}
+                                            className="text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                                          >
+                                            {shownCount === 0
+                                              ? `عرض الردود (${remainingReplies})`
+                                              : `عرض المزيد من الردود (${remainingReplies})`}
+                                          </button>
+                                        )}
+                                        {shownCount > defaultPreview && (
+                                          <button
+                                            type="button"
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              setExpandedReplyCounts(prev => {
+                                                const next = { ...prev };
+                                                delete next[c.id];
+                                                return next;
+                                              });
+                                            }}
+                                            className="text-[11.5px] font-medium text-[#7A7A85] hover:text-white cursor-pointer"
+                                          >
+                                            إخفاء الردود
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
-                                  )}
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             </div>
@@ -3737,7 +3988,7 @@ export function SocialView({
               <img src={activeStory.mediaUrl} alt="" className="w-full h-full object-cover" />
             )}
 
-            {/* Tap Left/Right Invisible Zones to Navigate Previous/Next Story Like Instagram! */}
+            {/* Tap Left/Right Invisible Zones to Flip Through Person's Stories -> Next Author! */}
             {stories.length > 1 && (
               <div className="absolute inset-x-0 top-16 bottom-36 z-10 flex">
                 <button
@@ -3745,9 +3996,23 @@ export function SocialView({
                   aria-label="القصة السابقة"
                   onClick={e => {
                     e.stopPropagation();
-                    const idx = stories.findIndex(s => s.id === activeStory.id);
-                    if (idx > 0) setActiveStory(stories[idx - 1]);
-                    else setStoryProgressPct(0);
+                    const authorSlides = stories.filter(s => s.userId === activeStory.userId);
+                    const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
+                    if (slideIdx > 0) {
+                      setActiveStory(authorSlides[slideIdx - 1]);
+                    } else {
+                      const authorIds: string[] = [];
+                      for (const st of stories) {
+                        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
+                      }
+                      const aIdx = authorIds.indexOf(activeStory.userId);
+                      if (aIdx > 0) {
+                        const prevSlides = stories.filter(s => s.userId === authorIds[aIdx - 1]);
+                        if (prevSlides.length > 0) setActiveStory(prevSlides[prevSlides.length - 1]);
+                      } else {
+                        setStoryProgressPct(0);
+                      }
+                    }
                   }}
                   className="w-1/3 h-full bg-transparent cursor-pointer"
                 />
@@ -3757,20 +4022,35 @@ export function SocialView({
                   aria-label="القصة التالية"
                   onClick={e => {
                     e.stopPropagation();
-                    const idx = stories.findIndex(s => s.id === activeStory.id);
-                    if (idx >= 0 && idx < stories.length - 1) setActiveStory(stories[idx + 1]);
-                    else setActiveStory(null);
+                    const authorSlides = stories.filter(s => s.userId === activeStory.userId);
+                    const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
+                    if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
+                      setActiveStory(authorSlides[slideIdx + 1]);
+                    } else {
+                      const authorIds: string[] = [];
+                      for (const st of stories) {
+                        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
+                      }
+                      const aIdx = authorIds.indexOf(activeStory.userId);
+                      if (aIdx >= 0 && aIdx < authorIds.length - 1) {
+                        const nextFirst = stories.find(s => s.userId === authorIds[aIdx + 1]);
+                        if (nextFirst) setActiveStory(nextFirst);
+                      } else {
+                        setActiveStory(null);
+                      }
+                    }
                   }}
                   className="w-1/3 h-full bg-transparent cursor-pointer"
                 />
               </div>
             )}
 
-            {/* Multi-Segment Auto-Advancing Progress Bars at Top */}
+            {/* Multi-Segment Progress Bars Matched Cleanly to Current Person's Stories */}
             <div className="pointer-events-none absolute inset-x-3 top-2.5 z-30 flex items-center gap-1">
               {(() => {
-                const activeIdx = stories.findIndex(s => s.id === activeStory.id);
-                return stories.map((st, idx) => (
+                const authorSlides = stories.filter(s => s.userId === activeStory.userId);
+                const activeIdx = authorSlides.findIndex(s => s.id === activeStory.id);
+                return authorSlides.map((st, idx) => (
                   <div key={st.id} className="flex-1 h-[2.5px] rounded-full bg-white/30 overflow-hidden">
                     <div
                       style={{
@@ -3782,6 +4062,20 @@ export function SocialView({
                 ));
               })()}
             </div>
+
+            {/* Multiple Rising Floating Animated Heart / Reaction Particles Across Story */}
+            {storyParticles.map(pt => (
+              <motion.div
+                key={pt.id}
+                initial={{ opacity: 0, scale: 0.5, y: 0, x: 0 }}
+                animate={{ opacity: [0, 1, 1, 0], scale: [0.6, 1.35, 1.15, 0.9], y: -260, x: pt.drift }}
+                transition={{ duration: 1.2, ease: 'easeOut' }}
+                style={{ left: `${pt.xPct}%`, bottom: '120px' }}
+                className="pointer-events-none fixed sm:absolute z-30 drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+              >
+                {resolveReaction(pt.reaction).renderIcon(32)}
+              </motion.div>
+            ))}
 
             {/* Floating Story Reaction Burst Animation */}
             {storyBurstRx && (
@@ -3921,8 +4215,8 @@ export function SocialView({
                 </div>
               )}
 
-              {/* Sculpted Floating Story Reactions Strip (Like, Love, Fire, Haha, Wow, etc.) */}
-              <div className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-full bg-black/55 backdrop-blur-xl border border-white/[0.12]">
+              {/* Floating Borderless Animated Story Reactions Strip (Unlimited Multi-Tap Hearts!) */}
+              <div className="flex items-center justify-around gap-1 py-1">
                 {REACTION_LIST.slice(0, 6).map(rx => {
                   const chosen = activeStory.myReaction === rx.id;
                   const count = activeStory.reactions?.[rx.id] || 0;
@@ -3930,17 +4224,19 @@ export function SocialView({
                     <motion.button
                       key={rx.id}
                       type="button"
-                      whileHover={{ scale: 1.18, y: -2 }}
-                      whileTap={{ scale: 0.9 }}
+                      animate={{ y: [0, -3, 0] }}
+                      transition={{ duration: 2.2, repeat: Infinity, delay: REACTION_LIST.indexOf(rx) * 0.18 }}
+                      whileHover={{ scale: 1.24, y: -4 }}
+                      whileTap={{ scale: 0.85 }}
                       onClick={() => handleStoryReact(activeStory.id, rx.id)}
                       title={rx.label}
-                      className={`px-2 py-1 rounded-full flex items-center gap-1 cursor-pointer transition-colors ${
-                        chosen ? 'bg-white/[0.18] ring-1 ring-white/35' : 'hover:bg-white/[0.08]'
+                      className={`px-1.5 py-1 flex items-center gap-1 cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] transition-transform ${
+                        chosen ? 'scale-110' : ''
                       }`}
                     >
-                      {rx.renderIcon(22)}
+                      {rx.renderIcon(24)}
                       {count > 0 && (
-                        <span className="text-[10.5px] font-mono-num font-semibold text-white">{count}</span>
+                        <span className="text-[11px] font-mono-num font-bold text-white drop-shadow">{count}</span>
                       )}
                     </motion.button>
                   );
@@ -4771,6 +5067,203 @@ export function SocialView({
                 </div>
               );
             })()}
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Full-Screen Dedicated Hashtag & Search Explore Page (Like Search Page — Paginated Videos 6+ & Posts 6+!) */}
+      {activeHashtag && createPortal(
+        <div
+          dir={lang === 'en' ? 'ltr' : 'rtl'}
+          className="fixed inset-0 z-[240] h-[100dvh] bg-[#121212] text-white flex flex-col overflow-y-auto"
+        >
+          {/* Floating Minimal Top Bar: Back + Live Tag Search Input + Tabs */}
+          <div
+            style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
+            className="sticky top-0 z-20 bg-[#121212]/95 backdrop-blur-xl px-4 pb-3 border-b border-white/[0.07] space-y-3"
+          >
+            <div className="max-w-[680px] mx-auto flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onSelectHashtag?.(null)}
+                title={lang === 'en' ? 'Back' : 'رجوع'}
+                className="p-1.5 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+              </button>
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  const clean = hashtagSearchDraft.replace(/^#+/, '').trim();
+                  if (clean) onSelectHashtag?.(clean);
+                }}
+                className="flex-1 h-10 rounded-full bg-[#1B1C22] border border-white/[0.1] px-3.5 flex items-center gap-2"
+              >
+                <Search className="w-4 h-4 text-[#8E8E93] shrink-0" />
+                <input
+                  value={hashtagSearchDraft}
+                  onChange={e => setHashtagSearchDraft(e.target.value)}
+                  placeholder="ابحث عن هاشتاج أو موضوع..."
+                  className="flex-1 bg-transparent text-xs text-white placeholder:text-[#7A7A85] outline-none"
+                />
+              </form>
+            </div>
+
+            <div className="max-w-[680px] mx-auto flex items-center gap-5 text-[13px] font-bold">
+              {[
+                { id: 'all' as const, label: `الكل (${posts.length + hashtagVideos.length})` },
+                { id: 'posts' as const, label: `المجتمع (${posts.length})` },
+                { id: 'videos' as const, label: `الفيديوهات (${hashtagVideos.length})` },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setHashtagFilter(tab.id)}
+                  className={`pb-1 relative cursor-pointer transition-colors ${
+                    hashtagFilter === tab.id ? 'text-white' : 'text-[#8E8E93] hover:text-white'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {hashtagFilter === tab.id && (
+                    <span className="absolute bottom-0 inset-x-0 h-[2px] rounded-full bg-[#FE2C55]" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{ paddingBottom: 'max(28px, calc(env(safe-area-inset-bottom) + 18px))' }}
+            className="max-w-[680px] w-full mx-auto px-4 py-5 space-y-7 flex-1"
+          >
+            {/* Videos Section: Shows 6 Initially -> "عرض المزيد من الفيديوهات" / "عرض جميع الفيديوهات" */}
+            {(hashtagFilter === 'all' || hashtagFilter === 'videos') && hashtagVideos.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-[#D4D4D8]">
+                  <span>الفيديوهات ({hashtagVideos.length})</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {hashtagVideos.slice(0, hashtagVisibleVideos).map(v => (
+                    <div
+                      key={v.id}
+                      onClick={() => {
+                        onSelectHashtag?.(null);
+                        onOpenVideo?.(v.id);
+                      }}
+                      className="group relative aspect-[9/14] rounded-2xl overflow-hidden bg-[#121217] cursor-pointer"
+                    >
+                      {v.posterUrl ? (
+                        <img
+                          src={v.posterUrl}
+                          alt=""
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <video src={v.videoUrl || ''} muted className="w-full h-full object-cover" />
+                      )}
+                      {v.isSensitive && (
+                        <SensitiveMediaShield
+                          compact
+                          revealed={Boolean(revealedTagVideos[v.id])}
+                          onReveal={() => setRevealedTagVideos(prev => ({ ...prev, [v.id]: true }))}
+                        />
+                      )}
+                      <div className="absolute inset-x-0 bottom-0 z-20 p-2 bg-gradient-to-t from-black/90 via-black/45 to-transparent space-y-0.5 pointer-events-none">
+                        <p className="text-[11px] font-medium text-white line-clamp-2 leading-snug">{v.title}</p>
+                        <div className="flex items-center justify-between text-[10px] text-white/75 font-mono-num">
+                          <span className="truncate">{v.displayName}</span>
+                          <span className="flex items-center gap-0.5 shrink-0">
+                            <Play className="w-2.5 h-2.5 fill-current text-[#FF2D55]" />
+                            {formatCount(v.viewsCount)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {hashtagVideos.length > hashtagVisibleVideos && (
+                  <div className="flex items-center justify-center gap-4 pt-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setHashtagVisibleVideos(c => c + 6)}
+                      className="text-xs font-bold text-white hover:text-[#25F4EE] cursor-pointer transition-colors"
+                    >
+                      عرض المزيد من الفيديوهات ({Math.min(6, hashtagVideos.length - hashtagVisibleVideos)}+)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHashtagVisibleVideos(hashtagVideos.length)}
+                      className="text-xs font-semibold text-[#9CA3AF] hover:text-white cursor-pointer transition-colors"
+                    >
+                      عرض جميع الفيديوهات ({hashtagVideos.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Community Posts Section: Shows 6 Initially -> "عرض المزيد" */}
+            {(hashtagFilter === 'all' || hashtagFilter === 'posts') && (
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-[#D4D4D8]">منشورات المجتمع ({posts.length})</div>
+                {posts.length === 0 ? (
+                  <EmptyState2026
+                    compact
+                    icon={<Search className="w-5 h-5" />}
+                    title="لا توجد منشورات لهذا الوسم بعد"
+                    subtitle="جرّب البحث عن وسم أو موضوع آخر أعلاه."
+                  />
+                ) : (
+                  <div className="divide-y divide-white/[0.07]">
+                    {posts.slice(0, hashtagVisiblePosts).map(hp => (
+                      <div
+                        key={hp.id}
+                        onClick={() => {
+                          onSelectHashtag?.(null);
+                          openPostDetail(hp.id);
+                        }}
+                        className="py-3.5 space-y-2 cursor-pointer hover:bg-white/[0.02] transition-colors"
+                      >
+                        <div className="flex items-center gap-2 text-xs">
+                          <UserAvatar initials={hp.avatarInitials} avatarUrl={hp.avatarUrl} size={28} />
+                          <span className="font-semibold text-white">{hp.displayName}</span>
+                          {hp.verified && <VerifiedIcon />}
+                          <span className="text-[#7A7A85]">· {hp.createdAt}</span>
+                        </div>
+                        {hp.content && (
+                          <div className="text-[14px] text-[#E4E4E7] leading-relaxed">
+                            <RichMessageText
+                              text={hp.content}
+                              maxChars={220}
+                              lang={lang}
+                              onMentionClick={onOpenProfileByUsername}
+                              onHashtagClick={tag => onSelectHashtag?.(tag)}
+                            />
+                          </div>
+                        )}
+                        {hp.mediaUrls.length > 0 && (
+                          <div className="rounded-xl overflow-hidden max-w-[360px]">
+                            <MediaCollageGrid urls={hp.mediaUrls} onSelect={() => {}} />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {posts.length > hashtagVisiblePosts && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setHashtagVisiblePosts(c => c + 6)}
+                      className="text-xs font-bold text-white hover:text-[#25F4EE] cursor-pointer transition-colors"
+                    >
+                      عرض المزيد ({posts.length - hashtagVisiblePosts} متبقي)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>,
         document.body

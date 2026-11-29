@@ -34,6 +34,7 @@ import {
   provisionAiCompanionForUser,
   runAutonomousAiAgentStep,
   scheduleAiPersonaResponse,
+  scheduleCompanionChatReply,
   transcribeAudioSmart,
 } from './aiAgentEngine.ts';
 import { analyzeSemantics } from './semanticNlp.ts';
@@ -393,6 +394,80 @@ function getReportCountsMap(targetType: string): Map<string, number> {
 function getActiveStoryUserSet(): Set<string> {
   const rows = db.prepare('SELECT DISTINCT user_id FROM stories').all() as Array<{ user_id: string }>;
   return new Set(rows.map(r => r.user_id));
+}
+
+function countUniqueHashtags(raw: string): number {
+  const tags = String(raw || '').match(/#[\p{L}\p{N}_]+/gu) || [];
+  return new Set(tags.map(t => t.toLowerCase())).size;
+}
+
+function getMutualFollowSet(userId: string): Set<string> {
+  if (!userId) return new Set();
+  const rows = db.prepare(`
+    SELECT f1.following_id as uid
+    FROM user_follows f1
+    JOIN user_follows f2 ON f1.following_id = f2.follower_id AND f2.following_id = f1.follower_id
+    WHERE f1.follower_id = ?
+  `).all(userId) as Array<{ uid: string }>;
+  return new Set(rows.map(r => r.uid));
+}
+
+function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string): Map<string, Array<Record<string, unknown>>> {
+  const map = new Map<string, Array<Record<string, unknown>>>();
+  if (postIds.length === 0) return map;
+  const ph = postIds.map(() => '?').join(',');
+  const rows = db.prepare(`
+    SELECT c.id, c.post_id, c.user_id, c.parent_id, c.content, c.audio_url, c.audio_duration_sec, c.transcript, c.ai_summoned, c.created_at,
+           u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
+    FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
+    WHERE c.post_id IN (${ph}) AND c.parent_id IS NULL
+  `).all(...postIds) as Array<Record<string, unknown>>;
+
+  const byPost = new Map<string, Array<Record<string, unknown>>>();
+  for (const r of rows) {
+    const pid = String(r.post_id);
+    if (!byPost.has(pid)) byPost.set(pid, []);
+    byPost.get(pid)!.push(r);
+  }
+  const hourBucket = Math.floor(Date.now() / 3_600_000);
+  for (const [pid, list] of byPost.entries()) {
+    const seededSort = [...list].sort((a, b) => {
+      const ha = `${viewerId}:${hourBucket}:${a.id}`;
+      const hb = `${viewerId}:${hourBucket}:${b.id}`;
+      let va = 0;
+      let vb = 0;
+      for (let i = 0; i < ha.length; i++) va = (va * 31 + ha.charCodeAt(i)) | 0;
+      for (let i = 0; i < hb.length; i++) vb = (vb * 31 + hb.charCodeAt(i)) | 0;
+      return va - vb;
+    });
+    map.set(
+      pid,
+      seededSort.slice(0, 2).map(r => {
+        const isPlatformAi = r.user_id === 'lm_ai';
+        const isAi = isPlatformAi || Boolean(r.is_ai_account);
+        return {
+          id: String(r.id),
+          postId: String(r.post_id),
+          userId: String(r.user_id),
+          parentId: null,
+          displayName: isPlatformAi ? 'AI' : String(r.display_name || 'مستخدم'),
+          username: isPlatformAi ? 'ai' : String(r.username || 'user'),
+          avatarColor: '#27272A',
+          avatarInitials: isPlatformAi ? 'AI' : String(r.avatar_initials || 'LM'),
+          avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
+          verified: isAi ? false : Boolean(r.verified),
+          isAi,
+          aiSummoned: Boolean(r.ai_summoned),
+          content: String(r.content || ''),
+          audioUrl: r.audio_url ? String(r.audio_url) : null,
+          audioDurationSec: Number(r.audio_duration_sec || 6),
+          transcript: r.transcript ? String(r.transcript) : null,
+          createdAt: String(r.created_at || 'الآن'),
+        };
+      })
+    );
+  }
+  return map;
 }
 
 function capHashtagsInText(raw: string, maxTags = 5): string {
@@ -1151,6 +1226,10 @@ app.get('/api/users/:id/profile', (req, res) => {
   const isFollowing = viewerId
     ? Boolean(db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(viewerId, targetId))
     : false;
+  const followsViewer = viewerId
+    ? Boolean(db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(targetId, viewerId))
+    : false;
+  const isFriend = Boolean(isFollowing && followsViewer);
 
   const postRows = db.prepare(`
     SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account, 0 as is_repost, p.rowid as sort_ord
@@ -1440,7 +1519,7 @@ app.get('/api/users/:id/profile', (req, res) => {
 
   const hasActiveStory = getActiveStoryUserSet().has(targetId);
 
-  res.json({ ok: true, user, isFollowing, blockedByMe, hasActiveStory, posts: sortedPosts, videos, savedPosts, savedVideos, likedPosts, followersList, followingList });
+  res.json({ ok: true, user, isFollowing, followsViewer, isFriend, blockedByMe, hasActiveStory, posts: sortedPosts, videos, savedPosts, savedVideos, likedPosts, followersList, followingList });
 });
 
 app.post('/api/users/:id/pin-post', (req, res) => {
@@ -1609,14 +1688,14 @@ app.get('/api/search', (req, res) => {
     SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
     FROM posts p JOIN users u ON p.user_id = u.id
     WHERE p.content LIKE ? OR u.display_name LIKE ?
-    ORDER BY p.rowid DESC LIMIT 8
+    ORDER BY p.rowid DESC LIMIT 24
   `).all(like, like);
 
   const videos = db.prepare(`
     SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
     FROM short_videos v JOIN users u ON v.user_id = u.id
     WHERE v.title LIKE ? OR v.description LIKE ? OR v.tags LIKE ?
-    ORDER BY v.views_count DESC LIMIT 8
+    ORDER BY v.views_count DESC LIMIT 24
   `).all(like, like, like);
 
   const groups = db.prepare(
@@ -1816,6 +1895,7 @@ app.get('/api/hashtags/:tag', (req, res) => {
   `).all(likeTag) as Array<Record<string, unknown>>;
 
   const tagQuotedMap = loadQuotedPostMap(postRows.map(r => String(r.quoted_post_id || '')));
+  const tagPreviewMap = loadFeedPreviewCommentsMap(postRows.map(r => String(r.id)), viewerId);
 
   const posts = postRows.map(r => {
     let mediaUrls: string[] = [];
@@ -1862,6 +1942,7 @@ app.get('/api/hashtags/:tag', (req, res) => {
       likedByMe: myRxMap.has(String(r.id)),
       savedByMe: savedSet.has(String(r.id)),
       quotedPost: quotedId ? tagQuotedMap.get(quotedId) || null : null,
+      previewComments: tagPreviewMap.get(String(r.id)) || [],
       isEdited: Boolean(r.is_edited),
       reportsCount: rCnt,
       isSensitive: rCnt >= computeSensitiveReportThreshold(eng),
@@ -1932,27 +2013,28 @@ app.get('/api/stories', (req, res) => {
           FROM stories s JOIN users u ON s.user_id = u.id
           WHERE s.user_id = ?
              OR s.user_id IN (SELECT following_id FROM user_follows WHERE follower_id = ?)
-          ORDER BY CASE WHEN s.user_id = ? THEN 0 ELSE 1 END, s.rowid DESC
+          ORDER BY CASE WHEN s.user_id = ? THEN 0 ELSE 1 END, s.user_id, s.rowid ASC
         `).all(viewerId, viewerId, viewerId)
       : db.prepare(`
           SELECT s.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
           FROM stories s JOIN users u ON s.user_id = u.id
-          ORDER BY s.rowid DESC
+          ORDER BY s.user_id, s.rowid ASC
         `).all()
   ) as Array<Record<string, unknown>>;
 
   const myActiveStory = viewerId ? rows.some(r => String(r.user_id) === viewerId) : false;
 
-  const allStoryRx = db.prepare('SELECT story_id, user_id, reaction FROM story_reactions').all() as Array<{
+  const allStoryRx = db.prepare('SELECT story_id, user_id, reaction, COALESCE(count, 1) as cnt FROM story_reactions').all() as Array<{
     story_id: string;
     user_id: string;
     reaction: string;
+    cnt: number;
   }>;
   const rxByStory = new Map<string, Record<string, number>>();
   const myStoryRx = new Map<string, string>();
   for (const rx of allStoryRx) {
     const bucket = rxByStory.get(rx.story_id) || {};
-    bucket[rx.reaction] = (bucket[rx.reaction] || 0) + 1;
+    bucket[rx.reaction] = (bucket[rx.reaction] || 0) + Number(rx.cnt || 1);
     rxByStory.set(rx.story_id, bucket);
     if (viewerId && rx.user_id === viewerId) myStoryRx.set(rx.story_id, rx.reaction);
   }
@@ -2030,25 +2112,28 @@ app.get('/api/stories/:id/viewers', (req, res) => {
 
 app.post('/api/stories/:id/react', (req, res) => {
   const storyId = req.params.id;
-  const { userId, reaction } = req.body as { userId?: string; reaction?: string };
+  const { userId, reaction, multiTap } = req.body as { userId?: string; reaction?: string; multiTap?: boolean };
   if (!userId || !reaction) return res.status(400).json({ ok: false, error: 'بيانات التفاعل غير مكتملة.' });
   const story = db.prepare('SELECT id, user_id, caption FROM stories WHERE id = ?').get(storyId) as
     | { id: string; user_id: string; caption?: string }
     | undefined;
   if (!story) return res.status(404).json({ ok: false, error: 'القصة غير موجودة.' });
 
-  const existing = db.prepare('SELECT id, reaction FROM story_reactions WHERE story_id = ? AND user_id = ?').get(storyId, userId) as
-    | { id: string; reaction: string }
+  const existing = db.prepare('SELECT id, reaction, COALESCE(count, 1) as cnt FROM story_reactions WHERE story_id = ? AND user_id = ?').get(storyId, userId) as
+    | { id: string; reaction: string; cnt: number }
     | undefined;
 
   let myReaction: string | null = reaction;
-  if (existing && existing.reaction === reaction) {
+  if (existing && (multiTap || reaction === 'love')) {
+    const nextCnt = Math.min(999, (existing.reaction === reaction ? Number(existing.cnt || 1) : 0) + 1);
+    db.prepare('UPDATE story_reactions SET reaction = ?, count = ? WHERE id = ?').run(reaction, nextCnt, existing.id);
+  } else if (existing && existing.reaction === reaction) {
     db.prepare('DELETE FROM story_reactions WHERE id = ?').run(existing.id);
     myReaction = null;
   } else if (existing) {
-    db.prepare('UPDATE story_reactions SET reaction = ? WHERE id = ?').run(reaction, existing.id);
+    db.prepare('UPDATE story_reactions SET reaction = ?, count = 1 WHERE id = ?').run(reaction, existing.id);
   } else {
-    db.prepare('INSERT INTO story_reactions (id, story_id, user_id, reaction) VALUES (?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO story_reactions (id, story_id, user_id, reaction, count) VALUES (?, ?, ?, ?, 1)').run(
       `srx_${uuid().slice(0, 8)}`,
       storyId,
       userId,
@@ -2056,9 +2141,9 @@ app.post('/api/stories/:id/react', (req, res) => {
     );
   }
 
-  const rxRows = db.prepare('SELECT reaction FROM story_reactions WHERE story_id = ?').all(storyId) as Array<{ reaction: string }>;
+  const rxRows = db.prepare('SELECT reaction, COALESCE(count, 1) as cnt FROM story_reactions WHERE story_id = ?').all(storyId) as Array<{ reaction: string; cnt: number }>;
   const reactions: Record<string, number> = {};
-  for (const r of rxRows) reactions[r.reaction] = (reactions[r.reaction] || 0) + 1;
+  for (const r of rxRows) reactions[r.reaction] = (reactions[r.reaction] || 0) + Number(r.cnt || 1);
 
   if (myReaction) {
     createNotification({
@@ -2252,6 +2337,7 @@ app.get('/api/posts', (req, res) => {
   }
 
   const quotedPostMap = loadQuotedPostMap(rows.map(r => String(r.quoted_post_id || '')));
+  const feedPreviewMap = loadFeedPreviewCommentsMap(rows.map(r => String(r.id)), viewerId);
 
   const rawPosts = rows.map((r, idx) => {
     let mediaUrls: string[] = [];
@@ -2314,6 +2400,7 @@ app.get('/api/posts', (req, res) => {
       repostedByMe: myRepostSet.has(String(r.id)),
       repostedBy: reposter && reposter.userId !== String(r.user_id) ? reposter : null,
       quotedPost: quotedId ? quotedPostMap.get(quotedId) || null : null,
+      previewComments: feedPreviewMap.get(String(r.id)) || [],
       isEdited: Boolean(r.is_edited),
       reportsCount: rCnt,
       isSensitive,
@@ -2367,6 +2454,9 @@ app.post('/api/posts', (req, res) => {
 
   if (!userId || (!content?.trim() && cleanMedia.length === 0 && !validQuotedId && !musicUrl)) {
     return res.status(400).json({ ok: false, error: 'محتوى المنشور مطلوب.' });
+  }
+  if (countUniqueHashtags(content || '') > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
   }
   const id = `p_${uuid().slice(0, 8)}`;
   const urlsJson = JSON.stringify(cleanMedia);
@@ -2449,6 +2539,9 @@ app.patch('/api/posts/:id', (req, res) => {
   if (!row) return res.status(404).json({ ok: false, error: 'المنشور غير موجود.' });
   if (userId && row.user_id !== userId) return res.status(403).json({ ok: false, error: 'لا يمكنك تعديل منشور شخص آخر.' });
   if (!content?.trim()) return res.status(400).json({ ok: false, error: 'المحتوى مطلوب.' });
+  if (countUniqueHashtags(content) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
   db.prepare('UPDATE posts SET content = ?, is_edited = 1 WHERE id = ?').run(content.trim(), req.params.id);
   broadcast('social:new_post', { id: req.params.id });
   res.json({ ok: true });
@@ -2494,6 +2587,22 @@ app.post('/api/posts/:id/save', (req, res) => {
     }
     res.json({ ok: true, saved: true });
   }
+});
+
+app.patch('/api/post-comments/:id', (req, res) => {
+  const { userId, content } = req.body as { userId?: string; content?: string };
+  const row = db.prepare('SELECT post_id, user_id FROM post_comments WHERE id = ?').get(req.params.id) as
+    | { post_id: string; user_id: string }
+    | undefined;
+  if (!row) return res.status(404).json({ ok: false, error: 'التعليق غير موجود.' });
+  if (userId && row.user_id !== userId) return res.status(403).json({ ok: false, error: 'يمكنك تعديل تعليقاتك فقط.' });
+  if (!content?.trim()) return res.status(400).json({ ok: false, error: 'نص التعليق مطلوب.' });
+  if (countUniqueHashtags(content) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
+  db.prepare('UPDATE post_comments SET content = ?, is_edited = 1 WHERE id = ?').run(content.trim(), req.params.id);
+  broadcast('social:new_post', { id: row.post_id });
+  res.json({ ok: true, content: content.trim(), isEdited: true });
 });
 
 app.delete('/api/post-comments/:id', (req, res) => {
@@ -2776,6 +2885,7 @@ app.get('/api/posts/:id/comments', (req, res) => {
         transcript: r.transcript ? String(r.transcript) : null,
         likesCount: likeCountMap.get(cid) || 0,
         likedByMe: likedByMeSet.has(cid),
+        isEdited: Boolean(r.is_edited),
         reportsCount: rCnt,
         isSensitive: rCnt > 0 && isContentSensitive('post_comment', cid, rCnt),
         createdAt: r.created_at,
@@ -2795,6 +2905,9 @@ app.post('/api/posts/:id/comments', async (req, res) => {
     invokeAi?: boolean;
   };
   if (!content?.trim() && !audioUrl) return res.status(400).json({ ok: false, error: 'أضف ردًا.' });
+  if (content && countUniqueHashtags(content) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
 
   const id = `pc_${uuid().slice(0, 8)}`;
   let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
@@ -2937,6 +3050,7 @@ app.get('/api/videos', (req, res) => {
   const likes = new Set((viewerId ? db.prepare('SELECT video_id FROM video_likes WHERE user_id = ?').all(viewerId) as Array<{ video_id: string }> : []).map(r => r.video_id));
   const saves = new Set((viewerId ? db.prepare('SELECT video_id FROM video_saves WHERE user_id = ?').all(viewerId) as Array<{ video_id: string }> : []).map(r => r.video_id));
   const following = new Set((viewerId ? db.prepare('SELECT following_id FROM user_follows WHERE follower_id = ?').all(viewerId) as Array<{ following_id: string }> : []).map(r => r.following_id));
+  const mutualFriends = getMutualFollowSet(viewerId);
   const storyUsers = getActiveStoryUserSet();
   const videoReports = getReportCountsMap('video');
 
@@ -2961,6 +3075,7 @@ app.get('/api/videos', (req, res) => {
       isAiAccount: Boolean(r.is_ai_account),
       hasActiveStory: storyUsers.has(String(r.user_id)),
       isFollowingAuthor: following.has(String(r.user_id)),
+      isFriendAuthor: mutualFriends.has(String(r.user_id)),
       title: String(r.title || ''),
       description: String(r.description || ''),
       tags: String(r.tags || ''),
@@ -3012,6 +3127,9 @@ app.post('/api/videos', (req, res) => {
     audioUrl?: string | null;
     audioTitle?: string | null;
   };
+  if (countUniqueHashtags(`${title || ''} ${description || ''} ${tags || ''}`) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
   const cleanTitle = capHashtagsInText(title || '', 5).slice(0, 120);
   const cleanDesc = capHashtagsInText(description || '', 5).slice(0, 220);
   const orient = orientation === 'landscape' ? 'landscape' : 'portrait';
@@ -3065,6 +3183,9 @@ app.patch('/api/videos/:id', (req, res) => {
   if (!row) return res.status(404).json({ ok: false, error: 'الفيديو غير موجود.' });
   if (userId && row.user_id !== userId) {
     return res.status(403).json({ ok: false, error: 'يمكنك تعديل فيديوهاتك فقط.' });
+  }
+  if (countUniqueHashtags(`${title ?? row.title} ${description ?? row.description} ${tags ?? row.tags}`) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
   }
   const nextTitle = capHashtagsInText((title ?? row.title).trim() || row.title, 5).slice(0, 120);
   const nextDesc = capHashtagsInText((description ?? row.description).trim(), 5).slice(0, 220);
@@ -3284,6 +3405,9 @@ app.post('/api/videos/:id/comments', async (req, res) => {
     invokeAi?: boolean;
   };
   if (!content?.trim() && !audioUrl) return res.status(400).json({ ok: false, error: 'أضف تعليقًا.' });
+  if (content && countUniqueHashtags(content) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
 
   const id = `vc_${uuid().slice(0, 8)}`;
   let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
@@ -3474,6 +3598,9 @@ app.patch('/api/video-comments/:id', (req, res) => {
   if (!row) return res.status(404).json({ ok: false, error: 'التعليق غير موجود.' });
   if (userId && row.user_id !== userId) return res.status(403).json({ ok: false, error: 'يمكنك تعديل تعليقاتك فقط.' });
   if (!content?.trim()) return res.status(400).json({ ok: false, error: 'نص التعليق مطلوب.' });
+  if (countUniqueHashtags(content) > 5) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
+  }
   db.prepare('UPDATE video_comments SET content = ?, is_edited = 1 WHERE id = ?').run(content.trim(), req.params.id);
   res.json({ ok: true, content: content.trim(), isEdited: true });
 });
@@ -3621,6 +3748,12 @@ app.get('/api/conversations', (req, res) => {
       : []
     ).map(r => r.following_id)
   );
+  const followersOfMeSet = new Set(
+    (viewerId
+      ? (db.prepare('SELECT follower_id FROM user_follows WHERE following_id = ?').all(viewerId) as Array<{ follower_id: string }>)
+      : []
+    ).map(r => r.follower_id)
+  );
   const membershipMap = new Map<string, string>();
   if (viewerId) {
     const mRows = db
@@ -3673,6 +3806,8 @@ app.get('/api/conversations', (req, res) => {
       creatorId: String(c.creator_id || 'u_youssef'),
       peerUserId,
       peerIsFollowing: peerUserId ? followingSet.has(peerUserId) : false,
+      peerFollowsMe: peerUserId ? followersOfMeSet.has(peerUserId) : false,
+      isFriend: Boolean(peerUserId && followingSet.has(peerUserId) && followersOfMeSet.has(peerUserId)),
       isJoined,
       isSubscribed: isJoined,
       lastMessage: last ? String(last.content) : '',
@@ -3815,6 +3950,31 @@ app.post('/api/conversations/:id/pin', (req, res) => {
   db.prepare('UPDATE conversations SET is_pinned = ? WHERE id = ?').run(nextPinned, req.params.id);
   broadcast('chat:message', { conversationId: req.params.id, isPinned: Boolean(nextPinned) });
   res.json({ ok: true, isPinned: Boolean(nextPinned) });
+});
+
+app.post('/api/conversations/:id/pin-message', (req, res) => {
+  const { messageId } = req.body as { messageId?: string | null };
+  const conv = db.prepare('SELECT id, pinned_message FROM conversations WHERE id = ?').get(req.params.id) as
+    | { id: string; pinned_message?: string | null }
+    | undefined;
+  if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+  let nextPinned: string | null = null;
+  if (messageId) {
+    const msg = db
+      .prepare('SELECT content, transcript, msg_type FROM messages WHERE id = ? AND conversation_id = ?')
+      .get(messageId, req.params.id) as { content?: string; transcript?: string | null; msg_type?: string } | undefined;
+    if (!msg) return res.status(404).json({ ok: false, error: 'الرسالة غير موجودة.' });
+    const label =
+      (msg.transcript || msg.content || '').trim() ||
+      (msg.msg_type === 'audio' ? 'رسالة صوتية' : msg.msg_type === 'video' || msg.msg_type === 'video_note' ? 'فيديو' : msg.msg_type === 'image' ? 'صورة' : 'رسالة مثبتة');
+    const snippet = label.slice(0, 120);
+    nextPinned = conv.pinned_message === snippet ? null : snippet;
+  }
+
+  db.prepare('UPDATE conversations SET pinned_message = ? WHERE id = ?').run(nextPinned, req.params.id);
+  broadcast('chat:message', { conversationId: req.params.id, pinnedMessage: nextPinned });
+  res.json({ ok: true, pinnedMessage: nextPinned });
 });
 
 app.patch('/api/conversations/:id', (req, res) => {
@@ -4363,7 +4523,8 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
         }
       })();
     } else if ((companionState.active || (convMeta && convMeta.type !== 'dm' && Number(convMeta.ai_enabled) === 1)) && bodyText) {
-      // Case B: Interactive 3rd-Person AI Companion (ONLY in consented DMs OR AI-enabled public group chats!)
+      // Case B: Interactive 3rd-Person AI Companion (Consented DMs OR AI-enabled groups!)
+      // Responds naturally after 5-45 mins delay unless explicitly asked/addressed!
       void (async () => {
         try {
           const rx = pickAiReactionForMessage(bodyText, false, msgType);
@@ -4371,101 +4532,14 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
             await new Promise(r => setTimeout(r, 650));
             applyAiReactionToMessage(msgId, req.params.id, rx);
           }
-
-          const recent = db.prepare(`
-            SELECT m.id, m.sender_id, m.content, m.transcript, m.msg_type, u.display_name
-            FROM messages m LEFT JOIN users u ON m.sender_id = u.id
-            WHERE m.conversation_id = ? AND m.msg_type IN ('text', 'ai_reply', 'audio')
-            ORDER BY m.rowid DESC LIMIT 12
-          `).all(req.params.id) as Array<{
-            id: string;
-            sender_id: string;
-            content: string;
-            transcript?: string | null;
-            msg_type?: string;
-            display_name?: string;
-          }>;
-
-          let msgsSinceAi = 0;
-          for (const item of recent) {
-            if (item.sender_id === 'lm_ai') break;
-            msgsSinceAi += 1;
-          }
-
-          const isQuestionOrPuzzle =
-            /[؟?]$/.test(bodyText) ||
-            /\b(يعني ايه|يعنى ايه|ايه هو|إيه هو|ازاي|إزاي|مين يعرف|حد فاهم|حد عارف|مش فاهم|مش عارف|تفتكر|ايه رأيكم|اي رأيك|ايه الحل|تفسير|اشرح|what is|why|how does|anyone know)\b/i.test(
-              bodyText
-            );
-
-          const shouldReplyNow =
-            (isQuestionOrPuzzle && Math.random() < 0.88) ||
-            (msgsSinceAi === 1 && bodyText.length >= 22 && Math.random() < 0.16) ||
-            (msgsSinceAi >= 2 && msgsSinceAi <= 3 && Math.random() < 0.52) ||
-            (msgsSinceAi >= 4 && Math.random() < 0.85);
-
-          if (!shouldReplyNow) return;
-
-          broadcast('chat:ai_typing', { conversationId: req.params.id, typing: true });
-          await new Promise(r => setTimeout(r, 700));
-
-          const senderRow = getUserOrNull(senderId);
-          const historyText = [...recent]
-            .reverse()
-            .map(r => `${r.sender_id === 'lm_ai' ? 'LM AI (أنت)' : r.display_name || 'صديق'}: ${r.transcript || r.content}`)
-            .join('\n');
-
-          const companionPrompt = [
-            'أنت صديق ذكي لطيف وخفيف الظل تتواجد كشخص ثالث داخل دردشة بين أصدقاء بموافقتهم.',
-            'تحدّث بالعربية المصرية الطبيعية أو نفس لغة المحادثة بجملة أو جملتين فقط وبأسلوب بشري تلقائي.',
-            'قواعد صارمة: اقرأ الرسالة والمحتوى الفعلي بدقة. لا تضحك ولا تقل أبدًا "أنا كمان عايز أضحك" أو "النكتة الجامدة دي" إذا لم يكن هناك نكتة مكتوبة أو ضحك واضح في الكلام. إن أُرسل فيديو أو صورة بدون نكتة، علّق على الفكرة بهدوء أو اسأل سؤالًا طبيعيًا مناسبًا.',
-            isQuestionOrPuzzle
-              ? 'الأصدقاء لديهم سؤال — أجبهم بإجابة دقيقة ومباشرة ومختصرة تفيدهم فورًا.'
-              : 'شارك برأي خفيف وواقعي مرتبط بما أرسلوه الآن بدون افتعال ضحك.',
-            `نوع الرسالة الحالية: ${msgType || 'text'} | محتواها: "${bodyText}"`,
-          ].join('\n');
-
-          const aiOut = await runLmAi({
-            userId: senderId,
-            prompt: companionPrompt,
-            source: 'chat',
-            explicitUserConsent: true,
-            groupHistoryContext: historyText,
+          scheduleCompanionChatReply({
+            convId: req.params.id,
+            triggerMsgId: msgId,
+            triggerUserId: senderId,
+            latestText: bodyText,
           });
-
-          let finalReply = !aiOut.needsApiKey && !aiOut.blocked && aiOut.reply ? aiOut.reply.trim() : '';
-          if (!finalReply && isQuestionOrPuzzle) {
-            const web = await gatherLiveWebBundle(bodyText);
-            if (web.contextText) {
-              const firstLine = web.contextText
-                .split('\n')
-                .find(line => line.trim().length > 25 && !line.startsWith('['));
-              if (firstLine) finalReply = firstLine.trim().slice(0, 220);
-            }
-          }
-
-          if (finalReply) {
-            const aiMsgId = `m_${uuid().slice(0, 8)}`;
-            const aiNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-            db.prepare(`
-              INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, reply_to_id, reply_sender, reply_text, ai_consent_ref, created_at)
-              VALUES (?, ?, 'lm_ai', ?, 'ai_reply', ?, ?, ?, ?, ?)
-            `).run(
-              aiMsgId,
-              req.params.id,
-              finalReply,
-              isQuestionOrPuzzle ? msgId : null,
-              isQuestionOrPuzzle ? (senderRow?.displayName || 'صديق') : null,
-              isQuestionOrPuzzle ? bodyText.slice(0, 60) : null,
-              aiOut.securityAuditId || 'companion_3p',
-              aiNow
-            );
-            broadcast('chat:message', { conversationId: req.params.id, msgId: aiMsgId });
-          } else {
-            broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
-          }
         } catch {
-          broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
+          // non-fatal
         }
       })();
     }

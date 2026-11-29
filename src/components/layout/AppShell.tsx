@@ -294,16 +294,32 @@ export function AppShell({
     setBottomDockHidden,
   } = useLayout();
 
-  // ChatGPT / Gemini-style Floating Collapsible Desktop Sidebar State (Persisted across refresh, ZERO reflow lag!)
+  // Auto-collapse Desktop Sidebar on Tablet / Compact viewports (< 1180px) unless explicitly toggled open!
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('lm_sidebar_collapsed') === '1';
+      const saved = localStorage.getItem('lm_sidebar_collapsed');
+      if (saved === '1') return true;
+      if (typeof window !== 'undefined' && window.innerWidth < 1180) return true;
+      return false;
     } catch {
       return false;
     }
   });
+  const manualSidebarRef = useRef(false);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (manualSidebarRef.current) return;
+      if (window.innerWidth >= 768 && window.innerWidth < 1180) {
+        setSidebarCollapsed(true);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   function toggleSidebarCollapsed(next: boolean) {
+    manualSidebarRef.current = true;
     setSidebarCollapsed(next);
     try {
       localStorage.setItem('lm_sidebar_collapsed', next ? '1' : '0');
@@ -315,6 +331,8 @@ export function AppShell({
   const [accountOpen, setAccountOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchVisiblePosts, setSearchVisiblePosts] = useState(6);
+  const [searchVisibleVideos, setSearchVisibleVideos] = useState(6);
   const [installPromptEvt, setInstallPromptEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [trustedDevices, setTrustedDevices] = useState<
     Array<{ deviceId: string; deviceName: string; screenInfo: string; lastIp: string; isCurrent: boolean; lastSeenAt: string }>
@@ -1396,7 +1414,7 @@ export function AppShell({
 
                   {searchRes?.posts && searchRes.posts.length > 0 && (
                     <div className="py-2">
-                      {searchRes.posts.map(p => (
+                      {searchRes.posts.slice(0, searchVisiblePosts).map(p => (
                         <button
                           key={String(p.id)}
                           type="button"
@@ -1409,12 +1427,21 @@ export function AppShell({
                           <div className="text-xs text-[#E4E4E7] line-clamp-1">{String(p.content)}</div>
                         </button>
                       ))}
+                      {searchRes.posts.length > searchVisiblePosts && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchVisiblePosts(c => c + 6)}
+                          className="w-full px-4 py-2 text-start text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                        >
+                          عرض المزيد من المنشورات ({searchRes.posts.length - searchVisiblePosts})
+                        </button>
+                      )}
                     </div>
                   )}
 
                   {searchRes?.videos && searchRes.videos.length > 0 && (
                     <div className="py-2">
-                      {searchRes.videos.map(v => (
+                      {searchRes.videos.slice(0, searchVisibleVideos).map(v => (
                         <button
                           key={String(v.id)}
                           type="button"
@@ -1427,6 +1454,15 @@ export function AppShell({
                           <div className="text-xs text-[#E4E4E7] line-clamp-1">{String(v.title)}</div>
                         </button>
                       ))}
+                      {searchRes.videos.length > searchVisibleVideos && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchVisibleVideos(c => c + 6)}
+                          className="w-full px-4 py-2 text-start text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                        >
+                          عرض المزيد من الفيديوهات ({searchRes.videos.length - searchVisibleVideos})
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

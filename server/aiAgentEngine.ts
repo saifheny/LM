@@ -970,9 +970,132 @@ export async function generateHumanPersonaReplyForDmOrGroup(opts: {
   return out.text;
 }
 
+/**
+ * Queues a natural delayed 3rd-party AI companion reply inside an active DM or group chat
+ * whenever the user did not summon AI immediately (delay: 5 mins -> 45 mins random).
+ */
+export function scheduleCompanionChatReply(params: {
+  convId: string;
+  triggerMsgId: string;
+  triggerUserId: string;
+  latestText: string;
+  delayMsOverride?: number;
+}): void {
+  try {
+    const exists = db
+      .prepare("SELECT 1 FROM ai_pending_actions WHERE conv_id = ? AND action_type = 'chat_companion' AND status = 'pending'")
+      .get(params.convId);
+    if (exists) return;
+
+    const minuteChoices = [5, 15, 25, 45];
+    const delayMs =
+      params.delayMsOverride ??
+      minuteChoices[Math.floor(Math.random() * minuteChoices.length)] * 60_000 +
+        Math.floor(Math.random() * 120_000);
+
+    db.prepare(`
+      INSERT INTO ai_pending_actions (
+        id, ai_user_id, action_type, target_type, target_id, conv_id, reply_to_comment_id, trigger_user_id, context_json, due_at_ms, status
+      ) VALUES (?, 'lm_ai', 'chat_companion', 'chat', ?, ?, NULL, ?, ?, ?, 'pending')
+    `).run(
+      `aip_${uuid().slice(0, 8)}`,
+      params.triggerMsgId,
+      params.convId,
+      params.triggerUserId,
+      JSON.stringify({ latestText: params.latestText.slice(0, 320) }),
+      Date.now() + delayMs
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function processDueAiActions(broadcastFn?: (ev: string, payload: unknown) => void): Promise<void> {
   try {
     const now = Date.now();
+    // Process due 3rd-party delayed companion chat replies
+    const dueChats = db
+      .prepare("SELECT * FROM ai_pending_actions WHERE status = 'pending' AND target_type = 'chat' AND action_type = 'chat_companion' AND due_at_ms <= ? ORDER BY due_at_ms ASC LIMIT 2")
+      .all(now) as Array<{
+      id: string;
+      conv_id?: string | null;
+      target_id: string;
+      trigger_user_id?: string | null;
+      context_json?: string | null;
+    }>;
+
+    for (const chatTask of dueChats) {
+      db.prepare("UPDATE ai_pending_actions SET status = 'done' WHERE id = ?").run(chatTask.id);
+      if (!chatTask.conv_id) continue;
+      try {
+        const recent = db.prepare(`
+          SELECT m.id, m.sender_id, m.content, m.transcript, m.msg_type, u.display_name
+          FROM messages m LEFT JOIN users u ON m.sender_id = u.id
+          WHERE m.conversation_id = ? AND m.msg_type IN ('text', 'ai_reply', 'audio')
+          ORDER BY m.rowid DESC LIMIT 10
+        `).all(chatTask.conv_id) as Array<{
+          id: string;
+          sender_id: string;
+          content: string;
+          transcript?: string | null;
+          display_name?: string;
+        }>;
+        if (recent.length === 0) continue;
+
+        let parsedChatCtx: { latestText?: string } = {};
+        try { parsedChatCtx = JSON.parse(chatTask.context_json || '{}'); } catch { parsedChatCtx = {}; }
+        const historyText = [...recent]
+          .reverse()
+          .map(r => `${r.sender_id === 'lm_ai' ? 'أنت (AI)' : r.display_name || 'صديق'}: ${r.transcript || r.content}`)
+          .join('\n');
+        const sender = chatTask.trigger_user_id
+          ? (db.prepare('SELECT display_name FROM users WHERE id = ?').get(chatTask.trigger_user_id) as { display_name?: string } | undefined)
+          : undefined;
+        const latestMsg = parsedChatCtx.latestText || recent[0].transcript || recent[0].content || '';
+        const companionPrompt = [
+          'أنت صديق ذكي لطيف وخفيف الظل تتواجد كشخص ثالث داخل دردشة بين أصدقاء بموافقتهم.',
+          'تحدّث بالعربية المصرية الطبيعية أو نفس لغة آخر رسالة بجملة قصيرة وودودة ومرتبطة بكلامهم.',
+          `آخر رسالة من ${sender?.display_name || 'صديق'}: "${latestMsg}"`,
+        ].join('\n');
+        let aiOut: string | null = null;
+        try {
+          const { runLmAi } = await import('./aiGateway.ts');
+          const resAi = await runLmAi({
+            userId: chatTask.trigger_user_id || 'u_youssef',
+            prompt: companionPrompt,
+            source: 'chat',
+            explicitUserConsent: true,
+            groupHistoryContext: historyText,
+          });
+          if (!resAi.needsApiKey && !resAi.blocked && resAi.reply?.trim()) {
+            aiOut = resAi.reply.trim();
+          }
+        } catch {
+          // fallback below
+        }
+        if (!aiOut) {
+          aiOut = await generateHumanPersonaReplyForDmOrGroup({
+            aiUserId: 'lm_ai',
+            convId: chatTask.conv_id,
+            convType: 'dm',
+            latestMessage: latestMsg,
+            senderName: sender?.display_name || 'صديق',
+          });
+        }
+        if (aiOut) {
+          const aiMsgId = `m_${uuid().slice(0, 8)}`;
+          const aiNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+          db.prepare(`
+            INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
+            VALUES (?, ?, 'lm_ai', ?, 'ai_reply', 'companion_delayed', ?)
+          `).run(aiMsgId, chatTask.conv_id, aiOut, aiNow);
+          broadcastFn?.('chat:message', { conversationId: chatTask.conv_id, msgId: aiMsgId });
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
     const due = db
       .prepare("SELECT * FROM ai_pending_actions WHERE status = 'pending' AND target_type = 'post' AND due_at_ms <= ? ORDER BY due_at_ms ASC LIMIT 2")
       .all(now) as Array<{

@@ -230,12 +230,12 @@ function renderTextWithRichEntities(
               e.stopPropagation();
               onHashtagClick(tag);
             }}
-            className="inline font-semibold text-[#25F4EE] hover:text-[#7DF9F5] hover:underline cursor-pointer transition-colors"
+            className="inline font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:underline cursor-pointer transition-colors"
           >
             {matchText}
           </button>
         ) : (
-          <span key={`${keyPrefix}-tag-${tokenIdx++}`} className="font-semibold text-[#25F4EE]">
+          <span key={`${keyPrefix}-tag-${tokenIdx++}`} className="font-medium text-[#9CA3AF]">
             {matchText}
           </span>
         )
@@ -265,8 +265,36 @@ export function RichMessageText({
   lang?: 'ar' | 'en';
 }) {
   const [expanded, setExpanded] = React.useState(false);
-  const shouldClamp = Boolean(maxChars && text.length > maxChars && !expanded);
-  const displayText = shouldClamp && maxChars ? `${text.slice(0, maxChars).trimEnd()}...` : text;
+
+  // Unified Text + Hashtag Collapsing:
+  // If there are > 2 hashtags in text, show up to the 1st hashtag + "عرض المزيد".
+  // If text length > maxChars, clamp smoothly at maxChars and show "عرض المزيد".
+  const { displayText, isTruncated } = React.useMemo(() => {
+    const raw = text || '';
+    const tagMatches = [...raw.matchAll(/#[\p{L}\p{N}_]+/gu)];
+    let cutoff = raw.length;
+    if (maxChars && raw.length > maxChars) {
+      cutoff = Math.min(cutoff, maxChars);
+    }
+    if (tagMatches.length > 2) {
+      const firstTag = tagMatches[0];
+      const firstTagEnd = (firstTag.index ?? 0) + firstTag[0].length;
+      if (firstTagEnd < raw.length) {
+        cutoff = Math.min(cutoff, firstTagEnd);
+      }
+    }
+    if (cutoff < raw.length && !expanded) {
+      return {
+        displayText: `${raw.slice(0, cutoff).trimEnd()}...`,
+        isTruncated: true,
+      };
+    }
+    return {
+      displayText: raw,
+      isTruncated: cutoff < raw.length,
+    };
+  }, [text, maxChars, expanded]);
+
   const lines = displayText.split('\n');
   const renderInline = (line: string, lineIdx: number) => {
     const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`|_[^_]+_)/g);
@@ -306,7 +334,7 @@ export function RichMessageText({
         }
         return <div key={idx}>{renderInline(line, idx)}</div>;
       })}
-      {maxChars && text.length > maxChars && (
+      {(isTruncated || expanded) && (
         <button
           type="button"
           onClick={e => {

@@ -76,6 +76,7 @@ export function ProfileView({
 }: ProfileViewProps) {
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [isFriend, setIsFriend] = useState(false);
   const [blockedByMe, setBlockedByMe] = useState(false);
   const [isBlockedFromViewing, setIsBlockedFromViewing] = useState(false);
   const [hasActiveStory, setHasActiveStory] = useState(false);
@@ -132,6 +133,8 @@ export function ProfileView({
         blocked?: boolean;
         user: UserProfile;
         isFollowing: boolean;
+        followsViewer?: boolean;
+        isFriend?: boolean;
         blockedByMe?: boolean;
         hasActiveStory?: boolean;
         posts: SocialPost[];
@@ -144,6 +147,7 @@ export function ProfileView({
       }>(`/api/users/${profileUserId}/profile?viewerId=${currentUser.id}`);
       setProfileUser(res.user);
       setIsFollowing(res.isFollowing);
+      setIsFriend(Boolean(res.isFriend));
       setBlockedByMe(Boolean(res.blockedByMe));
       setHasActiveStory(Boolean(res.hasActiveStory));
       setPosts(res.posts);
@@ -173,6 +177,7 @@ export function ProfileView({
       await apiPost(`/api/users/${profileUser.id}/block`, { blockerId: currentUser.id });
       setBlockedByMe(true);
       setIsFollowing(false);
+      setIsFriend(false);
     }
   }
 
@@ -544,21 +549,11 @@ export function ProfileView({
         <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-5">
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div className="relative">
-              <div
-                className={`p-[2.5px] rounded-full ${
-                  hasActiveStory
-                    ? 'bg-gradient-to-tr from-[#FE2C55] to-[#25F4EE]'
-                    : 'border-2 border-white/[0.18]'
-                }`}
-              >
-                <div className="p-[2.5px] rounded-full bg-[#121212]">
-                  <UserAvatar
-                    initials={profileUser.avatarInitials}
-                    avatarUrl={profileUser.avatarUrl}
-                    size={92}
-                  />
-                </div>
-              </div>
+              <UserAvatar
+                initials={profileUser.avatarInitials}
+                avatarUrl={profileUser.avatarUrl}
+                size={92}
+              />
 
               {/* 2026 Sculpted Portrait Studio Trigger */}
               {isMe && (
@@ -669,6 +664,9 @@ export function ProfileView({
               {profileUser.verified && <VerifiedIcon />}
               {profileUser.isAiAccount && (
                 <span className="px-2 py-0.5 rounded-full bg-white/[0.09] text-[#25F4EE] text-[10.5px] font-bold">AI</span>
+              )}
+              {!isMe && isFriend && (
+                <span className="text-[11px] font-semibold text-[#34D399]">· {lang === 'ar' ? 'أصدقاء' : 'Friends'}</span>
               )}
               {profileUser.isPrivate && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.08] text-[10.5px] text-[#C4C4CC]">
@@ -1401,15 +1399,11 @@ export function ProfileView({
                 {/* Overlapping Live Avatar Editor */}
                 <div className="flex items-end gap-3.5">
                   <div className="relative">
-                    <div className="p-[2.5px] rounded-full bg-gradient-to-tr from-[#F59E0B] via-[#FB7185] to-[#34D399]">
-                      <div className="p-[2px] rounded-full bg-[#131319]">
-                        <UserAvatar
-                          initials={editName.slice(0, 2) || profileUser.avatarInitials}
-                          avatarUrl={editAvatar}
-                          size={72}
-                        />
-                      </div>
-                    </div>
+                    <UserAvatar
+                      initials={editName.slice(0, 2) || profileUser.avatarInitials}
+                      avatarUrl={editAvatar}
+                      size={72}
+                    />
                   </div>
                   <button
                     type="button"

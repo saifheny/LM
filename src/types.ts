@@ -136,6 +136,7 @@ export interface SocialPost {
     username: string;
   } | null;
   quotedPost?: QuotedPostSummary | null;
+  previewComments?: PostCommentItem[];
   isEdited?: boolean;
   reportsCount?: number;
   isSensitive?: boolean;
@@ -161,6 +162,7 @@ export interface PostCommentItem {
   transcript: string | null;
   likesCount?: number;
   likedByMe?: boolean;
+  isEdited?: boolean;
   reportsCount?: number;
   isSensitive?: boolean;
   createdAt: string;
@@ -178,6 +180,7 @@ export interface ShortVideoItem {
   isAiAccount?: boolean;
   hasActiveStory?: boolean;
   isFollowingAuthor?: boolean;
+  isFriendAuthor?: boolean;
   title: string;
   description: string;
   tags: string;
@@ -233,6 +236,8 @@ export interface ConversationItem {
   creatorId?: string;
   peerUserId?: string | null;
   peerIsFollowing?: boolean;
+  peerFollowsMe?: boolean;
+  isFriend?: boolean;
   isJoined?: boolean;
   isSubscribed?: boolean;
   lastMessage: string;

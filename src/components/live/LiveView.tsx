@@ -1449,17 +1449,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                 onClick={() => onOpenProfile?.(activeRoom.hostId)}
                 className="flex items-center gap-2 ps-1.5 pe-3 py-1 rounded-full bg-black/55 hover:bg-black/70 cursor-pointer text-start transition-colors min-w-0 max-w-full"
               >
-                <div
-                  className={
-                    activeRoom.hasActiveStory
-                      ? 'p-[1.5px] rounded-full bg-gradient-to-tr from-[#FE2C55] to-[#25F4EE] shrink-0'
-                      : 'shrink-0'
-                  }
-                >
-                  <div className={activeRoom.hasActiveStory ? 'p-[1px] rounded-full bg-black' : ''}>
-                    <UserAvatar initials={activeRoom.hostInitials} avatarUrl={activeRoom.hostAvatarUrl} size={32} online />
-                  </div>
-                </div>
+                <UserAvatar initials={activeRoom.hostInitials} avatarUrl={activeRoom.hostAvatarUrl} size={32} online />
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white truncate max-w-[96px] sm:max-w-[122px]">{activeRoom.hostName}</div>
                   <div className="text-[10.5px] text-white/75 truncate max-w-[96px] sm:max-w-[122px]">{activeRoom.title}</div>

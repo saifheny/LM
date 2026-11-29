@@ -239,6 +239,7 @@ export function ShortVideosView({
     }
   });
   const [replyTo, setReplyTo] = useState<{ id: string; name: string; snippet?: string; isAi?: boolean } | null>(null);
+  const [expandedReplyCounts, setExpandedReplyCounts] = useState<Record<string, number>>({});
   const [aiMode, setAiMode] = useState(false);
   const [aiTyping, setAiTyping] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -535,7 +536,10 @@ export function ShortVideosView({
       const followed = videos.filter(v => v.isFollowingAuthor || v.userId === user.id);
       return followed.length > 0 ? followed : [...videos].reverse();
     }
-    if (feedTab === 'friends') return videos.slice(1).concat(videos.slice(0, 1));
+    if (feedTab === 'friends') {
+      const friends = videos.filter(v => v.isFriendAuthor || v.userId === user.id);
+      return friends.length > 0 ? friends : videos.filter(v => v.isFollowingAuthor || v.userId === user.id);
+    }
     return videos;
   }, [videos, feedTab, user.id]);
 
@@ -924,6 +928,8 @@ export function ShortVideosView({
 
   async function saveEditedComment(commentId: string) {
     if (!editingCommentText.trim() || savingCommentEdit) return;
+    const tagCount = new Set((editingCommentText.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.toLowerCase())).size;
+    if (tagCount > 5) return;
     setSavingCommentEdit(true);
     try {
       const clean = editingCommentText.trim();
@@ -1502,15 +1508,9 @@ export function ShortVideosView({
                         type="button"
                         onClick={() => onOpenProfile?.(v.userId)}
                         title={v.displayName}
-                        className={`block p-[2px] rounded-full cursor-pointer hover:scale-105 transition-transform ${
-                          v.hasActiveStory
-                            ? 'bg-gradient-to-tr from-[#FE2C55] via-[#FF5E7E] to-[#25F4EE]'
-                            : 'border border-white/40'
-                        }`}
+                        className="block rounded-full cursor-pointer hover:scale-105 transition-transform"
                       >
-                        <div className="p-[1.5px] rounded-full bg-black">
-                          <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
-                        </div>
+                        <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
                       </button>
 
                       {v.userId !== user.id && !v.isFollowingAuthor && (
@@ -1821,11 +1821,14 @@ export function ShortVideosView({
           onClick={() => {
             setDrawerVideo(null);
             setRecordingVoice(false);
+            setExpandedReplyCounts({});
           }}
           className="absolute inset-0 z-50 bg-black/65 flex items-end justify-center"
         >
           <div
-            onClick={e => e.stopPropagation()}
+            onClick={e => {
+              e.stopPropagation();
+            }}
             className="relative w-full h-[72%] rounded-t-[26px] bg-[#121216]/97 backdrop-blur-2xl border-t border-x border-white/[0.12] flex flex-col overflow-hidden"
           >
             <div className="px-4 pt-2.5 pb-3 border-b border-white/[0.08] flex flex-col items-center gap-2 shrink-0">
@@ -1835,7 +1838,10 @@ export function ShortVideosView({
               </span>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-4">
+            <div
+              onClick={() => setExpandedReplyCounts({})}
+              className="flex-1 overflow-y-auto px-4 pt-3 pb-28 space-y-4"
+            >
               {loadingComments ? (
                 <CommentListSkeleton rows={4} />
               ) : rootComments.length === 0 ? (
@@ -1924,7 +1930,11 @@ export function ShortVideosView({
                               </button>
                               <button
                                 type="button"
-                                disabled={savingCommentEdit || !editingCommentText.trim()}
+                                disabled={
+                                  savingCommentEdit ||
+                                  !editingCommentText.trim() ||
+                                  new Set((editingCommentText.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.toLowerCase())).size > 5
+                                }
                                 onClick={() => saveEditedComment(c.id)}
                                 className="px-3 py-1 rounded-full bg-white text-black text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
                               >
@@ -2056,9 +2066,14 @@ export function ShortVideosView({
                       </button>
                     </div>
 
-                    {sub.length > 0 && (
+                    {sub.length > 0 && (() => {
+                      const defaultPreview = sub.length > 1 ? 1 : 0;
+                      const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
+                      const visibleSub = sub.slice(0, shownCount);
+                      const remainingSub = sub.length - shownCount;
+                      return (
                       <div className="ms-4 ps-3.5 border-s border-white/[0.1] space-y-2.5">
-                        {sub.map(rep => (
+                        {visibleSub.map(rep => (
                           <div key={rep.id} className="flex items-start gap-2">
                             {rep.isAi ? (
                               <UserAvatar initials={rep.avatarInitials} avatarUrl={rep.avatarUrl} size={24} />
@@ -2128,7 +2143,11 @@ export function ShortVideosView({
                                     </button>
                                     <button
                                       type="button"
-                                      disabled={savingCommentEdit || !editingCommentText.trim()}
+                                      disabled={
+                                        savingCommentEdit ||
+                                        !editingCommentText.trim() ||
+                                        new Set((editingCommentText.match(/#[\p{L}\p{N}_]+/gu) || []).map(t => t.toLowerCase())).size > 5
+                                      }
                                       onClick={() => saveEditedComment(rep.id)}
                                       className="px-3 py-1 rounded-full bg-white text-black text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40"
                                     >
@@ -2252,8 +2271,44 @@ export function ShortVideosView({
                             </div>
                           </div>
                         ))}
+                        <div className="flex items-center gap-3 pt-0.5">
+                          {remainingSub > 0 && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setExpandedReplyCounts(prev => ({
+                                  ...prev,
+                                  [c.id]: Math.min(sub.length, (prev[c.id] ?? defaultPreview) + 12),
+                                }));
+                              }}
+                              className="text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                            >
+                              {shownCount === 0
+                                ? `عرض الردود (${remainingSub})`
+                                : `عرض المزيد من الردود (${remainingSub})`}
+                            </button>
+                          )}
+                          {shownCount > defaultPreview && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setExpandedReplyCounts(prev => {
+                                  const next = { ...prev };
+                                  delete next[c.id];
+                                  return next;
+                                });
+                              }}
+                              className="text-[11.5px] font-medium text-[#7A7A85] hover:text-white cursor-pointer"
+                            >
+                              إخفاء الردود
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })

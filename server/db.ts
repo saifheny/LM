@@ -393,6 +393,7 @@ export function initDatabase() {
       story_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
       reaction TEXT NOT NULL,
+      count INTEGER DEFAULT 1,
       created_at TEXT DEFAULT (datetime('now')),
       UNIQUE(story_id, user_id)
     );
@@ -598,6 +599,16 @@ export function initDatabase() {
   }
   try {
     db.exec('ALTER TABLE short_videos ADD COLUMN video_summary TEXT;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE post_comments ADD COLUMN is_edited INTEGER DEFAULT 0;');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE story_reactions ADD COLUMN count INTEGER DEFAULT 1;');
   } catch {
     // column already exists
   }

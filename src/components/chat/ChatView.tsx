@@ -60,10 +60,10 @@ function Pin2026Icon({ active = false, size = 15 }: { active?: boolean; size?: n
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <path
-        d="M15.8 3.6L20.4 8.2C20.9 8.7 20.8 9.6 20.1 9.9L17.4 11.1L14.2 14.3L14.7 17.6C14.8 18.2 14.1 18.6 13.6 18.2L9.8 14.4L5.2 19L4 17.8L8.6 13.2L4.8 9.4C4.4 8.9 4.8 8.2 5.4 8.3L8.7 8.8L11.9 5.6L13.1 2.9C13.4 2.2 14.3 2.1 14.8 2.6L15.8 3.6Z"
+        d="M9 4.5C9 3.67 9.67 3 10.5 3H13.5C14.33 3 15 3.67 15 4.5V9.2L17.6 12.1C18.1 12.66 17.7 13.55 16.95 13.55H12.9V20.2C12.9 20.64 12.5 21 12 21C11.5 21 11.1 20.64 11.1 20.2V13.55H7.05C6.3 13.55 5.9 12.66 6.4 12.1L9 9.2V4.5Z"
         fill={active ? 'currentColor' : 'none'}
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
         strokeLinejoin="round"
       />
     </svg>
@@ -74,13 +74,13 @@ function Unpin2026Icon({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <path
-        d="M15.8 3.6L20.4 8.2C20.9 8.7 20.8 9.6 20.1 9.9L17.4 11.1L14.2 14.3M9.8 14.4L5.2 19M8.7 8.8L11.9 5.6L13.1 2.9C13.4 2.2 14.3 2.1 14.8 2.6"
+        d="M9 4.5C9 3.67 9.67 3 10.5 3H13.5C14.33 3 15 3.67 15 4.5V9.2L17.6 12.1C18.1 12.66 17.7 13.55 16.95 13.55H12.9V20.2H11.1V13.55H7.05"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path d="M4 4L20 20" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+      <path d="M4 4L20 20" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1416,11 +1416,11 @@ export function ChatView({
 
   return (
     <div className="h-full w-full bg-[#121212] text-[#EEF2F7] flex overflow-hidden">
-      {/* Left Conversations List — Sleek Midnight Slate Sidebar */}
+      {/* Left Conversations List — Auto-hidden when active chat on mobile AND tablet (< lg) */}
       <aside
         className={`${
-          mobileShowList ? 'flex' : 'hidden md:flex'
-        } w-full md:w-[310px] lg:w-[340px] shrink-0 flex-col bg-[#16171D] md:border-e md:border-[#F1F1F2]/[0.1]`}
+          mobileShowList ? 'flex' : 'hidden lg:flex'
+        } w-full lg:w-[320px] xl:w-[340px] shrink-0 flex-col bg-[#16171D] lg:border-e lg:border-[#F1F1F2]/[0.1]`}
       >
         <div className="px-3.5 pt-3.5 pb-1 space-y-2.5">
           <div className="flex items-center gap-2">
@@ -1678,7 +1678,7 @@ export function ChatView({
       </aside>
 
       {/* Active Conversation Stage */}
-      <section className={`${mobileShowList ? 'hidden md:flex' : 'flex'} flex-1 flex-col bg-[#121212] min-w-0 relative`}>
+      <section className={`${mobileShowList ? 'hidden lg:flex' : 'flex'} flex-1 flex-col bg-[#121212] min-w-0 relative`}>
         {/* FLOATING HEADER — Replaced cleanly by WhatsApp-Style Search Bar (Back Arrow, NO X, Jump-to-Message!) */}
         {activeConv && (
           msgSearchOpen ? (
@@ -1799,7 +1799,7 @@ export function ChatView({
                     setMobileShowList(true);
                     setMobileNavExpanded(false);
                   }}
-                  className="md:hidden w-7 h-7 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white cursor-pointer shrink-0"
+                  className="lg:hidden w-7 h-7 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white cursor-pointer shrink-0"
                 >
                   <BackIcon className="w-4 h-4" />
                 </button>
@@ -1845,30 +1845,21 @@ export function ChatView({
                 </button>
               </div>
 
-              {/* Unified Header Hub Icon ("المجمع": Follow/Unfollow + Search + Wallpapers + Info + AI Companion) + Voice Call */}
+              {/* Unified Header Hub Icon + Voice Call (Follow only if not yet following; Unfollow lives in Profile! Shows أصدقاء badge on mutual follows!) */}
               <div className="pointer-events-auto relative flex items-center gap-1 p-1 rounded-full bg-[#181920]/78 backdrop-blur-xl">
                 {activeConv.type === 'dm' && activeConv.peerUserId && activeConv.peerUserId !== user.id && (
-                  <button
-                    type="button"
-                    onClick={() => toggleFollowUser(activeConv.peerUserId!)}
-                    className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                      followedIds.has(activeConv.peerUserId)
-                        ? 'bg-white/[0.1] text-[#D4D4D8] hover:bg-[#FE2C55]/20 hover:text-[#FDA4AF]'
-                        : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
-                    }`}
-                  >
-                    {followedIds.has(activeConv.peerUserId) ? (
-                      <>
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">إلغاء المتابعة</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>متابعة</span>
-                      </>
-                    )}
-                  </button>
+                  !followedIds.has(activeConv.peerUserId) ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleFollowUser(activeConv.peerUserId!)}
+                      className="h-8 px-2.5 text-[11px] font-bold text-[#FE2C55] hover:text-[#FB7185] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>متابعة</span>
+                    </button>
+                  ) : (activeConv.isFriend || activeConv.peerFollowsMe) ? (
+                    <span className="px-2 text-[10.5px] font-semibold text-[#34D399]">أصدقاء</span>
+                  ) : null
                 )}
                 <button
                   type="button"
@@ -2587,12 +2578,10 @@ export function ChatView({
                           }
                         }}
                         title={translated ? 'إظهار النص الأصلي' : 'ترجمة سريعة'}
-                        className={`shrink-0 h-7 rounded-full border flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        className={`shrink-0 px-1 py-0.5 flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                           translated
-                            ? 'px-2.5 bg-[#25F4EE]/15 border-[#25F4EE]/35 text-[#25F4EE]'
-                            : reactionEntries.length > 0
-                              ? 'w-7 px-0 bg-[#181920]/90 border-white/[0.12] text-[#38BDF8] hover:bg-white/[0.1]'
-                              : 'px-2.5 bg-[#181920]/90 border-white/[0.1] text-[#38BDF8] hover:bg-white/[0.1]'
+                            ? 'text-[#25F4EE]'
+                            : 'text-[#38BDF8] hover:text-white'
                         }`}
                       >
                         <Languages className="w-3.5 h-3.5 shrink-0" />
@@ -3009,6 +2998,34 @@ export function ChatView({
                     <span className="text-[#C4B5FD]">{lang === 'en' ? 'Ask LM AI' : 'اسأل LM AI'}</span>
                     <Sparkles className="w-[18px] h-[18px] text-[#A78BFA]" strokeWidth={1.9} />
                   </button>
+
+                  {/* Pin / Unpin Message in Conversation */}
+                  {activeConv && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const target = contextMsg;
+                        const convId = activeConv.id;
+                        setContextMsg(null);
+                        try {
+                          const res = await apiPost<{ ok: boolean; pinnedMessage: string | null }>(
+                            `/api/conversations/${convId}/pin-message`,
+                            { userId: user.id, messageId: target.id }
+                          );
+                          setConversations(prev =>
+                            prev.map(c => (c.id === convId ? { ...c, pinnedMessage: res.pinnedMessage } : c))
+                          );
+                          showChatToast(res.pinnedMessage ? 'تم تثبيت الرسالة في المحادثة' : 'تم إلغاء تثبيت الرسالة');
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="w-full h-12 px-4 flex items-center justify-between hover:bg-white/[0.07] active:bg-white/[0.11] cursor-pointer transition-colors"
+                    >
+                      <span>{lang === 'en' ? 'Pin message' : 'تثبيت الرسالة'}</span>
+                      <Pin2026Icon active={Boolean(activeConv.pinnedMessage)} size={18} />
+                    </button>
+                  )}
 
                   {/* Edit (Telegram Bottom Composer Edit Mode — own text messages!) */}
                   {canEditCtx && (
@@ -3908,27 +3925,21 @@ export function ChatView({
                   </button>
 
                   {activeConv.type === 'dm' && activeConv.peerUserId && activeConv.peerUserId !== user.id && (
-                    <button
-                      type="button"
-                      onClick={() => toggleFollowUser(activeConv.peerUserId!)}
-                      className={`col-span-2 h-11 px-4 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
-                        followedIds.has(activeConv.peerUserId)
-                          ? 'bg-white/[0.07] border-white/[0.12] text-[#E4E4E7] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
-                          : 'bg-[#FE2C55] border-[#FE2C55] text-white hover:bg-[#E5254B]'
-                      }`}
-                    >
-                      {followedIds.has(activeConv.peerUserId) ? (
-                        <>
-                          <UserCheck className="w-4 h-4" />
-                          <span>إلغاء المتابعة</span>
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus className="w-4 h-4" />
-                          <span>متابعة {activeConv.title}</span>
-                        </>
-                      )}
-                    </button>
+                    !followedIds.has(activeConv.peerUserId) ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleFollowUser(activeConv.peerUserId!)}
+                        className="col-span-2 h-11 px-4 rounded-2xl border bg-[#FE2C55] border-[#FE2C55] text-white hover:bg-[#E5254B] flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        <span>متابعة {activeConv.title}</span>
+                      </button>
+                    ) : (activeConv.isFriend || activeConv.peerFollowsMe) ? (
+                      <div className="col-span-2 h-10 px-4 rounded-2xl bg-[#10B981]/12 border border-[#34D399]/30 flex items-center justify-center gap-2 text-xs font-bold text-[#6EE7B7]">
+                        <UserCheck className="w-4 h-4" />
+                        <span>أنت و{activeConv.title} أصدقاء</span>
+                      </div>
+                    ) : null
                   )}
 
                   {activeConv.type !== 'dm' && (
