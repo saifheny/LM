@@ -121,7 +121,7 @@ export function ObsidianComposerPill({
           onBlur?.();
         }}
         placeholder={placeholder}
-        className={`flex-1 bg-transparent text-[14.5px] leading-[22px] text-[#F1F1F2] outline-none resize-none overflow-y-auto min-w-0 max-h-[148px] text-start ${
+        className={`scroll-mb-28 flex-1 bg-transparent text-[14.5px] leading-[22px] text-[#F1F1F2] outline-none resize-none overflow-y-auto min-w-0 max-h-[148px] text-start ${
           isGhostTransparent ? 'placeholder:text-white/75' : 'placeholder:text-[#8E8E93]'
         } ${multiline ? 'py-1.5' : 'py-0'}`}
       />

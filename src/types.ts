@@ -232,6 +232,9 @@ export interface ConversationItem {
   aiCompanion?: AiCompanionConsentState;
   creatorId?: string;
   peerUserId?: string | null;
+  peerIsFollowing?: boolean;
+  isJoined?: boolean;
+  isSubscribed?: boolean;
   lastMessage: string;
   lastMessageAt: string;
 }

@@ -35,6 +35,9 @@ import {
   ExternalLink,
   FileText,
   LayoutGrid,
+  UserPlus,
+  UserCheck,
+  LogOut,
 } from 'lucide-react';
 
 import { ChatMessageItem, ConversationItem, Lang, UserProfile, VoiceCallLogItem } from '../../types';
@@ -368,6 +371,8 @@ export function ChatView({
   const [newChatMemberSearch, setNewChatMemberSearch] = useState('');
   const [dmSearch, setDmSearch] = useState('');
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [followedIds, setFollowedIds] = useState<Set<string>>(() => new Set());
+  const [membershipLoading, setMembershipLoading] = useState(false);
   const [aiTypingConvId, setAiTypingConvId] = useState<string | null>(null);
   const [togglingAiMode, setTogglingAiMode] = useState(false);
 
@@ -452,7 +457,74 @@ export function ChatView({
   useEffect(() => {
     loadConversations();
     loadCalls();
-  }, [loadConversations, loadCalls]);
+    apiGet<{ ok: boolean; followingList?: UserProfile[] }>(`/api/users/${user.id}/profile?viewerId=${user.id}`)
+      .then(r => setFollowedIds(new Set((r.followingList || []).map(u => u.id))))
+      .catch(() => {});
+  }, [loadConversations, loadCalls, user.id]);
+
+  const toggleFollowUser = useCallback(
+    async (targetId: string) => {
+      if (!targetId || targetId === user.id) return;
+      const was = followedIds.has(targetId);
+      setFollowedIds(prev => {
+        const next = new Set(prev);
+        if (was) next.delete(targetId);
+        else next.add(targetId);
+        return next;
+      });
+      try {
+        const res = await apiPost<{ ok: boolean; following: boolean }>(`/api/users/${targetId}/follow`, {
+          followerId: user.id,
+        });
+        setFollowedIds(prev => {
+          const next = new Set(prev);
+          if (res.following) next.add(targetId);
+          else next.delete(targetId);
+          return next;
+        });
+        showChatToast(
+          res.following
+            ? lang === 'en'
+              ? 'Followed'
+              : 'تمت المتابعة'
+            : lang === 'en'
+              ? 'Unfollowed'
+              : 'تم إلغاء المتابعة'
+        );
+      } catch {
+        setFollowedIds(prev => {
+          const next = new Set(prev);
+          if (was) next.add(targetId);
+          else next.delete(targetId);
+          return next;
+        });
+      }
+    },
+    [followedIds, lang, user.id]
+  );
+
+  async function leaveOrUnsubscribeConv(convId: string, isChannel: boolean) {
+    setMembershipLoading(true);
+    try {
+      await apiPost(`/api/conversations/${convId}/leave`, { userId: user.id });
+      await loadConversations();
+      showChatToast(isChannel ? 'تم إلغاء الاشتراك من القناة' : 'غادرت المجموعة');
+      setHubOpen(false);
+    } finally {
+      setMembershipLoading(false);
+    }
+  }
+
+  async function joinOrSubscribeConv(convId: string, isChannel: boolean) {
+    setMembershipLoading(true);
+    try {
+      await apiPost(`/api/conversations/${convId}/join`, { userId: user.id });
+      await loadConversations();
+      showChatToast(isChannel ? 'تم الاشتراك بنجاح' : 'تم الانضمام للمجموعة');
+    } finally {
+      setMembershipLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (folder === 'calls') loadCalls();
@@ -1352,21 +1424,7 @@ export function ChatView({
       >
         <div className="px-3.5 pt-3.5 pb-1 space-y-2.5">
           <div className="flex items-center gap-2">
-            <div
-              style={
-                sidebarSearchFocused
-                  ? {
-                      bottom: 'max(12px, env(safe-area-inset-bottom) + 8px)',
-                      transform: 'translate3d(0, calc(-1 * var(--lm-kb-offset, 0px)), 0)',
-                    }
-                  : undefined
-              }
-              className={`flex-1 h-10 rounded-full bg-[#1E1F26] border border-[#F1F1F2]/[0.12] focus-within:border-[#FE2C55]/60 px-3.5 flex items-center gap-2 transition-all duration-200 ${
-                sidebarSearchFocused
-                  ? 'max-md:fixed max-md:inset-x-3.5 max-md:z-40 max-md:h-11 max-md:bg-[#181920]/96 max-md:backdrop-blur-2xl max-md:shadow-2xl max-md:border-[#FE2C55]/45'
-                  : ''
-              }`}
-            >
+            <div className="flex-1 h-10 rounded-full bg-[#1E1F26] border border-[#F1F1F2]/[0.12] focus-within:border-[#FE2C55]/60 px-3.5 flex items-center gap-2 transition-colors duration-200">
               <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
               <input
                 value={search}
@@ -1787,8 +1845,31 @@ export function ChatView({
                 </button>
               </div>
 
-              {/* Unified Header Hub Icon ("المجمع": Search + Wallpapers + Info + AI Companion) + Voice Call */}
+              {/* Unified Header Hub Icon ("المجمع": Follow/Unfollow + Search + Wallpapers + Info + AI Companion) + Voice Call */}
               <div className="pointer-events-auto relative flex items-center gap-1 p-1 rounded-full bg-[#181920]/78 backdrop-blur-xl">
+                {activeConv.type === 'dm' && activeConv.peerUserId && activeConv.peerUserId !== user.id && (
+                  <button
+                    type="button"
+                    onClick={() => toggleFollowUser(activeConv.peerUserId!)}
+                    className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      followedIds.has(activeConv.peerUserId)
+                        ? 'bg-white/[0.1] text-[#D4D4D8] hover:bg-[#FE2C55]/20 hover:text-[#FDA4AF]'
+                        : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
+                    }`}
+                  >
+                    {followedIds.has(activeConv.peerUserId) ? (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">إلغاء المتابعة</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>متابعة</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setHubOpen(true)}
@@ -2655,6 +2736,18 @@ export function ChatView({
               />
 
               <div className="flex items-end gap-2">
+                {activeConv.type !== 'dm' && activeConv.isJoined === false ? (
+                  <button
+                    type="button"
+                    disabled={membershipLoading}
+                    onClick={() => joinOrSubscribeConv(activeConv.id, activeConv.type === 'community')}
+                    className="w-full h-12 rounded-full bg-[#181920]/96 border border-[#34D399]/35 text-xs font-bold text-[#6EE7B7] hover:bg-[#10B981]/20 flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xl disabled:opacity-50"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{activeConv.type === 'community' ? 'أنت غير مشترك — اضغط للاشتراك في القناة' : 'غادرت المجموعة — اضغط للانضمام مجددًا'}</span>
+                  </button>
+                ) : (
+                <>
                 {/* Split Orb: Expands upward into "إرفاق ملف" + "الشريط السفلي"! */}
                 <SplitComposerOrb onAttach={() => fileInputRef.current?.click()} showNavOption />
 
@@ -2749,6 +2842,8 @@ export function ChatView({
                     />
                   )}
                 </div>
+                </>
+                )}
               </div>
             </div>
           </div>
@@ -3228,29 +3323,29 @@ export function ChatView({
             className="hidden"
           />
 
-          {/* Top Bar with Sculpted Back Arrow */}
-          <div className="px-4 py-4 border-b border-white/[0.08] flex items-center justify-between max-w-[660px] w-full mx-auto">
+          {/* Floating Corner Navigation Controls (ZERO Rigid Top Bar!) */}
+          <div className="pointer-events-none sticky top-3 inset-x-4 px-4 flex items-center justify-between max-w-[660px] w-full mx-auto z-20">
             <button
               type="button"
               onClick={() => setInfoOpen(false)}
-              className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-white flex items-center justify-center cursor-pointer transition-colors"
+              className="pointer-events-auto h-10 ps-2.5 pe-4 rounded-full bg-[#181920]/84 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
             >
-              <BackIcon className="w-5 h-5" />
+              <BackIcon className="w-4 h-4" />
+              <span className="text-xs font-bold">
+                {activeConv.type === 'community' ? t(lang, 'community_info') : t(lang, 'group_info')}
+              </span>
             </button>
-            <div className="text-sm font-bold text-white">
-              {activeConv.type === 'community' ? t(lang, 'community_info') : t(lang, 'group_info')}
-            </div>
             <button
               type="button"
               onClick={() => togglePinConversation(activeConv.id)}
               title={activeConv.isPinned ? t(lang, 'unpin_chat') : t(lang, 'pin_chat')}
-              className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+              className={`pointer-events-auto w-10 h-10 rounded-full backdrop-blur-xl border flex items-center justify-center cursor-pointer shadow-lg transition-colors ${
                 activeConv.isPinned
-                  ? 'bg-[#10B981]/20 text-[#34D399]'
-                  : 'bg-white/[0.07] hover:bg-white/[0.14] text-white'
+                  ? 'bg-[#10B981]/25 border-[#34D399]/40 text-[#34D399]'
+                  : 'bg-[#181920]/84 border-white/[0.1] text-white'
               }`}
             >
-              <Pin className="w-4 h-4" />
+              <Pin2026Icon active={activeConv.isPinned} size={15} />
             </button>
           </div>
 
@@ -3549,28 +3644,58 @@ export function ChatView({
                       u.username.toLowerCase().includes(infoMemberSearch.toLowerCase())
                   )
                   .map(member => (
-                    <button
+                    <div
                       key={member.id}
-                      type="button"
-                      onClick={() => {
-                        setInfoOpen(false);
-                        onOpenProfile?.(member.id);
-                      }}
-                      className="w-full px-4 py-3 flex items-center gap-3 hover:bg-white/[0.05] text-start cursor-pointer transition-colors"
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 hover:bg-white/[0.03] transition-colors"
                     >
-                      <UserAvatar initials={member.avatarInitials} avatarUrl={member.avatarUrl} size={38} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
-                          <span>{member.displayName}</span>
-                          {member.id === activeConv.creatorId && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#FBBF24]/18 text-[#FBBF24] text-[9.5px] font-semibold">
-                              {lang === 'en' ? 'Owner' : 'المؤسس'}
-                            </span>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInfoOpen(false);
+                          onOpenProfile?.(member.id);
+                        }}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-start cursor-pointer"
+                      >
+                        <UserAvatar initials={member.avatarInitials} avatarUrl={member.avatarUrl} size={38} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                            <span>{member.displayName}</span>
+                            {member.id === activeConv.creatorId && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#FBBF24]/18 text-[#FBBF24] text-[9.5px] font-semibold">
+                                {lang === 'en' ? 'Owner' : 'المؤسس'}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        
-                      </div>
-                    </button>
+                      </button>
+
+                      {member.id !== user.id && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleFollowUser(member.id)}
+                            className={`h-7 px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                              followedIds.has(member.id)
+                                ? 'bg-white/[0.08] text-[#D4D4D8] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
+                                : 'bg-[#FE2C55] text-white hover:bg-[#E5254B]'
+                            }`}
+                          >
+                            {followedIds.has(member.id) ? 'إلغاء المتابعة' : 'متابعة'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInfoOpen(false);
+                              startDirectDmWith(member);
+                            }}
+                            title="مراسلة خاصة"
+                            className="w-7 h-7 rounded-full bg-white/[0.07] hover:bg-white/[0.15] text-white flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <CornerUpLeft className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ))}
               </div>
             </div>
@@ -3608,6 +3733,30 @@ export function ChatView({
                   <Eraser className="w-4 h-4 text-[#FBBF24]" />
                   <span>{t(lang, 'clear_chat')}</span>
                 </button>
+              )}
+
+              {activeConv.type !== 'dm' && (
+                activeConv.isJoined === false ? (
+                  <button
+                    type="button"
+                    disabled={membershipLoading}
+                    onClick={() => joinOrSubscribeConv(activeConv.id, activeConv.type === 'community')}
+                    className="w-full px-4 py-3 rounded-2xl bg-[#10B981]/18 hover:bg-[#10B981]/28 border border-[#34D399]/35 text-xs font-bold text-[#6EE7B7] flex items-center gap-2.5 cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{activeConv.type === 'community' ? 'اشتراك مجددًا في القناة' : 'الانضمام مجددًا للمجموعة'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={membershipLoading}
+                    onClick={() => leaveOrUnsubscribeConv(activeConv.id, activeConv.type === 'community')}
+                    className="w-full px-4 py-3 rounded-2xl bg-[#F59E0B]/12 hover:bg-[#F59E0B]/20 border border-[#FBBF24]/25 text-xs font-semibold text-[#FDE68A] flex items-center gap-2.5 cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>{activeConv.type === 'community' ? 'إلغاء الاشتراك من القناة' : 'مغادرة المجموعة'}</span>
+                  </button>
+                )
               )}
 
               {activeConv.type !== 'dm' && activeConv.creatorId === user.id && (
@@ -3670,7 +3819,7 @@ export function ChatView({
               style={{ paddingBottom: 'max(18px, calc(env(safe-area-inset-bottom) + 12px))' }}
               className="w-full sm:max-w-[440px] max-h-[82dvh] rounded-t-[26px] sm:rounded-[26px] bg-[#16171D] border-t sm:border border-white/[0.1] overflow-y-auto text-start shadow-2xl"
             >
-              <div className="px-4 pt-3 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 sticky top-0 bg-[#16171D]/96 backdrop-blur-xl z-10">
+              <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 sticky top-0 bg-[#16171D]/92 backdrop-blur-xl z-10">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-[#25F4EE]">
                     <LayoutGrid className="w-4 h-4" />
@@ -3684,7 +3833,7 @@ export function ChatView({
               </div>
 
               <div className="p-4 space-y-4">
-                {/* 1. Quick Hub Actions: Search + Details */}
+                {/* 1. Quick Hub Actions: Search + Details + Follow / Leave */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -3720,6 +3869,59 @@ export function ChatView({
                     <Users className="w-4 h-4 text-[#FE2C55] shrink-0" />
                     <span>{activeConv.type !== 'dm' ? 'تفاصيل المجموعة' : 'الملف الشخصي'}</span>
                   </button>
+
+                  {activeConv.type === 'dm' && activeConv.peerUserId && activeConv.peerUserId !== user.id && (
+                    <button
+                      type="button"
+                      onClick={() => toggleFollowUser(activeConv.peerUserId!)}
+                      className={`col-span-2 h-11 px-4 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-colors ${
+                        followedIds.has(activeConv.peerUserId)
+                          ? 'bg-white/[0.07] border-white/[0.12] text-[#E4E4E7] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
+                          : 'bg-[#FE2C55] border-[#FE2C55] text-white hover:bg-[#E5254B]'
+                      }`}
+                    >
+                      {followedIds.has(activeConv.peerUserId) ? (
+                        <>
+                          <UserCheck className="w-4 h-4" />
+                          <span>إلغاء المتابعة</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-4 h-4" />
+                          <span>متابعة {activeConv.title}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {activeConv.type !== 'dm' && (
+                    <button
+                      type="button"
+                      disabled={membershipLoading}
+                      onClick={() =>
+                        activeConv.isJoined === false
+                          ? joinOrSubscribeConv(activeConv.id, activeConv.type === 'community')
+                          : leaveOrUnsubscribeConv(activeConv.id, activeConv.type === 'community')
+                      }
+                      className={`col-span-2 h-11 px-4 rounded-2xl border flex items-center justify-center gap-2 text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
+                        activeConv.isJoined === false
+                          ? 'bg-[#10B981]/18 border-[#34D399]/35 text-[#6EE7B7]'
+                          : 'bg-[#F59E0B]/12 border-[#FBBF24]/25 text-[#FDE68A] hover:bg-[#F59E0B]/20'
+                      }`}
+                    >
+                      {activeConv.isJoined === false ? (
+                        <>
+                          <UserPlus className="w-4 h-4" />
+                          <span>{activeConv.type === 'community' ? 'اشتراك في القناة' : 'انضمام للمجموعة'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <LogOut className="w-4 h-4" />
+                          <span>{activeConv.type === 'community' ? 'إلغاء الاشتراك' : 'مغادرة المجموعة'}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 {/* 2. Wallpapers & Colors */}

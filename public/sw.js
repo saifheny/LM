@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lm-shell-v41';
+const CACHE_NAME = 'lm-shell-v42';
 
 self.addEventListener('install', event => {
   self.skipWaiting();

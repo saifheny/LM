@@ -465,13 +465,13 @@ export function ProfileView({
 
   return (
     <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5] relative">
-      {/* Sticky Scroll-Reveal Compact Profile Header (Appears smoothly once scrolled past Cover!) */}
+      {/* Floating Scroll-Reveal Profile Pill (Zero Solid Top Bar!) */}
       {stickyHeaderVisible && (
         <div
-          style={{ paddingTop: 'max(10px, env(safe-area-inset-top))' }}
-          className="sticky top-0 z-30 bg-[#121212]/88 backdrop-blur-xl px-4 sm:px-6 pb-2.5"
+          style={{ top: 'max(10px, env(safe-area-inset-top))' }}
+          className="sticky z-30 px-3 sm:px-6 pointer-events-none"
         >
-          <div className="max-w-[720px] mx-auto flex items-center justify-between gap-3">
+          <div className="pointer-events-auto max-w-[660px] mx-auto rounded-full bg-[#181920]/84 backdrop-blur-xl border border-white/[0.1] px-3.5 py-2 shadow-xl flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <UserAvatar initials={profileUser.avatarInitials} avatarUrl={profileUser.avatarUrl} size={32} />
               <div className="min-w-0">
@@ -500,7 +500,7 @@ export function ProfileView({
                   isFollowing ? 'bg-white/[0.1] text-white' : 'bg-[#FE2C55] text-white'
                 }`}
               >
-                {isFollowing ? (lang === 'ar' ? 'متابَع' : 'Following') : lang === 'ar' ? 'متابعة' : 'Follow'}
+                {isFollowing ? (lang === 'ar' ? 'إلغاء المتابعة' : 'Unfollow') : lang === 'ar' ? 'متابعة' : 'Follow'}
               </button>
             )}
           </div>

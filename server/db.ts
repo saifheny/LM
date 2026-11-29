@@ -474,6 +474,15 @@ export function initDatabase() {
       model_used TEXT DEFAULT 'lm',
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS conversation_members (
+      conversation_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT DEFAULT 'member',
+      status TEXT DEFAULT 'joined',
+      joined_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (conversation_id, user_id)
+    );
   `);
 
   // Safe non-destructive migrations for Phase 1 Profile Pinning, Privacy, and V15–V21 columns

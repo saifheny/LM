@@ -422,6 +422,38 @@ export function SocialView({
       .catch(() => {});
   }, [user.id]);
 
+  const toggleFollowAuthor = useCallback(
+    async (authorId: string) => {
+      if (!authorId || authorId === user.id) return;
+      const wasFollowing = followingIdSet.has(authorId);
+      setFollowingIdSet(prev => {
+        const next = new Set(prev);
+        if (wasFollowing) next.delete(authorId);
+        else next.add(authorId);
+        return next;
+      });
+      try {
+        const r = await apiPost<{ ok: boolean; following: boolean }>(`/api/users/${authorId}/follow`, {
+          followerId: user.id,
+        });
+        setFollowingIdSet(prev => {
+          const next = new Set(prev);
+          if (r.following) next.add(authorId);
+          else next.delete(authorId);
+          return next;
+        });
+      } catch {
+        setFollowingIdSet(prev => {
+          const next = new Set(prev);
+          if (wasFollowing) next.add(authorId);
+          else next.delete(authorId);
+          return next;
+        });
+      }
+    },
+    [followingIdSet, user.id]
+  );
+
   // Story View Tracking + Automatic 6-Second Smooth Progress Bar + Auto-Advance!
   useEffect(() => {
     if (!activeStory) {
@@ -1338,10 +1370,10 @@ export function SocialView({
     >
       {/* Seamless Borderless Feed Column (ZERO Side Walls/Borders on Laptop, ZERO Sideways Overflow on Mobile!) */}
       <div className="max-w-[620px] w-full mx-auto min-h-full px-1 sm:px-0 overflow-x-hidden">
-        {/* Stories Strip: Safe Top Inset + ONLY User + Followed Creators' Active Stories */}
+        {/* Stories Strip: Safe Top Inset + Seamless Open Borderless Flow */}
         <div
           style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-          className="px-3.5 sm:px-4 pb-3.5 border-b border-white/[0.07] flex items-center gap-3.5 sm:gap-4 overflow-x-auto no-scrollbar"
+          className="px-3.5 sm:px-4 pb-3 flex items-center gap-3.5 sm:gap-4 overflow-x-auto no-scrollbar"
         >
           {/* Your Story Tile (Colored Ring ONLY if you have an active story!) */}
           <div className="flex flex-col items-center gap-1.5 shrink-0 group">
@@ -1506,22 +1538,10 @@ export function SocialView({
           </div>
         )}
 
-        {/* Inline Post Composer — On mobile when active, floats cleanly above the keyboard just like Telegram/WhatsApp! */}
+        {/* Inline Post Composer — Stays naturally visible in viewport above keyboard (never drops to bottom!) */}
         <form
           onSubmit={submitPost}
-          style={
-            composerActive && !composerExpanded
-              ? {
-                  bottom: 'max(10px, env(safe-area-inset-bottom) + 8px)',
-                  transform: 'translate3d(0, calc(-1 * var(--lm-kb-offset, 0px)), 0)',
-                }
-              : undefined
-          }
-          className={`px-4 py-3 border-b border-white/[0.06] flex gap-3 relative transition-all duration-200 ease-out ${
-            composerActive && !composerExpanded
-              ? 'max-md:fixed max-md:inset-x-3 max-md:z-45 max-md:max-h-[48vh] max-md:overflow-y-auto max-md:rounded-2xl max-md:bg-[#16171E]/98 max-md:backdrop-blur-2xl max-md:shadow-[0_20px_50px_rgba(0,0,0,0.72)]'
-              : 'hover:bg-white/[0.015]'
-          }`}
+          className="px-4 py-3 border-b border-white/[0.06] flex gap-3 relative transition-colors duration-200 hover:bg-white/[0.015]"
         >
           <button
             type="button"
@@ -1769,10 +1789,13 @@ export function SocialView({
           </div>
         )}
 
-        {/* Floating Top Feed Tabs: لك | المتابَعون | الأكثر تفاعلًا + New Posts Pill */}
+        {/* Floating Top Feed Capsule: لك | المتابَعون | الأكثر تفاعلًا + New Posts Pill */}
         {!activeHashtag && (
-          <div className="px-4 pt-2 pb-1 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-5">
+          <div
+            style={{ top: 'max(10px, env(safe-area-inset-top))' }}
+            className="sticky z-20 px-3 py-1.5 flex items-center justify-center pointer-events-none"
+          >
+            <div className="pointer-events-auto inline-flex items-center gap-4 px-4 py-1.5 rounded-full bg-[#181920]/78 backdrop-blur-xl border border-white/[0.08] shadow-lg">
               {[
                 { id: 'for_you' as const, ar: 'لك', en: 'For You' },
                 { id: 'following' as const, ar: 'المتابَعون', en: 'Following' },
@@ -1784,30 +1807,29 @@ export function SocialView({
                     key={tab.id}
                     type="button"
                     onClick={() => setFeedMode(tab.id)}
-                    className={`pb-2 text-[13.5px] font-bold relative cursor-pointer transition-colors ${
-                      active ? 'text-white' : 'text-[#7A7A85] hover:text-white/85'
+                    className={`py-0.5 text-[13px] font-bold relative cursor-pointer transition-colors ${
+                      active ? 'text-white' : 'text-[#8E8E93] hover:text-white'
                     }`}
                   >
                     <span>{lang === 'ar' ? tab.ar : tab.en}</span>
-                    {active && <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#FE2C55]" />}
+                    {active && <span className="absolute -bottom-1 inset-x-0 h-[2px] rounded-full bg-[#FE2C55]" />}
                   </button>
                 );
               })}
+              {hasPendingNewPosts && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setHasPendingNewPosts(false);
+                    await loadFeed();
+                  }}
+                  className="px-2.5 py-0.5 rounded-full bg-[#25F4EE] text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <ArrowUp className="w-3 h-3" strokeWidth={2.6} />
+                  <span>{lang === 'ar' ? 'جديد' : 'New'}</span>
+                </button>
+              )}
             </div>
-
-            {hasPendingNewPosts && (
-              <button
-                type="button"
-                onClick={async () => {
-                  setHasPendingNewPosts(false);
-                  await loadFeed();
-                }}
-                className="px-3 py-1 rounded-full bg-[#25F4EE] text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90 transition-opacity"
-              >
-                <ArrowUp className="w-3 h-3" strokeWidth={2.6} />
-                <span>{lang === 'ar' ? 'منشورات جديدة' : 'New posts'}</span>
-              </button>
-            )}
           </div>
         )}
 
@@ -1914,7 +1936,26 @@ export function SocialView({
                         {post.isEdited && <span className="text-[10.5px] text-[#7A7A85]">(معدّل)</span>}
                       </div>
 
-                      <div onClick={e => e.stopPropagation()} className="flex items-center gap-1 shrink-0">
+                      <div onClick={e => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
+                        {post.userId !== user.id && (
+                          <button
+                            type="button"
+                            onClick={() => toggleFollowAuthor(post.userId)}
+                            className={`h-7 px-2.5 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                              followingIdSet.has(post.userId)
+                                ? 'bg-white/[0.08] text-[#D4D4D8] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
+                                : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
+                            }`}
+                          >
+                            {followingIdSet.has(post.userId)
+                              ? lang === 'en'
+                                ? 'Unfollow'
+                                : 'إلغاء المتابعة'
+                              : lang === 'en'
+                                ? 'Follow'
+                                : 'متابعة'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -2363,7 +2404,7 @@ export function SocialView({
                                           compact
                                         />
                                       </div>
-                                    ) : c.isAi ? (
+                                    ) : c.userId === 'lm_ai' ? (
                                       <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
                                         <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>
                                           {c.content}
@@ -2420,12 +2461,12 @@ export function SocialView({
                                             isAi: Boolean(c.isAi),
                                           },
                                         }));
-                                        if (c.isAi) setReplyAiModeByPost(prev => ({ ...prev, [post.id]: true }));
+                                        if (c.userId === 'lm_ai') setReplyAiModeByPost(prev => ({ ...prev, [post.id]: true }));
                                       }}
                                         className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#A6A7B2] hover:text-white cursor-pointer py-0.5"
                                       >
                                         <CornerDownLeft className="w-4 h-4" />
-                                        <span>{t(lang, 'reply')}</span>
+                                        <span>{c.userId === 'lm_ai' ? (lang === 'en' ? 'Reply to AI' : 'الرد على AI') : t(lang, 'reply')}</span>
                                       </button>
 
                                       {!c.audioUrl && c.content.trim() && (
@@ -2521,7 +2562,7 @@ export function SocialView({
                                                 compact
                                               />
                                             </div>
-                                          ) : rep.isAi ? (
+                                          ) : rep.userId === 'lm_ai' ? (
                                             <div className="text-[13px] text-[#D4D4D8] mt-0.5 leading-relaxed">
                                               <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>
                                                 {rep.content}
@@ -2577,12 +2618,12 @@ export function SocialView({
                                                     isAi: Boolean(rep.isAi),
                                                   },
                                                 }));
-                                                if (rep.isAi) setReplyAiModeByPost(prev => ({ ...prev, [post.id]: true }));
+                                                if (rep.userId === 'lm_ai') setReplyAiModeByPost(prev => ({ ...prev, [post.id]: true }));
                                               }}
                                               className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#A6A7B2] hover:text-white cursor-pointer py-0.5"
                                             >
                                               <CornerDownLeft className="w-3.5 h-3.5" />
-                                              <span>{rep.isAi ? (lang === 'en' ? 'Reply to AI' : 'الرد على AI') : t(lang, 'reply')}</span>
+                                              <span>{rep.userId === 'lm_ai' ? (lang === 'en' ? 'Reply to AI' : 'الرد على AI') : t(lang, 'reply')}</span>
                                             </button>
 
                                             {!rep.audioUrl && rep.content.trim() && (
@@ -2748,93 +2789,76 @@ export function SocialView({
             onClick={e => e.stopPropagation()}
             className="fixed inset-0 z-[55] bg-[#121212] text-[#EEF2F7] flex flex-col overflow-hidden"
           >
-            {/* Floating Borderless Top Navigation Bar (ZERO surrounding borders/frames!) */}
+            {/* Floating Corner Controls (ZERO Solid Top Bar!) */}
             <header
-              style={{ paddingTop: 'max(12px, calc(env(safe-area-inset-top) + 6px))' }}
-              className="shrink-0 bg-[#121212]/88 backdrop-blur-xl px-3.5 sm:px-5 pb-2.5"
+              style={{ top: 'max(12px, calc(env(safe-area-inset-top) + 6px))' }}
+              className="pointer-events-none absolute inset-x-3 sm:inset-x-5 z-30 flex items-center justify-between gap-2 max-w-[680px] mx-auto"
             >
-              <div className="max-w-[660px] mx-auto flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closePostDetail}
+                aria-label={t(lang, 'back')}
+                className="pointer-events-auto h-10 ps-2 pe-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+              >
+                <BackArrow className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-bold truncate max-w-[170px]">
+                  {dPost ? (lang === 'en' ? `${dPost.displayName}` : `${dPost.displayName}`) : lang === 'en' ? 'Post' : 'المنشور'}
+                </span>
+              </button>
+
+              <div className="pointer-events-auto flex items-center gap-1 p-1 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] shadow-lg shrink-0">
+                {dPost && onShare && (
                   <button
                     type="button"
-                    onClick={closePostDetail}
-                    aria-label={t(lang, 'back')}
-                    className="w-10 h-10 rounded-full text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                    onClick={() => {
+                      const rawTxt = (dPost.content || '').replace(/\s+/g, ' ').trim();
+                      const headline = rawTxt
+                        ? rawTxt.length > 64
+                          ? `${rawTxt.slice(0, 61)}...`
+                          : rawTxt
+                        : dPost.musicTitle
+                          ? `مقطع صوتي: ${dPost.musicTitle}`
+                          : `منشور بقلم ${dPost.displayName}`;
+                      const firstPhoto =
+                        dPost.mediaUrls.find(u => !isVideoMediaUrl(u)) || null;
+                      onShare({
+                        kind: 'post',
+                        targetId: dPost.id,
+                        title: headline,
+                        subtitle: dPost.displayName,
+                        snippet: `${rawTxt || 'منشور على منصة LM'}\n👍 ${dPost.score} · 💬 ${dPost.commentsCount}`,
+                        imageUrl: firstPhoto,
+                        avatarUrl: dPost.avatarUrl,
+                        avatarInitials: dPost.avatarInitials,
+                        path: `/post/${dPost.id}`,
+                        onShared: nextCount => {
+                          setPosts(prev => prev.map(p => (p.id === dPost.id ? { ...p, sharesCount: nextCount } : p)));
+                        },
+                      });
+                    }}
+                    title={lang === 'en' ? 'Share' : 'مشاركة'}
+                    className="w-8 h-8 rounded-full text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                   >
-                    <BackArrow className="w-5 h-5" />
+                    <Share2 className="w-4 h-4" />
                   </button>
-                  <div className="min-w-0">
-                    <div className="text-[15px] font-bold text-white truncate">
-                      {dPost
-                        ? lang === 'en'
-                          ? `${dPost.displayName}'s Post`
-                          : `منشور ${dPost.displayName}`
-                        : lang === 'en'
-                          ? 'Post'
-                          : 'المنشور'}
-                    </div>
-                    {dPost && (
-                      <div className="text-[11.5px] text-[#A6A7B2] font-mono-num truncate">
-                        {dPost.createdAt}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  {dPost && onShare && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const rawTxt = (dPost.content || '').replace(/\s+/g, ' ').trim();
-                        const headline = rawTxt
-                          ? rawTxt.length > 64
-                            ? `${rawTxt.slice(0, 61)}...`
-                            : rawTxt
-                          : dPost.musicTitle
-                            ? `مقطع صوتي: ${dPost.musicTitle}`
-                            : `منشور بقلم ${dPost.displayName}`;
-                        const firstPhoto =
-                          dPost.mediaUrls.find(u => !isVideoMediaUrl(u)) || null;
-                        onShare({
-                          kind: 'post',
-                          targetId: dPost.id,
-                          title: headline,
-                          subtitle: dPost.displayName,
-                          snippet: `${rawTxt || 'منشور على منصة LM'}\n👍 ${dPost.score} · 💬 ${dPost.commentsCount}`,
-                          imageUrl: firstPhoto,
-                          avatarUrl: dPost.avatarUrl,
-                          avatarInitials: dPost.avatarInitials,
-                          path: `/post/${dPost.id}`,
-                          onShared: nextCount => {
-                            setPosts(prev => prev.map(p => (p.id === dPost.id ? { ...p, sharesCount: nextCount } : p)));
-                          },
-                        });
-                      }}
-                      title={lang === 'en' ? 'Share' : 'مشاركة'}
-                      className="w-10 h-10 rounded-full text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-                    >
-                      <Share2 className="w-5 h-5" />
-                    </button>
-                  )}
-                  {dPost && dPost.userId === user.id && (
-                    <ActionMenuOrb
-                      editLabel={lang === 'en' ? 'Edit post' : 'تعديل المنشور'}
-                      removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
-                      onEdit={() => {
-                        setEditingPostId(dPost.id);
-                        setEditingPostText(dPost.content);
-                        closePostDetail();
-                      }}
-                      onRemove={() => deletePost(dPost.id)}
-                    />
-                  )}
-                </div>
+                )}
+                {dPost && dPost.userId === user.id && (
+                  <ActionMenuOrb
+                    editLabel={lang === 'en' ? 'Edit post' : 'تعديل المنشور'}
+                    removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
+                    onEdit={() => {
+                      setEditingPostId(dPost.id);
+                      setEditingPostText(dPost.content);
+                      closePostDetail();
+                    }}
+                    onRemove={() => deletePost(dPost.id)}
+                  />
+                )}
               </div>
             </header>
 
             {/* Scrollable Stage: OPEN BORDERLESS POST ON TOP + OPEN BORDERLESS COMMENTS BELOW */}
-            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-4 pb-28">
+            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28">
               <div className="max-w-[660px] mx-auto space-y-4">
                 {!dPost ? (
                   <div className="py-6">
@@ -2866,16 +2890,37 @@ export function SocialView({
                           </div>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleSavePost(dPost.id)}
-                          title={dPost.savedByMe ? 'إزالة من المحفوظات' : 'حفظ المنشور'}
-                          className={`w-8 h-8 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
-                            dPost.savedByMe ? 'text-[#FACC15]' : 'text-[#96A7BC] hover:text-white'
-                          }`}
-                        >
-                          <Bookmark className={`w-4 h-4 ${dPost.savedByMe ? 'fill-current' : ''}`} />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {dPost.userId !== user.id && (
+                            <button
+                              type="button"
+                              onClick={() => toggleFollowAuthor(dPost.userId)}
+                              className={`h-7 px-3 rounded-full text-[11px] font-bold cursor-pointer transition-colors ${
+                                followingIdSet.has(dPost.userId)
+                                  ? 'bg-white/[0.08] text-[#D4D4D8] hover:bg-[#FE2C55]/18 hover:text-[#FDA4AF]'
+                                  : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white'
+                              }`}
+                            >
+                              {followingIdSet.has(dPost.userId)
+                                ? lang === 'en'
+                                  ? 'Unfollow'
+                                  : 'إلغاء المتابعة'
+                                : lang === 'en'
+                                  ? 'Follow'
+                                  : 'متابعة'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleSavePost(dPost.id)}
+                            title={dPost.savedByMe ? 'إزالة من المحفوظات' : 'حفظ المنشور'}
+                            className={`w-8 h-8 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
+                              dPost.savedByMe ? 'text-[#FACC15]' : 'text-[#96A7BC] hover:text-white'
+                            }`}
+                          >
+                            <Bookmark className={`w-4 h-4 ${dPost.savedByMe ? 'fill-current' : ''}`} />
+                          </button>
+                        </div>
                       </div>
 
                       {dPost.content && (
@@ -3171,7 +3216,7 @@ export function SocialView({
                                             isAi: Boolean(c.isAi),
                                           },
                                         }));
-                                        if (c.isAi) setReplyAiModeByPost(prev => ({ ...prev, [dPost.id]: true }));
+                                        if (c.userId === 'lm_ai') setReplyAiModeByPost(prev => ({ ...prev, [dPost.id]: true }));
                                       }}
                                       className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#A6A7B2] hover:text-white cursor-pointer py-0.5"
                                     >
@@ -4598,27 +4643,25 @@ export function SocialView({
         }}
       />
 
-      {/* Full-Screen Frameless Audio Reuse Page (ZERO Bottom Dock / Top Navbar — Back Arrow Only!) */}
+      {/* Full-Screen Frameless Audio Reuse Page (ZERO Bottom Dock / Top Navbar — Floating Controls Only!) */}
       {audioHubPost && audioHubPost.musicUrl && (
-        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto">
+        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto relative">
           <div
-            style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-            className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 sticky top-0 bg-[#0B0C10]/95 backdrop-blur-md z-20"
+            style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
+            className="pointer-events-none sticky inset-x-4 px-4 flex items-center justify-between gap-3 z-20"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setAudioHubPost(null)}
-                title={lang === 'en' ? 'Back' : 'رجوع'}
-                className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
-              </button>
-              <span className="text-sm font-bold text-white truncate">
+            <button
+              type="button"
+              onClick={() => setAudioHubPost(null)}
+              title={lang === 'en' ? 'Back' : 'رجوع'}
+              className="pointer-events-auto h-10 ps-2 pe-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors shrink-0"
+            >
+              {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+              <span className="text-xs font-bold truncate">
                 {lang === 'en' ? 'Sound Hub' : 'صفحة استخدام الصوت'}
               </span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#25F4EE]/15 text-[#25F4EE] text-[11px] font-bold shrink-0">
+            </button>
+            <span className="pointer-events-auto px-3 py-1.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-[#25F4EE] text-[11px] font-bold shrink-0 shadow-lg">
               LM Audio
             </span>
           </div>

@@ -510,7 +510,7 @@ export function AppShell({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className="h-[100dvh] max-h-[100dvh] w-full max-w-[100vw] bg-[#121212] text-[#F1F1F2] overflow-hidden flex select-none"
+      className="h-[var(--lm-vv-h,100dvh)] max-h-[var(--lm-vv-h,100dvh)] w-full max-w-[100vw] bg-[#121212] text-[#F1F1F2] overflow-hidden flex select-none"
     >
       {/* DESKTOP / LAPTOP SEAMLESS INTEGRATED SIDEBAR (Blends organically into #121212 canvas — ZERO boxed wall!) */}
       <aside
@@ -808,29 +808,29 @@ export function AppShell({
               exit={{ opacity: 0, y: 18 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               onClick={e => e.stopPropagation()}
-              className="md:hidden fixed inset-0 z-[65] h-[100dvh] bg-[#121212] text-[#F1F1F2] flex flex-col overflow-hidden text-start"
+              className="md:hidden fixed inset-0 z-[65] h-[var(--lm-vv-h,100dvh)] bg-[#121212] text-[#F1F1F2] flex flex-col overflow-hidden text-start relative"
             >
-              {/* Clean Open Top Navigation Header */}
+              {/* Floating Corner Navigation Controls (Zero Top Header Strip!) */}
               <div
-                style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-                className="px-4 pb-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-[#121212]"
+                style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
+                className="pointer-events-none absolute inset-x-4 z-20 flex items-center justify-between gap-3"
               >
-                <div className="flex items-center gap-3">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => setAccountOpen(false)}
-                    aria-label={t(lang, 'back')}
-                    className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.14] text-white flex items-center justify-center cursor-pointer transition-colors"
-                  >
-                    {lang === 'ar' ? <ArrowRight className="w-[18px] h-[18px]" /> : <ArrowLeft className="w-[18px] h-[18px]" />}
-                  </motion.button>
-                  <span className="text-base font-bold text-white">{t(lang, 'account_hub')}</span>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => setAccountOpen(false)}
+                  aria-label={t(lang, 'back')}
+                  className="pointer-events-auto h-10 px-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.14] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+                >
+                  {lang === 'ar' ? <ArrowRight className="w-[17px] h-[17px]" /> : <ArrowLeft className="w-[17px] h-[17px]" />}
+                  <span className="text-xs font-bold">{t(lang, 'account_hub')}</span>
+                </motion.button>
+                <div className="pointer-events-auto w-10 h-10 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.12] flex items-center justify-center shadow-lg">
+                  <LmBrandMark size={24} />
                 </div>
-                <LmBrandMark size={28} />
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6 pb-12">
+              <div className="flex-1 overflow-y-auto px-4 pt-20 pb-12 space-y-6">
                 {/* Floating Profile Hero Row */}
                 <button
                   type="button"

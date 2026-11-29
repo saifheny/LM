@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
 import { extractSafeHost, gatherLiveWebBundle, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
+import { callPollinationsFreeLlm, fetchOpenScienceAndUtilityContext } from './semanticNlp.ts';
 
 export interface AiChatRequest {
   userId: string;
@@ -372,12 +373,18 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   const sysPrompt = buildDynamicSystemPrompt();
 
   const wantLiveWeb = shouldFetchLiveWeb(prompt, req.source);
-  const [attachment, webBundle] = await Promise.all([
+  const [attachment, webBundle, scienceBundle] = await Promise.all([
     resolveAttachmentPayload(req.attachmentUrl, req.attachmentName),
     wantLiveWeb ? gatherLiveWebBundle(prompt) : Promise.resolve({ contextText: null, sources: [] as WebSourceCitation[] }),
+    fetchOpenScienceAndUtilityContext(prompt),
   ]);
-  const liveWebCtx = webBundle.contextText;
-  const webSources = webBundle.sources;
+  const liveWebCtx = [webBundle.contextText, scienceBundle.contextText].filter(Boolean).join('\n\n') || null;
+  const sciSources: WebSourceCitation[] = scienceBundle.sources.map(s => ({
+    title: s.title,
+    url: s.url,
+    host: s.host,
+  }));
+  const webSources = mergeWebSources(sciSources, webBundle.sources);
   const effectiveInlineData =
     req.imageBase64 && req.imageMimeType
       ? { mimeType: req.imageMimeType, data: req.imageBase64 }
@@ -418,11 +425,41 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   };
 
   if (requestedProvider in keyCheck && !keyCheck[requestedProvider]) {
+    // Keyless $0 Open-Source Public LLM Fallback (Pollinations + DuckDuckGo + Wikipedia + OpenAlex + Open-Meteo!)
+    const freeOpenReply = await callPollinationsFreeLlm(sysPrompt, fullUserContent, { waitIfBusyMs: 5000 });
+    if (freeOpenReply) {
+      return {
+        ok: true,
+        reply: freeOpenReply,
+        providerUsed: 'LM Open AI (Free)',
+        modelUsed: 'open-free',
+        latencyMs: Date.now() - start,
+        securityAuditId: auditId,
+        sources: webSources,
+      };
+    }
+    if (liveWebCtx) {
+      const compactWeb = liveWebCtx
+        .replace(/\[[^\]]+\]:\s*/g, '')
+        .split('\n')
+        .filter(Boolean)
+        .slice(0, 4)
+        .join('\n');
+      return {
+        ok: true,
+        reply: compactWeb,
+        providerUsed: 'LM Open Search',
+        modelUsed: 'web-open-sources',
+        latencyMs: Date.now() - start,
+        securityAuditId: auditId,
+        sources: webSources,
+      };
+    }
     return {
       ok: true,
       needsApiKey: true,
       missingProvider: requestedProvider,
-      reply: `لم يتم إضافة مفتاح API لشركة **${requestedProvider.toUpperCase()}** بعد. أضف المفتاح لتشغيل النموذج فورًا.`,
+      reply: `الخدمة المجانية مشغولة حاليًا لثوانٍ — يمكنك المحاولة مجددًا بعد قليل أو إضافة مفتاح مجاني في API Hub (مثل Gemini أو Groq أو OpenRouter).`,
       providerUsed: requestedProvider,
       modelUsed: req.model || requestedProvider,
       latencyMs: Date.now() - start,
@@ -639,12 +676,18 @@ export async function streamLmAi(
     const wantLiveWeb = shouldFetchLiveWeb(prompt, req.source);
     if (wantLiveWeb) onStatus?.('جارٍ البحث في الويب...');
     else onStatus?.('جارٍ التفكير...');
-    const [attachment, webBundle] = await Promise.all([
+    const [attachment, webBundle, scienceBundle] = await Promise.all([
       resolveAttachmentPayload(req.attachmentUrl, req.attachmentName),
       wantLiveWeb ? gatherLiveWebBundle(prompt) : Promise.resolve({ contextText: null, sources: [] as WebSourceCitation[] }),
+      fetchOpenScienceAndUtilityContext(prompt),
     ]);
-    const liveWebCtx = webBundle.contextText;
-    const webSources = webBundle.sources;
+    const liveWebCtx = [webBundle.contextText, scienceBundle.contextText].filter(Boolean).join('\n\n') || null;
+    const sciSources: WebSourceCitation[] = scienceBundle.sources.map(s => ({
+      title: s.title,
+      url: s.url,
+      host: s.host,
+    }));
+    const webSources = mergeWebSources(sciSources, webBundle.sources);
     onStatus?.('جارٍ صياغة الإجابة...');
     const effectiveInlineData =
       req.imageBase64 && req.imageMimeType

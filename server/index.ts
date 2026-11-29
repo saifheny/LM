@@ -25,6 +25,7 @@ import {
   backfillAiCompanionsForHumans,
   buildFullPostContextForAi,
   formatLmAudioTitle,
+  generateHumanPersonaReplyForDmOrGroup,
   getTop5TrendingHashtags,
   preAnalyzePostMediaAndAudio,
   preAnalyzeVideoMediaAndAudio,
@@ -35,6 +36,7 @@ import {
   scheduleAiPersonaResponse,
   transcribeAudioSmart,
 } from './aiAgentEngine.ts';
+import { analyzeSemantics } from './semanticNlp.ts';
 import { gatherLiveWebBundle } from './webSearch.ts';
 import {
   buildUserInterestProfile,
@@ -2374,7 +2376,29 @@ app.post('/api/posts', (req, res) => {
 
   db.prepare('INSERT OR REPLACE INTO post_votes (post_id, user_id, vote) VALUES (?, ?, 1)').run(id, userId);
   broadcast('social:new_post', { id, userId });
-  void preAnalyzePostMediaAndAudio(id);
+  void (async () => {
+    await preAnalyzePostMediaAndAudio(id);
+    try {
+      const author = db.prepare('SELECT is_ai_account FROM users WHERE id = ?').get(userId) as { is_ai_account?: number } | undefined;
+      if (Number(author?.is_ai_account || 0) === 0 && (content?.trim() || cleanMusicTranscript)) {
+        const persona = db
+          .prepare('SELECT id FROM users WHERE is_ai_account = 1 AND owner_user_id IS NOT NULL ORDER BY RANDOM() LIMIT 1')
+          .get() as { id: string } | undefined;
+        if (persona && Math.random() < 0.55) {
+          scheduleAiPersonaResponse({
+            aiUserId: persona.id,
+            actionType: 'post_react_or_comment',
+            targetType: 'post',
+            targetId: id,
+            triggerUserId: userId,
+            delayMsOverride: Math.round((20 + Math.random() * 140) * 1000),
+          });
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  })();
   res.json({ ok: true, id, musicTitle: finalMusicTitle });
 });
 
@@ -2785,7 +2809,7 @@ app.post('/api/posts/:id/comments', async (req, res) => {
   );
   db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
 
-  // If user replied directly to a fictional AI character comment, queue a realistic human-like delayed reaction/reply!
+  // If user replied directly to a fictional AI character comment, queue a realistic human-like delayed reaction & contextual reply!
   if (isReplyingToAiPersona && parentRow) {
     scheduleAiPersonaResponse({
       aiUserId: parentRow.user_id,
@@ -2795,6 +2819,7 @@ app.post('/api/posts/:id/comments', async (req, res) => {
       replyToCommentId: id,
       triggerUserId: userId,
       userReplyText: (content || cleanTranscript || '').trim(),
+      parentAiCommentText: (parentRow.content || parentRow.transcript || '').trim(),
     });
   }
 
@@ -3513,17 +3538,18 @@ function getConvAiCompanionState(convId: string, viewerId?: string) {
 
 function pickAiReactionForMessage(text: string, allowFrequent = false, msgType = 'text'): string | null {
   const clean = (text || '').trim();
-  if (!clean || clean.length < 3) return null;
+  if (!clean || clean.length < 2) return null;
+  const sem = analyzeSemantics(clean);
   if (msgType === 'video' || msgType === 'video_note' || msgType === 'image') {
-    if (/([😂🤣😹]|نكته|موتني|ضحك|\b(haha+|lol|lmao)\b)/i.test(clean)) return 'haha';
+    if (sem.hasJokeOrLaughter) return 'haha';
     return Math.random() < 0.3 ? 'like' : null;
   }
-  if (/([😂🤣😹]|هه+|هههه|نكته|موتني|ضحك|\b(haha+|lol|lmao)\b)/i.test(clean)) return 'haha';
+  if (sem.hasJokeOrLaughter) return 'haha';
   if (/([❤️😍🥰💕]|بحب|وحشتني|تسلم|شكرا|شكرًا|حبيبي|جميل|ربنا يبارك|عظيم|\b(love|thanks|awesome)\b)/i.test(clean)) return 'love';
   if (/([🔥💪🚀👏]|مبروك|نجحت|جامد|عاش|اسطور|مذهل|فخم)/i.test(clean)) return 'fire';
   if (/([🤯😱😲]|مستحيل|بجد|يا نهار|واو|\b(wow|omg|really)\b)/i.test(clean)) return 'wow';
-  if (/([😔😢😞💔]|زعلان|تعبان|مضايق|للاسف|مشكله|زهقان)/i.test(clean)) return 'sad';
-  if (allowFrequent && clean.length >= 12 && Math.random() < 0.45) return 'like';
+  if (sem.recommendedReaction === 'sad') return 'sad';
+  if (allowFrequent && clean.length >= 10 && Math.random() < 0.45) return 'like';
   if (clean.length >= 16 && Math.random() < 0.25) return 'like';
   return null;
 }
@@ -3548,6 +3574,20 @@ function applyAiReactionToMessage(msgId: string, convId: string, emoji: string) 
 app.get('/api/conversations', (req, res) => {
   const viewerId = String(req.query.userId || '');
   const convs = db.prepare('SELECT * FROM conversations ORDER BY is_pinned DESC, created_at DESC').all() as Array<Record<string, unknown>>;
+  const followingSet = new Set(
+    (viewerId
+      ? (db.prepare('SELECT following_id FROM user_follows WHERE follower_id = ?').all(viewerId) as Array<{ following_id: string }>)
+      : []
+    ).map(r => r.following_id)
+  );
+  const membershipMap = new Map<string, string>();
+  if (viewerId) {
+    const mRows = db
+      .prepare('SELECT conversation_id, status FROM conversation_members WHERE user_id = ?')
+      .all(viewerId) as Array<{ conversation_id: string; status: string }>;
+    for (const mr of mRows) membershipMap.set(mr.conversation_id, mr.status);
+  }
+
   const enriched = convs.map(c => {
     const last = db.prepare('SELECT content, created_at, msg_type FROM messages WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1').get(String(c.id)) as Record<string, unknown> | undefined;
 
@@ -3568,8 +3608,12 @@ app.get('/api/conversations', (req, res) => {
       }
     }
 
+    const cid = String(c.id);
+    const mStatus = membershipMap.get(cid);
+    const isJoined = c.type === 'dm' ? true : mStatus !== 'left';
+
     return {
-      id: c.id,
+      id: cid,
       type: c.type,
       folder: c.folder || 'personal',
       title,
@@ -3584,14 +3628,78 @@ app.get('/api/conversations', (req, res) => {
       memberCount: Number(c.member_count),
       maxMembers: Number(c.max_members || (c.type === 'community' ? 100000 : c.type === 'group' ? 1000 : 2)),
       aiEnabled: Boolean(c.ai_enabled),
-      aiCompanion: getConvAiCompanionState(String(c.id), viewerId),
+      aiCompanion: getConvAiCompanionState(cid, viewerId),
       creatorId: String(c.creator_id || 'u_youssef'),
       peerUserId,
+      peerIsFollowing: peerUserId ? followingSet.has(peerUserId) : false,
+      isJoined,
+      isSubscribed: isJoined,
       lastMessage: last ? String(last.content) : '',
       lastMessageAt: last ? String(last.created_at) : 'الآن',
     };
   });
   res.json({ ok: true, conversations: enriched });
+});
+
+app.post('/api/conversations/:id/leave', (req, res) => {
+  const { userId } = req.body as { userId?: string };
+  if (!userId) return res.status(400).json({ ok: false, error: 'بيانات المستخدم مطلوبة.' });
+  const conv = db.prepare('SELECT id, type, member_count FROM conversations WHERE id = ?').get(req.params.id) as
+    | { id: string; type: string; member_count: number }
+    | undefined;
+  if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+  if (conv.type === 'dm') return res.status(400).json({ ok: false, error: 'لا يمكن مغادرة محادثة خاصة.' });
+
+  const actor = getUserOrNull(userId);
+  const existing = db
+    .prepare('SELECT status FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
+    .get(req.params.id, userId) as { status?: string } | undefined;
+
+  db.prepare(`
+    INSERT INTO conversation_members (conversation_id, user_id, role, status)
+    VALUES (?, ?, 'member', 'left')
+    ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'left'
+  `).run(req.params.id, userId);
+
+  if (!existing || existing.status !== 'left') {
+    const nextCount = Math.max(1, Number(conv.member_count || 1) - 1);
+    db.prepare('UPDATE conversations SET member_count = ? WHERE id = ?').run(nextCount, req.params.id);
+    if (conv.type === 'group' && actor) {
+      const sysId = `m_${uuid().slice(0, 8)}`;
+      const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      db.prepare(`
+        INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, created_at)
+        VALUES (?, ?, ?, ?, 'system', ?)
+      `).run(sysId, req.params.id, userId, `غادر ${actor.displayName} المجموعة`, nowStr);
+    }
+  }
+  broadcast('chat:message', { conversationId: req.params.id, memberLeft: userId });
+  res.json({ ok: true, isJoined: false });
+});
+
+app.post('/api/conversations/:id/join', (req, res) => {
+  const { userId } = req.body as { userId?: string };
+  if (!userId) return res.status(400).json({ ok: false, error: 'بيانات المستخدم مطلوبة.' });
+  const conv = db.prepare('SELECT id, type, member_count FROM conversations WHERE id = ?').get(req.params.id) as
+    | { id: string; type: string; member_count: number }
+    | undefined;
+  if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+  const existing = db
+    .prepare('SELECT status FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
+    .get(req.params.id, userId) as { status?: string } | undefined;
+
+  db.prepare(`
+    INSERT INTO conversation_members (conversation_id, user_id, role, status)
+    VALUES (?, ?, 'member', 'joined')
+    ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'joined'
+  `).run(req.params.id, userId);
+
+  if (existing?.status === 'left') {
+    db.prepare('UPDATE conversations SET member_count = member_count + 1 WHERE id = ?').run(req.params.id);
+  }
+  broadcast('chat:message', { conversationId: req.params.id, memberJoined: userId });
+  res.json({ ok: true, isJoined: true });
 });
 
 app.post('/api/conversations/dm', (req, res) => {
@@ -4158,10 +4266,63 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     if (directRx) applyAiReactionToMessage(msgId, req.params.id, directRx);
     aiReply = aiResult;
   } else if (senderId !== 'lm_ai') {
-    // Interactive 3rd-Person AI Companion (ONLY active when BOTH friends agreed!)
+    const convMeta = db.prepare('SELECT type, dm_key, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
+      | { type?: string; dm_key?: string | null; ai_enabled?: number }
+      | undefined;
+
+    // Case A: User messaged a fictional AI character directly in a 1-on-1 DM -> THAT character replies in-character after realistic human delay!
+    let dmAiPersonaId: string | null = null;
+    if (convMeta?.type === 'dm' && convMeta.dm_key) {
+      const peerId = convMeta.dm_key.split('::').find(uid => uid !== senderId);
+      if (peerId) {
+        const peerRow = db.prepare('SELECT id, is_ai_account FROM users WHERE id = ?').get(peerId) as
+          | { id: string; is_ai_account?: number }
+          | undefined;
+        if (peerRow && Number(peerRow.is_ai_account || 0) === 1) {
+          dmAiPersonaId = peerRow.id;
+        }
+      }
+    }
+
     const companionState = getConvAiCompanionState(req.params.id, senderId);
     const bodyText = cleanTranscript || (content || '').trim();
-    if (companionState.active && bodyText) {
+
+    if (dmAiPersonaId && bodyText) {
+      const senderRow = getUserOrNull(senderId);
+      const activeCharId = dmAiPersonaId;
+      void (async () => {
+        try {
+          const rx = pickAiReactionForMessage(bodyText, false, msgType);
+          if (rx) {
+            await new Promise(r => setTimeout(r, 900));
+            applyAiReactionToMessage(msgId, req.params.id, rx);
+          }
+          const delayMs = 2400 + Math.floor(Math.random() * 6500);
+          await new Promise(r => setTimeout(r, delayMs));
+          broadcast('chat:ai_typing', { conversationId: req.params.id, typing: true });
+          const replyText = await generateHumanPersonaReplyForDmOrGroup({
+            aiUserId: activeCharId,
+            convId: req.params.id,
+            convType: 'dm',
+            latestMessage: bodyText,
+            senderName: senderRow?.displayName || 'صديق',
+          });
+          broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
+          if (replyText) {
+            const pMsgId = `m_${uuid().slice(0, 8)}`;
+            const pNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+            db.prepare(`
+              INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
+              VALUES (?, ?, ?, ?, 'text', 'persona_dm', ?)
+            `).run(pMsgId, req.params.id, activeCharId, replyText, pNow);
+            broadcast('chat:message', { conversationId: req.params.id, msgId: pMsgId });
+          }
+        } catch {
+          broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
+        }
+      })();
+    } else if ((companionState.active || (convMeta && convMeta.type !== 'dm' && Number(convMeta.ai_enabled) === 1)) && bodyText) {
+      // Case B: Interactive 3rd-Person AI Companion (ONLY in consented DMs OR AI-enabled public group chats!)
       void (async () => {
         try {
           const rx = pickAiReactionForMessage(bodyText, false, msgType);
