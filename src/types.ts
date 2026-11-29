@@ -72,11 +72,13 @@ export interface LicensedMusicTrack {
   title: string;
   artist: string;
   mood: string;
+  category?: 'studio' | 'arabic' | 'foreign' | 'user';
   durationSec: number;
   license: string;
   accent?: string;
+  artworkUrl?: string | null;
   isUserTrack?: boolean;
-  kind?: 'studio' | 'upload' | 'voice';
+  kind?: 'studio' | 'upload' | 'voice' | 'catalog';
   url: string;
 }
 

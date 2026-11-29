@@ -1331,6 +1331,34 @@ export function ChatView({
     setSharedForAi(null);
     setInvokeAiMode(false);
 
+    // 1. Instant 0ms optimistic voice message in chat while upload & AI process!
+    const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const tempId = `tmp_v_${Date.now()}`;
+    const localAudioUrl = URL.createObjectURL(file);
+    const optimisticVoiceMsg: ChatMessageItem = {
+      id: tempId,
+      conversationId: convTargetId,
+      senderId: user.id,
+      displayName: user.displayName,
+      username: user.username,
+      avatarColor: user.avatarColor,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl,
+      content: 'رسالة صوتية',
+      msgType: 'audio',
+      mediaUrl: localAudioUrl,
+      transcript: liveTranscript || null,
+      isSpoiler: false,
+      aiSummoned: shouldInvokeAi,
+      replyToId: activeReply?.id || null,
+      replySender: activeReply?.displayName || null,
+      replyText: activeReply?.content?.slice(0, 80) || null,
+      reactions: {},
+      aiConsentRef: null,
+      createdAt: nowStr,
+    };
+    setMessages(prev => [...prev, optimisticVoiceMsg]);
+
     if (shouldInvokeAi) setAiTypingConvId(convTargetId);
     try {
       const up = await apiUploadFile(file, 'voice');
@@ -1354,7 +1382,10 @@ export function ChatView({
       });
       await loadMessages(convTargetId);
       loadConversations();
+    } catch {
+      await loadMessages(convTargetId);
     } finally {
+      try { URL.revokeObjectURL(localAudioUrl); } catch { /* ignore */ }
       setAiTypingConvId(cur => (cur === convTargetId ? null : cur));
     }
   }

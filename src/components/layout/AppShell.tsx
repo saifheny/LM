@@ -26,6 +26,8 @@ import {
   EyeOff,
   Moon,
   Contrast,
+  ArrowUp,
+  RotateCw,
 } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from '../../types';
 import { LmBrandMark, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
@@ -505,6 +507,7 @@ export function AppShell({
     const top = e.currentTarget.scrollTop;
     const delta = top - lastScrollTopRef.current;
     lastScrollTopRef.current = top;
+    setMainScrolledDeep(top > 420);
 
     if (top <= 24) {
       scrollAccumRef.current = 0;
@@ -539,6 +542,64 @@ export function AppShell({
 
   const isFullHeightViewport = activeTab === 'videos' || activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai';
   const CollapseIcon = lang === 'ar' ? PanelRightClose : PanelLeftClose;
+
+  const [mainScrolledDeep, setMainScrolledDeep] = useState(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  function handleMainTouchStart(e: React.TouchEvent<HTMLElement>) {
+    if (isFullHeightViewport || pullRefreshing) return;
+    const el = mainRef.current;
+    if (!el || el.scrollTop > 1 || e.touches.length !== 1) {
+      pullTouchStartRef.current = null;
+      return;
+    }
+    pullTouchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+
+  function handleMainTouchMove(e: React.TouchEvent<HTMLElement>) {
+    const start = pullTouchStartRef.current;
+    if (!start || isFullHeightViewport || pullRefreshing || e.touches.length !== 1) return;
+    const el = mainRef.current;
+    if (!el || el.scrollTop > 1) {
+      pullTouchStartRef.current = null;
+      if (pullDistance > 0) setPullDistance(0);
+      return;
+    }
+    const dx = Math.abs(e.touches[0].clientX - start.x);
+    const dy = e.touches[0].clientY - start.y;
+    if (dx > dy && dy < 18) {
+      pullTouchStartRef.current = null;
+      if (pullDistance > 0) setPullDistance(0);
+      return;
+    }
+    if (dy > 8) {
+      setPullDistance(Math.min(76, Math.round((dy - 8) * 0.45)));
+    } else if (pullDistance > 0) {
+      setPullDistance(0);
+    }
+  }
+
+  function handleMainTouchEnd() {
+    pullTouchStartRef.current = null;
+    if (pullDistance >= 46 && !pullRefreshing) {
+      setPullRefreshing(true);
+      setPullDistance(50);
+      window.dispatchEvent(new CustomEvent('lm:pull-refresh', { detail: { tab: activeTab } }));
+      window.setTimeout(() => {
+        setPullRefreshing(false);
+        setPullDistance(0);
+      }, 650);
+    } else if (pullDistance > 0) {
+      setPullDistance(0);
+    }
+  }
+
+  function scrollMainToTop() {
+    mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setBottomDockHidden(false);
+  }
 
   return (
     <div
@@ -715,6 +776,10 @@ export function AppShell({
       <main
         ref={mainRef}
         onScroll={handleMainScroll}
+        onTouchStart={handleMainTouchStart}
+        onTouchMove={handleMainTouchMove}
+        onTouchEnd={handleMainTouchEnd}
+        onTouchCancel={handleMainTouchEnd}
         className={`flex-1 min-w-0 h-full max-w-full relative overflow-x-hidden ${
           activeTab === 'videos' || activeTab === 'live' ? 'bg-black' : 'bg-[#121212]'
         } ${
@@ -723,8 +788,44 @@ export function AppShell({
             : 'overflow-y-auto pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-0'
         }`}
       >
+        {(pullDistance > 8 || pullRefreshing) && !isFullHeightViewport && (
+          <div
+            style={{
+              transform: `translate3d(-50%, ${Math.max(8, pullDistance - 24)}px, 0)`,
+              opacity: Math.min(1, pullDistance / 36),
+            }}
+            className="pointer-events-none fixed top-2 left-1/2 z-50 px-3 py-1.5 rounded-full bg-[#191922]/95 border border-white/[0.14] text-white shadow-xl flex items-center gap-2 text-xs font-semibold"
+          >
+            <RotateCw className={`w-3.5 h-3.5 text-[#25F4EE] ${pullRefreshing ? 'animate-spin' : ''}`} />
+            <span>{pullRefreshing ? (lang === 'en' ? 'Refreshing...' : 'جارٍ التحديث...') : pullDistance >= 46 ? (lang === 'en' ? 'Release to refresh' : 'اترك للتحديث') : (lang === 'en' ? 'Pull to refresh' : 'اسحب للتحديث')}</span>
+          </div>
+        )}
         {children}
       </main>
+
+      {/* Community Scroll-to-Top Floating Orb (Shown cleanly when bottom bar hides or deep scroll) */}
+      <AnimatePresence>
+        {activeTab === 'social' && !composerFocused && (bottomDockHidden || mainScrolledDeep) && (
+          <motion.button
+            key="community-scroll-top"
+            type="button"
+            initial={{ opacity: 0, y: 18, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 18, scale: 0.92 }}
+            transition={{ duration: 0.18 }}
+            onClick={scrollMainToTop}
+            style={{
+              bottom: 'max(18px, calc(env(safe-area-inset-bottom) + 14px))',
+            }}
+            className={`fixed left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-full bg-[#17171F]/95 hover:bg-[#1E1E28] border border-white/[0.14] text-white shadow-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+              !bottomDockHidden ? 'hidden md:flex' : 'flex'
+            }`}
+          >
+            <ArrowUp className="w-3.5 h-3.5 text-[#25F4EE]" />
+            <span>{lang === 'en' ? 'Back to top' : 'الرجوع للأعلى'}</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {/* 2026 MOBILE BOTTOM DOCK: Safe-Area Lifted Above Phone Nav Bar + Instant 180ms GPU Slide! */}
       <AnimatePresence>

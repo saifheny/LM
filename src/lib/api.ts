@@ -163,6 +163,35 @@ export async function apiPost<T = Record<string, unknown>>(path: string, body?: 
   });
 }
 
+const MAX_MEDIA_DURATION_SEC = 61.5;
+
+async function readBrowserMediaDurationSec(file: File): Promise<number | null> {
+  if (typeof document === 'undefined') return null;
+  const isVideo = /^video\//i.test(file.type);
+  const isAudio = /^audio\//i.test(file.type);
+  if (!isVideo && !isAudio) return null;
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement(isVideo ? 'video' : 'audio');
+    el.preload = 'metadata';
+    const done = (val: number | null) => {
+      window.clearTimeout(timer);
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      el.removeAttribute('src');
+      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => done(null), 1800);
+    el.onloadedmetadata = () => {
+      const d = el.duration;
+      done(Number.isFinite(d) && d > 0 ? d : null);
+    };
+    el.onerror = () => done(null);
+    el.src = url;
+  });
+}
+
 export async function uploadFile(
   file: File,
   context: UploadContext = 'general'
@@ -187,6 +216,13 @@ export async function uploadFile(
   if (file.size > policy.maxBytes) {
     const maxMb = Math.round(policy.maxBytes / MB);
     throw new Error(`حجم الملف يتجاوز الحد المسموح (${maxMb}MB).`);
+  }
+
+  if (context !== 'general' && (/^video\//i.test(file.type) || /^audio\//i.test(file.type))) {
+    const mediaDur = await readBrowserMediaDurationSec(file);
+    if (mediaDur !== null && mediaDur > MAX_MEDIA_DURATION_SEC) {
+      throw new Error('الحد الأقصى للملف الصوتي أو الفيديو هو 60 ثانية (دقيقة واحدة) فقط.');
+    }
   }
 
   const form = new FormData();

@@ -209,6 +209,9 @@ export function SocialView({
   const [musicLibrary, setMusicLibrary] = useState<LicensedMusicTrack[]>([]);
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   const [musicMoodFilter, setMusicMoodFilter] = useState<string>('all');
+  const [musicSearchQuery, setMusicSearchQuery] = useState('');
+  const [musicSearchResults, setMusicSearchResults] = useState<LicensedMusicTrack[] | null>(null);
+  const [musicSearching, setMusicSearching] = useState(false);
   const [selectedMusic, setSelectedMusic] = useState<{ url: string; title: string } | null>(null);
   const [customAudioTitle, setCustomAudioTitle] = useState('');
   const [trendingHashtags, setTrendingHashtags] = useState<string[]>(['#LM', '#القاهرة', '#تصوير', '#تقنية', '#موسيقى']);
@@ -320,6 +323,7 @@ export function SocialView({
   const [recordingPostId, setRecordingPostId] = useState<string | null>(null);
   const [submittingCommentPost, setSubmittingCommentPost] = useState<string | null>(null);
   const [aiTypingPostId, setAiTypingPostId] = useState<string | null>(null);
+  const [aiTypingParentByPost, setAiTypingParentByPost] = useState<Record<string, string | null>>({});
   const [doubleTapPostId, setDoubleTapPostId] = useState<string | null>(null);
 
   // Live @mention autocomplete query in Post Composer
@@ -385,6 +389,15 @@ export function SocialView({
   }, [loadFeed, activeHashtag]);
 
   useEffect(() => {
+    const onPullRefresh = () => {
+      void loadFeed();
+      setHasPendingNewPosts(false);
+    };
+    window.addEventListener('lm:pull-refresh', onPullRefresh);
+    return () => window.removeEventListener('lm:pull-refresh', onPullRefresh);
+  }, [loadFeed]);
+
+  useEffect(() => {
     try {
       const staged = localStorage.getItem('lm_social_reused_audio');
       if (staged) {
@@ -421,6 +434,41 @@ export function SocialView({
       })
       .catch(() => {});
   }, [loadMusicLibrary]);
+
+  // Debounced live $0 Arabic & Foreign Song Search inside Music Picker
+  useEffect(() => {
+    if (!musicPickerOpen) return;
+    const q = musicSearchQuery.trim();
+    if (!q) {
+      setMusicSearchResults(null);
+      setMusicSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setMusicSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const cat =
+          musicMoodFilter === 'أغاني عربية'
+            ? 'arabic'
+            : musicMoodFilter === 'أغاني أجنبية'
+              ? 'foreign'
+              : 'all';
+        const res = await apiGet<{ ok: boolean; tracks: LicensedMusicTrack[] }>(
+          `/api/music/search?q=${encodeURIComponent(q)}&category=${cat}`
+        );
+        if (!cancelled) setMusicSearchResults(res.tracks || []);
+      } catch {
+        if (!cancelled) setMusicSearchResults([]);
+      } finally {
+        if (!cancelled) setMusicSearching(false);
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [musicPickerOpen, musicSearchQuery, musicMoodFilter]);
 
   useEffect(() => {
     return () => {
@@ -1395,16 +1443,22 @@ export function SocialView({
       /^(\/ai|-ai|\/|@(lm\s*ai|ai))/i.test(text);
     const cleanedText = text.replace(/^(\/ai|-ai|\/)\s*/i, '').trim() || text;
 
+    const existingList = commentsByPost[postId] || [];
+    const parentRowObj = parent ? existingList.find(x => x.id === parent.id) : null;
+    const rootParentId = parentRowObj?.parentId || parent?.id || null;
+    const tempId = `tmp_pc_${Date.now()}`;
+    const typingSlotId = invokeAi ? rootParentId || tempId : null;
+
     // 1. Immediately clear draft & show the user's comment optimistically (0ms feedback!)
     setReplyDraftForPost(postId, '');
     setReplyParentByPost(prev => ({ ...prev, [postId]: null }));
     setReplyAiModeByPost(prev => ({ ...prev, [postId]: false }));
 
     const tempComment: PostCommentItem = {
-      id: `tmp_pc_${Date.now()}`,
+      id: tempId,
       postId,
       userId: user.id,
-      parentId: parent?.id || null,
+      parentId: rootParentId,
       displayName: user.displayName,
       username: user.username,
       avatarColor: user.avatarColor,
@@ -1419,12 +1473,18 @@ export function SocialView({
       createdAt: 'الآن',
     };
     setCommentsByPost(prev => ({ ...prev, [postId]: [...(prev[postId] || []), tempComment] }));
+    if (rootParentId) {
+      setExpandedReplyCounts(prev => ({ ...prev, [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24) }));
+    }
 
     setSubmittingCommentPost(postId);
-    if (invokeAi) setAiTypingPostId(postId);
+    if (invokeAi) {
+      setAiTypingPostId(postId);
+      setAiTypingParentByPost(prev => ({ ...prev, [postId]: typingSlotId }));
+    }
 
     try {
-      await apiPost(`/api/posts/${postId}/comments`, {
+      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(`/api/posts/${postId}/comments`, {
         userId: user.id,
         content: cleanedText,
         parentId: parent?.id || null,
@@ -1434,12 +1494,17 @@ export function SocialView({
       const res = await apiGet<{ ok: boolean; comments: PostCommentItem[] }>(`/api/posts/${postId}/comments`);
       setCommentsByPost(prev => ({ ...prev, [postId]: res.comments }));
       setPosts(prev => prev.map(p => (p.id === postId ? { ...p, commentsCount: res.comments.length } : p)));
+      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
+      if (autoExpandKey && invokeAi) {
+        setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
+      }
     } catch {
       const res = await apiGet<{ ok: boolean; comments: PostCommentItem[] }>(`/api/posts/${postId}/comments`).catch(() => null);
       if (res) setCommentsByPost(prev => ({ ...prev, [postId]: res.comments }));
     } finally {
       setSubmittingCommentPost(null);
       setAiTypingPostId(cur => (cur === postId ? null : cur));
+      setAiTypingParentByPost(prev => ({ ...prev, [postId]: null }));
     }
   }
 
@@ -1448,13 +1513,47 @@ export function SocialView({
     const parent = replyParentByPost[postId];
     const invokeAi = Boolean(replyAiModeByPost[postId]) || Boolean(parent?.isAi);
 
+    const existingList = commentsByPost[postId] || [];
+    const parentRowObj = parent ? existingList.find(x => x.id === parent.id) : null;
+    const rootParentId = parentRowObj?.parentId || parent?.id || null;
+    const tempId = `tmp_pc_${Date.now()}`;
+    const localAudioUrl = URL.createObjectURL(file);
+    const typingSlotId = invokeAi ? rootParentId || tempId : null;
+
     setReplyParentByPost(prev => ({ ...prev, [postId]: null }));
     setReplyAiModeByPost(prev => ({ ...prev, [postId]: false }));
-    if (invokeAi) setAiTypingPostId(postId);
+
+    const tempComment: PostCommentItem = {
+      id: tempId,
+      postId,
+      userId: user.id,
+      parentId: rootParentId,
+      displayName: user.displayName,
+      username: user.username,
+      avatarColor: user.avatarColor,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl,
+      verified: user.verified,
+      aiSummoned: invokeAi,
+      content: '',
+      audioUrl: localAudioUrl,
+      audioDurationSec: durationSec,
+      transcript: liveTranscript || null,
+      createdAt: 'الآن',
+    };
+    setCommentsByPost(prev => ({ ...prev, [postId]: [...(prev[postId] || []), tempComment] }));
+    if (rootParentId) {
+      setExpandedReplyCounts(prev => ({ ...prev, [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24) }));
+    }
+
+    if (invokeAi) {
+      setAiTypingPostId(postId);
+      setAiTypingParentByPost(prev => ({ ...prev, [postId]: typingSlotId }));
+    }
 
     try {
       const up = await apiUploadFile(file, 'voice');
-      await apiPost(`/api/posts/${postId}/comments`, {
+      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(`/api/posts/${postId}/comments`, {
         userId: user.id,
         content: '',
         parentId: parent?.id || null,
@@ -1466,8 +1565,20 @@ export function SocialView({
       const res = await apiGet<{ ok: boolean; comments: PostCommentItem[] }>(`/api/posts/${postId}/comments`);
       setCommentsByPost(prev => ({ ...prev, [postId]: res.comments }));
       setPosts(prev => prev.map(p => (p.id === postId ? { ...p, commentsCount: res.comments.length } : p)));
+      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
+      if (autoExpandKey && invokeAi) {
+        setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
+      }
+    } catch (err) {
+      setCommentsByPost(prev => ({
+        ...prev,
+        [postId]: (prev[postId] || []).filter(c => c.id !== tempId),
+      }));
+      notifyUploadError(err);
     } finally {
+      try { URL.revokeObjectURL(localAudioUrl); } catch { /* ignore */ }
       setAiTypingPostId(cur => (cur === postId ? null : cur));
+      setAiTypingParentByPost(prev => ({ ...prev, [postId]: null }));
     }
   }
 
@@ -2632,13 +2743,13 @@ export function SocialView({
                                 </div>
                               </div>
 
-                              {replies.length > 0 && (() => {
+                              {(replies.length > 0 || (aiTypingPostId === post.id && aiTypingParentByPost[post.id] === c.id)) && (() => {
                                 const defaultPreview = replies.length > 1 ? 1 : 0;
                                 const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                                 const visibleReplies = replies.slice(0, shownCount);
                                 const remainingReplies = replies.length - shownCount;
                                 return (
-                                <div className="ms-3.5 ps-3.5 border-s border-white/[0.12] space-y-2.5">
+                                <div onClick={e => e.stopPropagation()} className="ms-3.5 ps-3.5 border-s border-white/[0.12] space-y-2.5">
                                   {visibleReplies.map(rep => (
                                     <div key={rep.id} className="flex gap-2">
                                       {rep.isAi ? (
@@ -2787,6 +2898,20 @@ export function SocialView({
                                       </div>
                                     </div>
                                   ))}
+                                  {aiTypingPostId === post.id && aiTypingParentByPost[post.id] === c.id && (
+                                    <div className="flex items-center gap-2 py-1">
+                                      <UserAvatar initials="AI" avatarUrl={null} size={22} />
+                                      <div className="px-3 py-1 rounded-2xl bg-[#15151C] border border-white/[0.13] text-[11.5px] text-[#D4D4D8] flex items-center gap-2">
+                                        <Sparkles className="w-3 h-3 text-white animate-pulse" />
+                                        <span>LM AI يكتب الآن</span>
+                                        <span className="inline-flex items-center gap-1">
+                                          <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:0ms]" />
+                                          <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:140ms]" />
+                                          <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:280ms]" />
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
                                   <div className="flex items-center gap-3 pt-0.5">
                                     {remainingReplies > 0 && (
                                       <button
@@ -2830,8 +2955,8 @@ export function SocialView({
                         })
                         )}
 
-                        {/* Live LM AI Typing Indicator inside Community Comments */}
-                        {aiTypingPostId === post.id && (
+                        {/* Live LM AI Typing Indicator inside Community Comments (top-level only) */}
+                        {aiTypingPostId === post.id && !aiTypingParentByPost[post.id] && (
                           <div className="flex items-center gap-2.5 ps-3 py-1.5">
                             <UserAvatar initials="AI" avatarUrl={null} size={24} />
                             <div className="px-3 py-1.5 rounded-2xl bg-[#15151C] border border-white/[0.13] text-xs text-[#D4D4D8] flex items-center gap-2">
@@ -2847,7 +2972,7 @@ export function SocialView({
                         )}
 
                         {/* Unified Floating Comment Composer */}
-                        <div className="pt-1 flex flex-col gap-2">
+                        <div onClick={e => e.stopPropagation()} className="pt-1 flex flex-col gap-2">
                           {/* Compact Side-Aligned Reply Banner */}
                           {replyParentByPost[post.id] && (
                             <div className="w-fit max-w-[290px] self-start rounded-2xl bg-[#15151C]/95 backdrop-blur-xl border border-white/[0.11] px-3 py-1.5 flex items-center gap-2.5 shadow-md">
@@ -3019,10 +3144,7 @@ export function SocialView({
             </header>
 
             {/* Scrollable Stage: OPEN BORDERLESS POST ON TOP + OPEN BORDERLESS COMMENTS BELOW */}
-            <div
-              onClick={() => setExpandedReplyCounts({})}
-              className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28"
-            >
+            <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28">
               <div className="max-w-[660px] mx-auto space-y-4">
                 {!dPost ? (
                   <div className="py-6">
@@ -3476,7 +3598,7 @@ export function SocialView({
                                     )}
                                   </div>
 
-                                  {replies.length > 0 && (() => {
+                                  {(replies.length > 0 || (aiTypingPostId === dPost.id && aiTypingParentByPost[dPost.id] === c.id)) && (() => {
                                     const defaultPreview = replies.length > 1 ? 1 : 0;
                                     const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                                     const visibleReplies = replies.slice(0, shownCount);
@@ -3563,6 +3685,15 @@ export function SocialView({
                                           </div>
                                         </div>
                                       ))}
+                                      {aiTypingPostId === dPost.id && aiTypingParentByPost[dPost.id] === c.id && (
+                                        <div className="flex items-center gap-2 py-1">
+                                          <UserAvatar initials="AI" avatarUrl={null} size={24} />
+                                          <div className="px-3 py-1.5 rounded-2xl bg-[#17212B] border border-white/[0.14] text-xs text-[#E2EEFF] flex items-center gap-2">
+                                            <Sparkles className="w-3 h-3 text-white animate-pulse" />
+                                            <span>LM AI يكتب الآن...</span>
+                                          </div>
+                                        </div>
+                                      )}
                                       <div className="flex items-center gap-3 pt-0.5">
                                         {remainingReplies > 0 && (
                                           <button
@@ -3608,7 +3739,7 @@ export function SocialView({
                         })
                       )}
 
-                      {aiTypingPostId === dPost.id && (
+                      {aiTypingPostId === dPost.id && !aiTypingParentByPost[dPost.id] && (
                         <div className="flex items-center gap-2.5 py-1.5">
                           <UserAvatar initials="AI" avatarUrl={null} size={28} />
                           <div className="px-3.5 py-2 rounded-2xl bg-[#17212B] border border-[#7C5CFF]/30 text-xs text-[#E2EEFF] flex items-center gap-2">
@@ -4517,19 +4648,49 @@ export function SocialView({
                 </div>
               )}
 
-              {/* Mood Filter Pills */}
+              {/* Music Search + Arabic & Foreign Songs + Mood Filter Pills */}
               {(() => {
                 const userTracks = musicLibrary.filter(tr => tr.isUserTrack);
-                const moods = Array.from(new Set(musicLibrary.filter(tr => !tr.isUserTrack).map(tr => tr.mood)));
+                const moods = Array.from(
+                  new Set(musicLibrary.filter(tr => !tr.isUserTrack).map(tr => tr.mood))
+                ).sort((a, b) => {
+                  const rank = (m: string) => (m === 'أغاني عربية' ? 0 : m === 'أغاني أجنبية' ? 1 : 2);
+                  return rank(a) - rank(b);
+                });
+                const activeList = musicSearchQuery.trim() && musicSearchResults !== null ? musicSearchResults : musicLibrary;
                 const filteredTracks =
-                  musicMoodFilter === 'all'
-                    ? musicLibrary
-                    : musicMoodFilter === 'mine'
-                      ? userTracks
-                      : musicLibrary.filter(tr => !tr.isUserTrack && tr.mood === musicMoodFilter);
+                  musicSearchQuery.trim()
+                    ? activeList
+                    : musicMoodFilter === 'all'
+                      ? activeList
+                      : musicMoodFilter === 'mine'
+                        ? userTracks
+                        : activeList.filter(tr => !tr.isUserTrack && tr.mood === musicMoodFilter);
 
                 return (
                   <>
+                    <div className="flex items-center gap-2 rounded-full bg-white/[0.06] border border-white/[0.1] focus-within:border-[#25F4EE]/60 px-3 py-1.5">
+                      <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
+                      <input
+                        value={musicSearchQuery}
+                        onChange={e => setMusicSearchQuery(e.target.value)}
+                        placeholder={lang === 'en' ? 'Search Arabic or English songs / artists...' : 'ابحث عن أغنية عربية أو أجنبية أو فنان...'}
+                        className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
+                      />
+                      {musicSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMusicSearchQuery('');
+                            setMusicSearchResults(null);
+                          }}
+                          className="text-[#8E8E93] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       <button
                         type="button"
@@ -4572,7 +4733,11 @@ export function SocialView({
                     </div>
 
                     <div className="space-y-1.5">
-                      {filteredTracks.map(track => {
+                      {musicSearching ? (
+                        <div className="py-6 text-center text-xs text-[#8E8E93]">جارٍ البحث عن الأغاني...</div>
+                      ) : filteredTracks.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-[#8E8E93]">لا توجد نتائج مطابقة — جرّب اسم فنان أو أغنية أخرى.</div>
+                      ) : filteredTracks.map(track => {
                         const isPreviewing = previewingMusicUrl === track.url;
                         const isChosen = selectedMusic?.url === track.url;
                         const accent = track.accent || (track.isUserTrack ? '#34D399' : '#FBBF24');
@@ -4591,15 +4756,20 @@ export function SocialView({
                               type="button"
                               onClick={() => togglePreviewTrack(track.url)}
                               style={isPreviewing ? { backgroundColor: accent, color: '#0A0A0C' } : undefined}
-                              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                              className={`relative w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                                 isPreviewing ? '' : 'bg-white/[0.08] text-white hover:bg-white/[0.16]'
                               }`}
                             >
-                              {isPreviewing ? (
-                                <Pause className="w-4 h-4" />
-                              ) : (
-                                <Play className="w-4 h-4 fill-current" />
+                              {track.artworkUrl && !isPreviewing && (
+                                <img src={track.artworkUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-55" />
                               )}
+                              <span className="relative z-10 flex items-center justify-center">
+                                {isPreviewing ? (
+                                  <Pause className="w-4 h-4" />
+                                ) : (
+                                  <Play className="w-4 h-4 fill-current" />
+                                )}
+                              </span>
                             </button>
 
                             <div className="flex-1 min-w-0">

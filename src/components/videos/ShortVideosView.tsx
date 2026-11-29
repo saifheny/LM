@@ -243,6 +243,7 @@ export function ShortVideosView({
   const [expandedReplyCounts, setExpandedReplyCounts] = useState<Record<string, number>>({});
   const [aiMode, setAiMode] = useState(false);
   const [aiTyping, setAiTyping] = useState(false);
+  const [aiTypingParentId, setAiTypingParentId] = useState<string | null>(null);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
 
@@ -301,7 +302,7 @@ export function ShortVideosView({
   // Full-Screen 2-Step TikTok Creator Studio (Step 1: Camera + Gallery Picker -> Step 2: Unified Caption Publish Screen)
   const [uploadOpen, setUploadOpen] = useState(false);
   const [studioStep, setStudioStep] = useState<'capture' | 'publish'>('capture');
-  const [studioDurationSec, setStudioDurationSec] = useState<15 | 60 | 180>(60);
+  const [studioDurationSec, setStudioDurationSec] = useState<15 | 60>(60);
   const [studioOrientation, setStudioOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [studioCountdownSec, setStudioCountdownSec] = useState<0 | 3 | 10>(0);
@@ -840,18 +841,25 @@ export function ShortVideosView({
     const activeReply = replyTo;
     const shouldInvokeAi = aiMode || Boolean(activeReply?.isAi) || /^(\/ai|-ai|\/|@(lm\s*ai|ai))/i.test(raw);
     const vidId = drawerVideo.id;
+    const existingReplyRow = activeReply ? comments.find(x => x.id === activeReply.id) : null;
+    const rootParentId = existingReplyRow?.parentId || activeReply?.id || null;
+    const tempId = `tmp_vc_${Date.now()}`;
+    const typingSlotId = shouldInvokeAi ? rootParentId || tempId : null;
 
     setCommentDraft('');
     setReplyTo(null);
     setAiMode(false);
     setSubmittingComment(true);
-    if (shouldInvokeAi) setAiTyping(true);
+    if (shouldInvokeAi) {
+      setAiTyping(true);
+      setAiTypingParentId(typingSlotId);
+    }
 
     const tempComment: VideoCommentItem = {
-      id: `tmp_vc_${Date.now()}`,
+      id: tempId,
       videoId: vidId,
       userId: user.id,
-      parentId: activeReply?.id || null,
+      parentId: rootParentId,
       displayName: user.displayName,
       username: user.username,
       avatarColor: user.avatarColor,
@@ -868,9 +876,12 @@ export function ShortVideosView({
       createdAt: 'الآن',
     };
     setComments(prev => [...prev, tempComment]);
+    if (rootParentId) {
+      setExpandedReplyCounts(prev => ({ ...prev, [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24) }));
+    }
 
     try {
-      await apiPost(`/api/videos/${vidId}/comments`, {
+      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(`/api/videos/${vidId}/comments`, {
         userId: user.id,
         content: cleaned,
         parentId: activeReply?.id || null,
@@ -879,9 +890,14 @@ export function ShortVideosView({
       const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(`/api/videos/${vidId}/comments?userId=${user.id}`);
       setComments(res.comments);
       setVideos(prev => prev.map(v => (v.id === vidId ? { ...v, commentsCount: res.comments.length } : v)));
+      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
+      if (autoExpandKey && shouldInvokeAi) {
+        setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
+      }
     } finally {
       setSubmittingComment(false);
       setAiTyping(false);
+      setAiTypingParentId(null);
     }
   }
 
@@ -891,14 +907,47 @@ export function ShortVideosView({
     const activeReply = replyTo;
     const shouldInvokeAi = aiMode || Boolean(activeReply?.isAi);
     const vidId = drawerVideo.id;
+    const existingReplyRow = activeReply ? comments.find(x => x.id === activeReply.id) : null;
+    const rootParentId = existingReplyRow?.parentId || activeReply?.id || null;
+    const tempId = `tmp_vc_${Date.now()}`;
+    const localAudioUrl = URL.createObjectURL(file);
+    const typingSlotId = shouldInvokeAi ? rootParentId || tempId : null;
 
     setReplyTo(null);
     setAiMode(false);
-    if (shouldInvokeAi) setAiTyping(true);
+    if (shouldInvokeAi) {
+      setAiTyping(true);
+      setAiTypingParentId(typingSlotId);
+    }
+
+    const tempComment: VideoCommentItem = {
+      id: tempId,
+      videoId: vidId,
+      userId: user.id,
+      parentId: rootParentId,
+      displayName: user.displayName,
+      username: user.username,
+      avatarColor: user.avatarColor,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl,
+      verified: user.verified,
+      aiSummoned: shouldInvokeAi,
+      content: '',
+      audioUrl: localAudioUrl,
+      audioDurationSec: durationSec,
+      transcript: liveTranscript || null,
+      likesCount: 0,
+      likedByMe: false,
+      createdAt: 'الآن',
+    };
+    setComments(prev => [...prev, tempComment]);
+    if (rootParentId) {
+      setExpandedReplyCounts(prev => ({ ...prev, [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24) }));
+    }
 
     try {
       const up = await apiUploadFile(file, 'voice');
-      await apiPost(`/api/videos/${vidId}/comments`, {
+      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(`/api/videos/${vidId}/comments`, {
         userId: user.id,
         content: '',
         parentId: activeReply?.id || null,
@@ -910,8 +959,17 @@ export function ShortVideosView({
       const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(`/api/videos/${vidId}/comments?userId=${user.id}`);
       setComments(res.comments);
       setVideos(prev => prev.map(v => (v.id === vidId ? { ...v, commentsCount: res.comments.length } : v)));
+      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
+      if (autoExpandKey && shouldInvokeAi) {
+        setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
+      }
+    } catch (err) {
+      setComments(prev => prev.filter(c => c.id !== tempId));
+      showToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة الصوتية.');
     } finally {
+      try { URL.revokeObjectURL(localAudioUrl); } catch { /* ignore */ }
       setAiTyping(false);
+      setAiTypingParentId(null);
     }
   }
 
@@ -992,6 +1050,9 @@ export function ShortVideosView({
         setUploadedPosterUrl(upThumb.url);
       }
     } catch (err) {
+      setStudioStep('capture');
+      setLocalPreviewUrl(null);
+      try { URL.revokeObjectURL(previewObj); } catch { /* ignore */ }
       showToast(err instanceof Error ? err.message : 'تعذر رفع الفيديو.');
     } finally {
       setUploadingVideo(false);
@@ -1779,8 +1840,8 @@ export function ShortVideosView({
                   }}
                   className="flex flex-col items-center gap-1.5 shrink-0 w-14 cursor-pointer"
                 >
-                  <div className="w-11 h-11 rounded-full bg-[#FB7185]/16 hover:bg-[#FB7185]/26 text-[#FDA4AF] border border-[#FB7185]/30 flex items-center justify-center transition-colors">
-                    <Flag className="w-4 h-4" strokeWidth={2} />
+                  <div className="w-12 h-12 rounded-full bg-[#FB7185]/16 hover:bg-[#FB7185]/26 text-[#FDA4AF] border border-[#FB7185]/30 flex items-center justify-center transition-colors">
+                    <Flag className="w-5 h-5" strokeWidth={2} />
                   </div>
                   <span className="text-[10.5px] text-[#FDA4AF] truncate w-full text-center">{t(lang, 'report')}</span>
                 </button>
@@ -2094,7 +2155,7 @@ export function ShortVideosView({
                       </button>
                     </div>
 
-                    {sub.length > 0 && (() => {
+                    {(sub.length > 0 || (aiTyping && aiTypingParentId === c.id)) && (() => {
                       const defaultPreview = sub.length > 1 ? 1 : 0;
                       const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                       const visibleSub = sub.slice(0, shownCount);
@@ -2299,6 +2360,20 @@ export function ShortVideosView({
                             </div>
                           </div>
                         ))}
+                        {aiTyping && aiTypingParentId === c.id && (
+                          <div className="flex items-center gap-2 py-1">
+                            <UserAvatar initials="AI" avatarUrl={null} size={22} />
+                            <div className="px-3 py-1 rounded-2xl bg-[#181820] border border-white/[0.13] text-[11.5px] text-[#D4D4D8] flex items-center gap-2">
+                              <Sparkles className="w-3 h-3 text-white animate-pulse" />
+                              <span>LM AI يكتب الآن</span>
+                              <span className="inline-flex items-center gap-1">
+                                <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:0ms]" />
+                                <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:140ms]" />
+                                <span className="w-1 h-1 rounded-full bg-white/75 animate-bounce [animation-delay:280ms]" />
+                              </span>
+                            </div>
+                          </div>
+                        )}
                         <div className="flex items-center gap-3 pt-0.5">
                           {remainingSub > 0 && (
                             <button
@@ -2342,8 +2417,8 @@ export function ShortVideosView({
               })
               )}
 
-              {/* Live LM AI Typing Indicator inside Pulse Comments */}
-              {aiTyping && (
+              {/* Live LM AI Typing Indicator inside Pulse Comments (when top-level without parent) */}
+              {aiTyping && !aiTypingParentId && (
                 <div className="flex items-center gap-2.5 ps-2 py-1">
                   <UserAvatar initials="AI" avatarUrl={null} size={24} />
                   <div className="px-3 py-1.5 rounded-2xl bg-[#181820] border border-white/[0.13] text-xs text-[#D4D4D8] flex items-center gap-2">
@@ -2617,9 +2692,9 @@ export function ShortVideosView({
                   </div>
                 )}
 
-                {/* Duration Selector */}
+                {/* Duration Selector (Strict 1-Minute Max) */}
                 <div className="flex items-center justify-center gap-6 text-xs font-bold">
-                  {([15, 60, 180] as const).map(sec => (
+                  {([15, 60] as const).map(sec => (
                     <button
                       key={sec}
                       type="button"
@@ -2629,7 +2704,7 @@ export function ShortVideosView({
                         studioDurationSec === sec ? 'text-white border-b-2 border-[#FE2C55]' : 'text-white/55 hover:text-white/85'
                       }`}
                     >
-                      {sec === 180 ? '3m' : `${sec}s`}
+                      {`${sec}s`}
                     </button>
                   ))}
                 </div>

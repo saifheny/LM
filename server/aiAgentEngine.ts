@@ -504,11 +504,14 @@ export async function preAnalyzeVideoMediaAndAudio(videoId: string): Promise<voi
     if (!row) return;
 
     const audioSrc = row.audio_url || row.video_url;
-    if (audioSrc && !row.audio_transcript && /\.(mp3|wav|ogg|webm|m4a)(\?|$)/i.test(audioSrc)) {
+    if (audioSrc && !row.audio_transcript && /\.(mp3|wav|ogg|webm|m4a|mp4)(\?|$)/i.test(audioSrc)) {
       const tr = await transcribeAudioSmart(audioSrc);
       if (tr?.transcript) {
         db.prepare('UPDATE short_videos SET audio_transcript = ? WHERE id = ?').run(tr.transcript, videoId);
       }
+    }
+    if (audioSrc) {
+      await identifySongSmart(audioSrc);
     }
 
     if (row.poster_url && !row.video_summary) {
@@ -710,6 +713,162 @@ export function getTop5TrendingHashtags(): string[] {
     if (!ranked.some(x => x.toLowerCase() === d.toLowerCase())) ranked.push(d);
   }
   return ranked.slice(0, 5);
+}
+
+/**
+ * Detects pure courtesy / closing follow-up replies (e.g. "شكراً", "تمام", "تسلم", "Thanks")
+ * so AI replies politely in one short line WITHOUT repeating previous post/song summaries.
+ */
+export function isPureCourtesyClosing(rawText: string): boolean {
+  const clean = rawText
+    .replace(/@(lm\s*ai|ai|lm)/gi, '')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[!.,،؛…~()\[\]"'❤️🙏👍👏✨🔥😊🤝💯]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (!clean || clean.includes('?') || clean.includes('؟')) return false;
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length > 5) return false;
+  const rx = /^(شكرا|شكراً|الف شكر|ألف شكر|متشكر|مشكور|تسلم|تسلمي|تسلم ايدك|يسلمو|جزاك الله خيرا|ربنا يخليك|يعطيك العافية|العفو|تمام|تم|ماشي|حاضر|اوك|اوكي|اوكيه|أوكي|طيب|خلاص|كفاية|بالتوفيق|thanks|thank you|thx|ty|ok|okay|got it|cool|great|nice|bye|done)(\s+(جدا|جداً|اوي|أوي|ليك|لك|يا\s+\S+|كثير|كثيرا|so much|very much|a lot))?$/i;
+  return rx.test(clean);
+}
+
+export function isAskingAboutComments(rawText: string): boolean {
+  return /(التعليق|التعليقات|تعليق|كومنت|الكومنتات|الردود|الناس\s+بتقول|رأي\s+الناس|مين\s+(?:علق|رد)|comment|comments|replies)/i.test(
+    rawText
+  );
+}
+
+export function isAskingAboutSong(rawText: string): boolean {
+  return /(أغنية|اغنية|الأغنية|الاغنية|موسيقى|الموسيقى|تراك|نغمة|لحن|مين\s+بيغني|مين\s+تغني|اسم\s+الصوت|الصوت\s+ده|song|music|track|singer|artist)/i.test(
+    rawText
+  );
+}
+
+/**
+ * Looks up public platform accounts mentioned by @username or name inside the user's question,
+ * returning a crisp structured digest (profile + bio + latest posts & Pulse videos).
+ */
+export function buildMentionedPlatformAccountsContext(queryText: string): string | null {
+  const cleaned = (queryText || '').trim();
+  if (!cleaned) return null;
+
+  const atHandles = Array.from(cleaned.matchAll(/@([A-Za-z0-9_.\-]{2,32})/g))
+    .map(m => m[1].toLowerCase())
+    .filter(h => h !== 'lm' && h !== 'ai' && h !== 'lm_ai' && h !== 'lmai');
+
+  const allUsers = db.prepare(`
+    SELECT id, username, display_name, display_name_en, bio, verified, COALESCE(is_ai_account, 0) AS is_ai_account
+    FROM users
+    WHERE id != 'lm_ai'
+    LIMIT 120
+  `).all() as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    display_name_en?: string | null;
+    bio?: string | null;
+    verified?: number;
+    is_ai_account?: number;
+  }>;
+
+  const normQuery = cleaned
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase();
+
+  const matches: typeof allUsers = [];
+  const seenIds = new Set<string>();
+
+  for (const u of allUsers) {
+    const uname = (u.username || '').toLowerCase();
+    const arName = (u.display_name || '')
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .toLowerCase()
+      .trim();
+    const enName = (u.display_name_en || '').toLowerCase().trim();
+    const firstWordAr = arName.split(/\s+/)[0] || '';
+    const firstWordEn = enName.split(/\s+/)[0] || '';
+
+    const handleHit = atHandles.some(h => h === uname);
+    const fullHit = (arName.length >= 3 && normQuery.includes(arName)) || (enName.length >= 3 && normQuery.includes(enName));
+    const firstHit =
+      /(حساب|صفحة|ملف|اكونت|أكونت|أكاونت|مين|ابحث|دور|شوف|بوستات|منشورات|فيديوهات|account|profile|about|who is)/i.test(
+        normQuery
+      ) &&
+      ((firstWordAr.length >= 3 && normQuery.includes(firstWordAr)) ||
+        (firstWordEn.length >= 3 && normQuery.includes(firstWordEn)) ||
+        (uname.length >= 3 && normQuery.includes(uname)));
+
+    if ((handleHit || fullHit || firstHit) && !seenIds.has(u.id)) {
+      seenIds.add(u.id);
+      matches.push(u);
+      if (matches.length >= 2) break;
+    }
+  }
+
+  if (matches.length === 0) return null;
+
+  const digests = matches.map(u => {
+    const followersCnt =
+      (db.prepare('SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?').get(u.id) as { cnt?: number })?.cnt || 0;
+    const recentPosts = db
+      .prepare('SELECT content, music_title, created_at FROM posts WHERE user_id = ? ORDER BY rowid DESC LIMIT 3')
+      .all(u.id) as Array<{ content?: string; music_title?: string | null; created_at?: string }>;
+    const recentVideos = db
+      .prepare('SELECT title, audio_title FROM short_videos WHERE user_id = ? ORDER BY rowid DESC LIMIT 2')
+      .all(u.id) as Array<{ title?: string; audio_title?: string | null }>;
+
+    const lines = [
+      `[ملخص حساب على منصة LM: ${u.display_name} (@${u.username})]`,
+      u.bio?.trim() ? `النبذة: ${u.bio.trim()}` : null,
+      `المتابعون: ${followersCnt}`,
+      recentPosts.length > 0
+        ? `أحدث منشوراته في المجتمع:\n${recentPosts
+            .map((p, idx) => `  ${idx + 1}. ${(p.content || '').trim().slice(0, 140) || (p.music_title ? `صوت: ${p.music_title}` : 'منشور وسائط')}`)
+            .join('\n')}`
+        : 'لا توجد له منشورات في المجتمع حتى الآن.',
+      recentVideos.length > 0
+        ? `أحدث فيديوهاته في نبض:\n${recentVideos.map((v, idx) => `  ${idx + 1}. ${(v.title || 'فيديو نبض').slice(0, 120)}`).join('\n')}`
+        : null,
+    ].filter(Boolean);
+
+    return lines.join('\n');
+  });
+
+  return digests.join('\n\n');
+}
+
+export function buildPostRecentCommentsContext(postId: string, excludeCommentId?: string): string | null {
+  const rows = db.prepare(`
+    SELECT c.id, c.user_id, c.content, c.transcript, c.likes_count, u.display_name
+    FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
+    WHERE c.post_id = ? ${excludeCommentId ? 'AND c.id != ?' : ''}
+    ORDER BY c.rowid DESC LIMIT 16
+  `).all(...(excludeCommentId ? [postId, excludeCommentId] : [postId])) as Array<{
+    user_id: string;
+    content?: string;
+    transcript?: string | null;
+    likes_count?: number;
+    display_name?: string;
+  }>;
+
+  if (rows.length === 0) return null;
+  const formatted = rows
+    .reverse()
+    .map(c => {
+      const who = c.user_id === 'lm_ai' ? 'LM AI' : c.display_name || 'مستخدم';
+      const body = (c.content || c.transcript || '').trim().slice(0, 200);
+      return body ? `- ${who}: ${body}` : null;
+    })
+    .filter(Boolean)
+    .join('\n');
+  return formatted ? `التعليقات الموجودة حاليًا على هذا المنشور:\n${formatted}` : null;
 }
 
 /**

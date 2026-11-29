@@ -29,7 +29,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
   switch (id) {
     case 'like':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_8px_rgba(37,99,235,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="5" y1="3" x2="28" y2="29" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#60A5FA" />
@@ -52,7 +52,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'love':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_4px_10px_rgba(254,44,85,0.5)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <radialGradient id={g1} cx="35%" cy="28%" r="72%">
               <stop offset="0%" stopColor="#FF758F" />
@@ -70,7 +70,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'haha':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(245,158,11,0.42)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <radialGradient id={g1} cx="36%" cy="26%" r="74%">
               <stop offset="0%" stopColor="#FEF08A" />
@@ -88,7 +88,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'fire':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_4px_10px_rgba(249,115,22,0.48)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="16" y1="3" x2="16" y2="29" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#FDE047" />
@@ -109,7 +109,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'wow':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(168,85,247,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <radialGradient id={g1} cx="35%" cy="28%" r="74%">
               <stop offset="0%" stopColor="#E9D5FF" />
@@ -128,7 +128,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'zap':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_4px_10px_rgba(37,244,238,0.44)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="8" y1="3" x2="24" y2="29" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#25F4EE" />
@@ -143,7 +143,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'sad':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(14,165,233,0.4)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <radialGradient id={g1} cx="35%" cy="28%" r="74%">
               <stop offset="0%" stopColor="#BAE6FD" />
@@ -161,7 +161,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'celebrate':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_4px_10px_rgba(251,191,36,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="4" y1="3" x2="28" y2="29" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#FDE047" />
@@ -179,7 +179,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'mindblown':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(45,212,191,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="6" y1="3" x2="26" y2="29" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#5EEAD4" />
@@ -197,7 +197,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
 
     case 'hundred':
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(244,63,94,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <linearGradient id={g1} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#FB7185" />
@@ -212,7 +212,7 @@ function SculptedReactionSvg({ id, size = 22 }: { id: string; size?: number }) {
     default:
       // support / care floating heart-spark
       return (
-        <svg width={size} height={size} viewBox="0 0 32 32" fill="none" className="drop-shadow-[0_3px_9px_rgba(251,113,133,0.45)]">
+        <svg width={size} height={size} viewBox="0 0 32 32" fill="none">
           <defs>
             <radialGradient id={g1} cx="35%" cy="28%" r="74%">
               <stop offset="0%" stopColor="#FDE047" />

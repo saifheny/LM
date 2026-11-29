@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import multer from 'multer';
 import { v4 as uuid } from 'uuid';
+import { parseFile } from 'music-metadata';
 
 import { db, DB_PATH, initDatabase, mapUserRow, loadProviderConfig, saveProviderConfig, UPLOADS_DIR } from './db.ts';
 import {
@@ -24,9 +25,15 @@ import { runLmAi, streamLmAi } from './aiGateway.ts';
 import {
   backfillAiCompanionsForHumans,
   buildFullPostContextForAi,
+  buildMentionedPlatformAccountsContext,
+  buildPostRecentCommentsContext,
   formatLmAudioTitle,
   generateHumanPersonaReplyForDmOrGroup,
   getTop5TrendingHashtags,
+  identifySongSmart,
+  isAskingAboutComments,
+  isAskingAboutSong,
+  isPureCourtesyClosing,
   preAnalyzePostMediaAndAudio,
   preAnalyzeVideoMediaAndAudio,
   preTranscribeUploadedAudio,
@@ -577,6 +584,31 @@ app.post('/api/upload', uploadLimiter, (req, res) => {
     }
 
     const safeFilename = path.basename(finalPath);
+
+    // Enforce strict 60-second (1 minute) cap for any audio or video upload!
+    if (
+      verdict.category === 'audio' ||
+      verdict.category === 'video' ||
+      uploadContext === 'voice' ||
+      uploadContext === 'music' ||
+      uploadContext === 'pulse_video'
+    ) {
+      const meta = await parseFile(finalPath, { duration: true }).catch(() => null);
+      const durSec = meta?.format?.duration;
+      if (typeof durSec === 'number' && Number.isFinite(durSec) && durSec > 61.5) {
+        try {
+          if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
+        } catch {
+          // ignore
+        }
+        return res.status(400).json({
+          ok: false,
+          error: 'الحد الأقصى للملف الصوتي أو الفيديو هو 60 ثانية (دقيقة واحدة) فقط.',
+          code: 'DURATION_EXCEEDED',
+        });
+      }
+    }
+
     const stored = await storeVerifiedMedia({
       filePath: finalPath,
       safeFilename,
@@ -1706,9 +1738,115 @@ app.get('/api/search', (req, res) => {
 });
 
 // ============================================================
-// LICENSED ROYALTY-FREE MUSIC, AI RECOMMENDATIONS, REPORTS & UNIFIED HASHTAGS
+// LICENSED ROYALTY-FREE MUSIC, FREE ITUNES AR/EN SONGS, AI RECOMMENDATIONS & REPORTS
 // ============================================================
-app.get('/api/music/library', (req, res) => {
+type MusicCatalogTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  mood: string;
+  category: 'studio' | 'arabic' | 'foreign' | 'user';
+  durationSec: number;
+  license: string;
+  accent: string;
+  artworkUrl?: string | null;
+  isUserTrack: boolean;
+  kind: 'voice' | 'upload' | 'studio' | 'catalog';
+  url: string;
+};
+
+const itunesMusicCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
+const ARABIC_CHAR_RX = /[\u0600-\u06FF]/;
+
+async function fetchItunesMusicFree(term: string, category: 'arabic' | 'foreign', limit = 12): Promise<MusicCatalogTrack[]> {
+  const cleanTerm = term.trim();
+  if (!cleanTerm) return [];
+  const cacheKey = `${category}::${cleanTerm.toLowerCase()}::${limit}`;
+  const hit = itunesMusicCache.get(cacheKey);
+  if (hit && hit.expiresAt > Date.now()) return hit.tracks;
+
+  try {
+    const country = category === 'arabic' ? 'EG' : 'US';
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTerm)}&media=music&entity=song&country=${country}&limit=${limit}`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    if (!resp.ok) return [];
+    const json = (await resp.json()) as {
+      results?: Array<{
+        trackId?: number;
+        trackName?: string;
+        artistName?: string;
+        primaryGenreName?: string;
+        previewUrl?: string;
+        artworkUrl100?: string;
+      }>;
+    };
+    const tracks: MusicCatalogTrack[] = (json.results || [])
+      .filter(r => r.previewUrl && /^https:\/\//i.test(r.previewUrl) && r.trackName)
+      .map(r => {
+        const isAr = category === 'arabic' || ARABIC_CHAR_RX.test(`${r.trackName} ${r.artistName || ''}`);
+        return {
+          id: `it_${r.trackId || uuid().slice(0, 8)}`,
+          title: String(r.trackName || 'أغنية').trim().slice(0, 80),
+          artist: String(r.artistName || (isAr ? 'موسيقى عربية' : 'Music')).trim().slice(0, 60),
+          mood: isAr ? 'أغاني عربية' : 'أغاني أجنبية',
+          category: isAr ? 'arabic' : 'foreign',
+          durationSec: 30,
+          license: 'Free Preview',
+          accent: isAr ? '#F59E0B' : '#38BDF8',
+          artworkUrl: r.artworkUrl100 || null,
+          isUserTrack: false,
+          kind: 'catalog',
+          url: String(r.previewUrl),
+        };
+      });
+    itunesMusicCache.set(cacheKey, { expiresAt: Date.now() + 15 * 60_000, tracks });
+    return tracks;
+  } catch {
+    return [];
+  }
+}
+
+async function getCuratedArabicAndForeignTracks(): Promise<MusicCatalogTrack[]> {
+  const [ar1, ar2, en1] = await Promise.all([
+    fetchItunesMusicFree('Amr Diab Tamally Maak', 'arabic', 6),
+    fetchItunesMusicFree('Sherine Fairuz Elissa', 'arabic', 6),
+    fetchItunesMusicFree('The Weeknd Coldplay Imagine Dragons', 'foreign', 8),
+  ]);
+  const seen = new Set<string>();
+  const merged: MusicCatalogTrack[] = [];
+  for (const t of [...ar1, ...ar2, ...en1]) {
+    if (seen.has(t.url)) continue;
+    seen.add(t.url);
+    merged.push(t);
+  }
+  return merged;
+}
+
+app.get('/api/music/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const catRaw = String(req.query.category || 'all').toLowerCase();
+  if (!q) {
+    const curated = await getCuratedArabicAndForeignTracks();
+    const filtered =
+      catRaw === 'arabic'
+        ? curated.filter(t => t.category === 'arabic')
+        : catRaw === 'foreign'
+          ? curated.filter(t => t.category === 'foreign')
+          : curated;
+    return res.json({ ok: true, tracks: filtered });
+  }
+  const preferAr = catRaw === 'arabic' || (catRaw !== 'foreign' && ARABIC_CHAR_RX.test(q));
+  const [arHits, enHits] = await Promise.all([
+    catRaw === 'foreign' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'arabic', 10),
+    catRaw === 'arabic' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'foreign', 10),
+  ]);
+  const ordered = preferAr ? [...arHits, ...enHits] : [...enHits, ...arHits];
+  const seen = new Set<string>();
+  const unique = ordered.filter(t => (seen.has(t.url) ? false : (seen.add(t.url), true)));
+  res.json({ ok: true, tracks: unique });
+});
+
+app.get('/api/music/library', async (req, res) => {
   const userId = String(req.query.userId || '');
   const userRows = (
     userId
@@ -1721,12 +1859,13 @@ app.get('/api/music/library', (req, res) => {
       : []
   ) as Array<Record<string, unknown>>;
 
-  const userTracks = userRows.map(r => ({
+  const userTracks: MusicCatalogTrack[] = userRows.map(r => ({
     id: String(r.id),
     title: String(r.title),
     artist: `${String(r.display_name || 'مستخدم')} · LM`,
     mood: String(r.kind) === 'voice' ? 'صوتي' : 'مرفوعاتي',
-    durationSec: Number(r.duration_sec || 15),
+    category: 'user',
+    durationSec: Math.min(60, Number(r.duration_sec || 15)),
     license: 'LM Audio',
     accent: String(r.kind) === 'voice' ? '#FB7185' : '#34D399',
     isUserTrack: true,
@@ -1734,13 +1873,15 @@ app.get('/api/music/library', (req, res) => {
     url: String(r.url),
   }));
 
-  const studioTracks = LICENSED_MUSIC_LIBRARY.map(t => ({
+  const studioTracks: MusicCatalogTrack[] = LICENSED_MUSIC_LIBRARY.map(t => ({
     ...t,
+    category: 'studio',
     isUserTrack: false,
     kind: 'studio' as const,
   }));
 
-  res.json({ ok: true, userTracks, tracks: [...userTracks, ...studioTracks] });
+  const catalogTracks = await getCuratedArabicAndForeignTracks();
+  res.json({ ok: true, userTracks, tracks: [...userTracks, ...catalogTracks, ...studioTracks] });
 });
 
 app.post('/api/music/user-tracks', (req, res) => {
@@ -1756,10 +1897,10 @@ app.post('/api/music/user-tracks', (req, res) => {
   if (!u) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
 
   const trackKind = kind === 'voice' ? 'voice' : 'upload';
-  const dur = Math.max(1, Math.min(trackKind === 'voice' ? 60 : 300, Math.round(Number(durationSec || 15))));
-  if (trackKind === 'voice' && Number(durationSec || 0) > 61) {
-    return res.status(400).json({ ok: false, error: 'الحد الأقصى للتسجيل الصوتي هو 60 ثانية (دقيقة واحدة).' });
+  if (Number(durationSec || 0) > 61) {
+    return res.status(400).json({ ok: false, error: 'الحد الأقصى للملف الصوتي أو التسجيل هو 60 ثانية (دقيقة واحدة) فقط.' });
   }
+  const dur = Math.max(1, Math.min(60, Math.round(Number(durationSec || 15))));
 
   // Always brand every uploaded/recorded audio cleanly with user title (or randomized Arabic name) + "LM" suffix!
   const brandedTitle = formatLmAudioTitle(title, trackKind, url);
@@ -3002,18 +3143,47 @@ app.post('/api/posts/:id/comments', async (req, res) => {
 
   let aiReply = null;
   if (shouldCallAi) {
-    await preAnalyzePostMediaAndAudio(req.params.id);
-    const fullPostCtx = buildFullPostContextForAi(req.params.id);
-
     const rawQuestion = (content || '').trim() || cleanTranscript || '';
     const cleanQuestion = rawQuestion.replace(/@(lm\s*ai|ai|lm)/gi, '').trim() || 'اشرح هذا المنشور باختصار';
 
     const ctxParts: string[] = [];
-    if (fullPostCtx) ctxParts.push(fullPostCtx);
-    if (parentRow) {
-      const pName = parentRow.user_id === 'lm_ai' ? 'AI' : (parentRow.display_name || 'مستخدم');
-      const pBody = parentRow.content || parentRow.transcript || '';
-      if (pBody) ctxParts.push(`التعليق الذي يرد عليه المستخدم (${pName}): ${pBody}`);
+    const isClosingFollowup = parentRow?.user_id === 'lm_ai' && isPureCourtesyClosing(cleanQuestion);
+    const mentionedAccountsCtx = buildMentionedPlatformAccountsContext(cleanQuestion);
+
+    if (isClosingFollowup) {
+      ctxParts.push(
+        '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف واختصار في جملة واحدة فقط (مثل: "العفو! تحت أمرك في أي وقت.") ولا تكرر شرح المنشور أو الأغنية أو أي تفاصيل سابقة مطلقًا.'
+      );
+      if (parentRow?.content) {
+        ctxParts.push(`ردك السابق باختصار: ${String(parentRow.content).slice(0, 140)}`);
+      }
+    } else if (mentionedAccountsCtx) {
+      ctxParts.push(
+        '[تركيز السؤال]: المستخدم يسأل عن حساب أو شخص معين على منصة LM — استخدم بيانات الحساب والمنشورات أدناه للإجابة مباشرة عنه، ولا تخلطه بالمنشور الحالي ما لم يسأل عنه.'
+      );
+      ctxParts.push(mentionedAccountsCtx);
+    } else {
+      await preAnalyzePostMediaAndAudio(req.params.id);
+      const fullPostCtx = buildFullPostContextForAi(req.params.id);
+      const recentCommentsCtx = buildPostRecentCommentsContext(req.params.id, id);
+
+      if (isAskingAboutSong(cleanQuestion)) {
+        ctxParts.push(
+          '[طلب التعرف على الأغنية]: المستخدم يسأل عن الأغنية أو الصوت المرفق — أجب باسم الأغنية والفنان مباشرة إن ظهرا في السياق (أو وضّح أن الصوت لا يحمل بصمة موسيقية واضحة) ولا تعِد شرح باقي المنشور.'
+        );
+      } else if (isAskingAboutComments(cleanQuestion)) {
+        ctxParts.push(
+          '[تركيز السؤال]: المستخدم يسأل عن التعليقات والردود الموجودة على هذا المنشور — أجب مباشرة من قائمة التعليقات أدناه ولا تلخّص المنشور نفسه إلا للضرورة.'
+        );
+      }
+
+      if (fullPostCtx) ctxParts.push(fullPostCtx);
+      if (recentCommentsCtx) ctxParts.push(recentCommentsCtx);
+      if (parentRow) {
+        const pName = parentRow.user_id === 'lm_ai' ? 'AI' : (parentRow.display_name || 'مستخدم');
+        const pBody = parentRow.content || parentRow.transcript || '';
+        if (pBody) ctxParts.push(`التعليق الذي يرد عليه المستخدم الآن (${pName}): ${pBody}`);
+      }
     }
 
     const aiOut = await runLmAi({
@@ -3021,7 +3191,7 @@ app.post('/api/posts/:id/comments', async (req, res) => {
       prompt: cleanQuestion,
       source: 'social',
       explicitUserConsent: true,
-      sharedContext: ctxParts.join('\n') || undefined,
+      sharedContext: ctxParts.join('\n\n') || undefined,
     });
     const aiId = `pc_${uuid().slice(0, 8)}`;
     const aiReplyParent = effectiveParentId || id;
@@ -3030,10 +3200,10 @@ app.post('/api/posts/:id/comments', async (req, res) => {
       VALUES (?, ?, 'lm_ai', ?, ?, 0, 'الآن')
     `).run(aiId, req.params.id, aiReplyParent, aiOut.reply);
     db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
-    aiReply = { id: aiId, ...aiOut };
+    aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
   }
 
-  res.json({ ok: true, id, aiReply });
+  res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
 });
 
 // ============================================================
@@ -3458,100 +3628,140 @@ app.post('/api/videos/:id/comments', async (req, res) => {
 
   let aiReply = null;
   if (shouldCallAi) {
-    const vidRow = db.prepare(`
-      SELECT v.id, v.title, v.description, v.tags, v.audio_title, v.audio_transcript, v.video_summary, v.duration_sec,
-             v.likes_count, v.comments_count, v.views_count,
-             u.display_name AS creator_name, u.username AS creator_username
-      FROM short_videos v
-      LEFT JOIN users u ON v.user_id = u.id
-      WHERE v.id = ?
-    `).get(req.params.id) as
-      | {
-          id?: string;
-          title?: string;
-          description?: string;
-          tags?: string;
-          audio_title?: string;
-          audio_transcript?: string | null;
-          video_summary?: string | null;
-          duration_sec?: number;
-          likes_count?: number;
-          comments_count?: number;
-          views_count?: number;
-          creator_name?: string;
-          creator_username?: string;
-        }
-      | undefined;
-
-    const recentVideoComments = db.prepare(`
-      SELECT c.user_id, c.content, c.transcript, c.likes_count, u.display_name
-      FROM video_comments c
-      LEFT JOIN users u ON c.user_id = u.id
-      WHERE c.video_id = ? AND c.id != ?
-      ORDER BY c.rowid DESC
-      LIMIT 20
-    `).all(req.params.id, id) as Array<{
-      user_id: string;
-      content?: string;
-      transcript?: string | null;
-      likes_count?: number;
-      display_name?: string;
-    }>;
-
     const rawQ = (content || '').trim() || cleanTranscript || '';
     const cleanQ = rawQ.replace(/@(lm\s*ai|ai|lm)/gi, '').trim() || 'اشرح محتوى هذا الفيديو باختصار';
 
-    const ctxParts: string[] = [
-      'تنبيه نطاق حصري: أنت تجيب داخل قسم تعليقات هذا الفيديو المحدد فقط. اعتمد حصريًا على تفاصيل هذا الفيديو وتعليقاته أدناه ولا تخلطه بأي فيديو آخر.',
-    ];
-    if (vidRow) {
-      const caption = (vidRow.title || '').trim();
-      const extraDesc = (vidRow.description || '').trim();
-      const fullCaption = extraDesc && extraDesc !== caption ? `${caption}\n${extraDesc}` : caption;
-      if (vidRow.creator_name || vidRow.creator_username) {
-        ctxParts.push(`صانع الفيديو: ${vidRow.creator_name || 'مستخدم'} (@${vidRow.creator_username || 'user'})`);
-      }
-      if (fullCaption) {
-        ctxParts.push(`عنوان ووصف الفيديو: ${fullCaption}`);
-      }
-      if (vidRow.video_summary?.trim()) {
-        ctxParts.push(`ملخص المشهد المرئي للفيديو: ${vidRow.video_summary.trim()}`);
-      }
-      if (vidRow.tags?.trim()) {
-        ctxParts.push(`الوسوم: ${vidRow.tags.trim()}`);
-      }
-      if (vidRow.audio_title?.trim()) {
-        ctxParts.push(`الصوت المستخدم: ${vidRow.audio_title.trim()}`);
-      }
-      if (vidRow.audio_transcript?.trim()) {
-        ctxParts.push(`النص المفرغ للصوت في الفيديو: ${vidRow.audio_transcript.trim()}`);
-      }
+    const isClosingFollowup = parentRow?.user_id === 'lm_ai' && isPureCourtesyClosing(cleanQ);
+    const mentionedAccountsCtx = buildMentionedPlatformAccountsContext(cleanQ);
+
+    const ctxParts: string[] = [];
+    if (isClosingFollowup) {
       ctxParts.push(
-        `إحصائيات هذا الفيديو: ${Number(vidRow.likes_count || 0)} إعجاب، ${Number(vidRow.comments_count || 0)} تعليق، ${Number(vidRow.views_count || 0)} مشاهدة.`
+        '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف واختصار في جملة واحدة فقط (مثل: "العفو! تحت أمرك في أي وقت.") ولا تكرر شرح الفيديو أو الأغنية أو أي تفاصيل سابقة مطلقًا.'
       );
-    }
-
-    if (recentVideoComments.length > 0) {
-      const formattedComments = recentVideoComments
-        .reverse()
-        .map(c => {
-          const who = c.user_id === 'lm_ai' ? 'LM AI' : (c.display_name || 'مستخدم');
-          const body = (c.content || c.transcript || '').trim().slice(0, 220);
-          return body ? `- ${who}: ${body}` : null;
-        })
-        .filter(Boolean)
-        .join('\n');
-      if (formattedComments) {
-        ctxParts.push(`التعليقات الموجودة حاليًا على هذا الفيديو:\n${formattedComments}`);
+      if (parentRow?.content) {
+        ctxParts.push(`ردك السابق باختصار: ${String(parentRow.content).slice(0, 140)}`);
       }
+    } else if (mentionedAccountsCtx) {
+      ctxParts.push(
+        '[تركيز السؤال]: المستخدم يسأل عن حساب أو شخص معين على منصة LM — استخدم بيانات الحساب والمنشورات أدناه للإجابة مباشرة عنه، ولا تخلطه بالفيديو الحالي ما لم يسأل عنه.'
+      );
+      ctxParts.push(mentionedAccountsCtx);
     } else {
-      ctxParts.push('لا توجد تعليقات سابقة على هذا الفيديو حتى الآن.');
-    }
+      await preAnalyzeVideoMediaAndAudio(req.params.id);
+      const vidRow = db.prepare(`
+        SELECT v.id, v.title, v.description, v.tags, v.audio_url, v.video_url, v.audio_title, v.audio_transcript, v.video_summary, v.duration_sec,
+               v.likes_count, v.comments_count, v.views_count,
+               u.display_name AS creator_name, u.username AS creator_username
+        FROM short_videos v
+        LEFT JOIN users u ON v.user_id = u.id
+        WHERE v.id = ?
+      `).get(req.params.id) as
+        | {
+            id?: string;
+            title?: string;
+            description?: string;
+            tags?: string;
+            audio_url?: string | null;
+            video_url?: string | null;
+            audio_title?: string;
+            audio_transcript?: string | null;
+            video_summary?: string | null;
+            duration_sec?: number;
+            likes_count?: number;
+            comments_count?: number;
+            views_count?: number;
+            creator_name?: string;
+            creator_username?: string;
+          }
+        | undefined;
 
-    if (parentRow) {
-      const pName = parentRow.user_id === 'lm_ai' ? 'LM AI (ردك السابق)' : (parentRow.display_name || 'مستخدم');
-      const pBody = parentRow.content || parentRow.transcript || '';
-      if (pBody) ctxParts.push(`التعليق المحدد الذي يرد عليه المستخدم الآن (${pName}): ${pBody}`);
+      const songUrlCandidate = vidRow?.audio_url || vidRow?.video_url;
+      let detectedSong: { title: string; artist: string } | null = null;
+      if (songUrlCandidate) {
+        detectedSong = await identifySongSmart(songUrlCandidate);
+      }
+
+      const recentVideoComments = db.prepare(`
+        SELECT c.user_id, c.content, c.transcript, c.likes_count, u.display_name
+        FROM video_comments c
+        LEFT JOIN users u ON c.user_id = u.id
+        WHERE c.video_id = ? AND c.id != ?
+        ORDER BY c.rowid DESC
+        LIMIT 20
+      `).all(req.params.id, id) as Array<{
+        user_id: string;
+        content?: string;
+        transcript?: string | null;
+        likes_count?: number;
+        display_name?: string;
+      }>;
+
+      if (isAskingAboutSong(cleanQ)) {
+        ctxParts.push(
+          '[طلب التعرف على الأغنية]: المستخدم يسأل عن الأغنية أو الصوت في هذا الفيديو — اذكر اسم الأغنية والفنان مباشرة إن وُجدا أدناه بدون شرح باقي الفيديو.'
+        );
+      } else if (isAskingAboutComments(cleanQ)) {
+        ctxParts.push(
+          '[تركيز السؤال]: المستخدم يسأل عن التعليقات والردود الموجودة على هذا الفيديو — أجب مباشرة من قائمة التعليقات أدناه.'
+        );
+      } else {
+        ctxParts.push(
+          'تنبيه نطاق حصري: أنت تجيب داخل قسم تعليقات هذا الفيديو المحدد فقط. اعتمد حصريًا على تفاصيل هذا الفيديو وتعليقاته أدناه ولا تخلطه بأي فيديو آخر.'
+        );
+      }
+
+      if (vidRow) {
+        const caption = (vidRow.title || '').trim();
+        const extraDesc = (vidRow.description || '').trim();
+        const fullCaption = extraDesc && extraDesc !== caption ? `${caption}\n${extraDesc}` : caption;
+        if (vidRow.creator_name || vidRow.creator_username) {
+          ctxParts.push(`صانع الفيديو: ${vidRow.creator_name || 'مستخدم'} (@${vidRow.creator_username || 'user'})`);
+        }
+        if (fullCaption) {
+          ctxParts.push(`عنوان ووصف الفيديو: ${fullCaption}`);
+        }
+        if (vidRow.video_summary?.trim()) {
+          ctxParts.push(`ملخص المشهد المرئي للفيديو: ${vidRow.video_summary.trim()}`);
+        }
+        if (vidRow.tags?.trim()) {
+          ctxParts.push(`الوسوم: ${vidRow.tags.trim()}`);
+        }
+        if (detectedSong?.title) {
+          ctxParts.push(`تم التعرف على الأغنية عبر بصمة الصوت: ${detectedSong.title}${detectedSong.artist ? ` - ${detectedSong.artist}` : ''}`);
+        } else if (vidRow.audio_title?.trim()) {
+          ctxParts.push(`الصوت المستخدم: ${vidRow.audio_title.trim()}`);
+        }
+        if (vidRow.audio_transcript?.trim()) {
+          ctxParts.push(`النص المفرغ للصوت في الفيديو: ${vidRow.audio_transcript.trim()}`);
+        }
+        ctxParts.push(
+          `إحصائيات هذا الفيديو: ${Number(vidRow.likes_count || 0)} إعجاب، ${Number(vidRow.comments_count || 0)} تعليق، ${Number(vidRow.views_count || 0)} مشاهدة.`
+        );
+      }
+
+      if (recentVideoComments.length > 0) {
+        const formattedComments = recentVideoComments
+          .reverse()
+          .map(c => {
+            const who = c.user_id === 'lm_ai' ? 'LM AI' : (c.display_name || 'مستخدم');
+            const body = (c.content || c.transcript || '').trim().slice(0, 220);
+            return body ? `- ${who}: ${body}` : null;
+          })
+          .filter(Boolean)
+          .join('\n');
+        if (formattedComments) {
+          ctxParts.push(`التعليقات الموجودة حاليًا على هذا الفيديو:\n${formattedComments}`);
+        }
+      } else {
+        ctxParts.push('لا توجد تعليقات سابقة على هذا الفيديو حتى الآن.');
+      }
+
+      if (parentRow) {
+        const pName = parentRow.user_id === 'lm_ai' ? 'LM AI (ردك السابق)' : (parentRow.display_name || 'مستخدم');
+        const pBody = parentRow.content || parentRow.transcript || '';
+        if (pBody) ctxParts.push(`التعليق المحدد الذي يرد عليه المستخدم الآن (${pName}): ${pBody}`);
+      }
     }
 
     const aiOut = await runLmAi({
@@ -3568,10 +3778,10 @@ app.post('/api/videos/:id/comments', async (req, res) => {
       VALUES (?, ?, 'lm_ai', ?, ?, 0, 'الآن')
     `).run(aiId, req.params.id, aiReplyParent, aiOut.reply);
     db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
-    aiReply = { id: aiId, ...aiOut };
+    aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
   }
 
-  res.json({ ok: true, id, aiReply });
+  res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
 });
 
 app.post('/api/video-comments/:commentId/like', (req, res) => {
@@ -4437,12 +4647,18 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
       .replace(/@(lm\s*ai|ai)/gi, '')
       .trim() || 'مرحبًا، كيف يمكنك مساعدتي؟';
 
+    const mentionedAccountsChat = buildMentionedPlatformAccountsContext(cleanPrompt);
+    const isClosingChat = repliedMsg?.sender_id === 'lm_ai' && isPureCourtesyClosing(cleanPrompt);
+    const chatSharedCtx = isClosingChat
+      ? '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف في جملة واحدة فقط ولا تكرر ردودًا سابقة.'
+      : [mentionedAccountsChat, effectiveShared].filter(Boolean).join('\n\n') || undefined;
+
     const aiResult = await runLmAi({
       userId: senderId,
       prompt: cleanPrompt,
       source: 'chat',
-      explicitUserConsent: Boolean(effectiveShared) || Boolean(groupHistoryContext),
-      sharedContext: effectiveShared,
+      explicitUserConsent: Boolean(chatSharedCtx) || Boolean(groupHistoryContext),
+      sharedContext: chatSharedCtx,
       groupHistoryContext,
     });
     const aiMsgId = `m_${uuid().slice(0, 8)}`;
@@ -5055,10 +5271,13 @@ app.post('/api/ai/chat', aiLimiter, async (req, res) => {
     }
   }
 
+  const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
+  const combinedAiCtx = [mentionedAccounts, sessionHistoryContext || req.body.sharedContext].filter(Boolean).join('\n\n') || undefined;
+
   const result = await runLmAi({
     ...req.body,
     prompt: effectivePrompt,
-    sharedContext: sessionHistoryContext || req.body.sharedContext,
+    sharedContext: combinedAiCtx,
   });
 
   // Persist AI conversation history automatically for ai_tab sessions (including voice turns!)
@@ -5146,13 +5365,16 @@ app.post('/api/ai/chat/stream', async (req, res) => {
       }
     }
 
+    const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
+    const combinedStreamCtx = [mentionedAccounts, sessionHistoryContext || req.body.sharedContext].filter(Boolean).join('\n\n') || undefined;
+
     const result = await streamLmAi(
       {
         ...req.body,
         prompt: effectivePrompt,
         attachmentUrl: safeAiImageUrl,
         attachmentName: safeAiImageUrl ? attachmentName : null,
-        sharedContext: sessionHistoryContext || req.body.sharedContext,
+        sharedContext: combinedStreamCtx,
       },
       delta => {
         sendEvent({ type: 'delta', text: delta });

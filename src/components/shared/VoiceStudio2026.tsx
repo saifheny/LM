@@ -235,14 +235,26 @@ export function SmartVoicePill({
           setCurSec(0);
         }}
         onLoadedMetadata={e => {
-          if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-            setTotalSec(e.currentTarget.duration);
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setTotalSec(d);
+          } else if (durationSec && durationSec > 0) {
+            setTotalSec(durationSec);
+          }
+        }}
+        onDurationChange={e => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setTotalSec(d);
           }
         }}
         onTimeUpdate={e => {
-          setCurSec(e.currentTarget.currentTime);
-          if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && totalSec === 0) {
-            setTotalSec(e.currentTarget.duration);
+          const el = e.currentTarget;
+          setCurSec(el.currentTime);
+          if (Number.isFinite(el.duration) && el.duration > 0) {
+            setTotalSec(prev => (prev <= 0 || Math.abs(prev - el.duration) > 0.8 ? el.duration : prev));
+          } else if (durationSec && durationSec > 0 && totalSec === 0) {
+            setTotalSec(durationSec);
           }
         }}
         onError={() => {
@@ -442,6 +454,7 @@ export function LiveVoiceRecorder({
   onSend: (audioFile: File, durationSec: number, liveTranscript?: string | null) => void;
   accent?: 'default' | 'ai';
 }) {
+  const MAX_VOICE_MS = 60_000;
   const BAR_COUNT = 30;
   const [bars, setBars] = useState<number[]>(() => Array(BAR_COUNT).fill(12));
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -468,7 +481,23 @@ export function LiveVoiceRecorder({
     let raf = 0;
     let lastBarPush = 0;
     const timer = window.setInterval(() => {
-      if (!disposed) setElapsedMs(Date.now() - startMsRef.current);
+      if (disposed) return;
+      const elapsed = Date.now() - startMsRef.current;
+      setElapsedMs(Math.min(MAX_VOICE_MS, elapsed));
+      if (elapsed >= MAX_VOICE_MS && recorderRef.current && recorderRef.current.state !== 'inactive' && !sendFlagRef.current) {
+        sendFlagRef.current = true;
+        setSending(true);
+        try {
+          recorderRef.current.requestData();
+        } catch {
+          // ignore
+        }
+        window.setTimeout(() => {
+          if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+            try { recorderRef.current.stop(); } catch { /* ignore */ }
+          }
+        }, 60);
+      }
     }, 100);
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -509,9 +538,16 @@ export function LiveVoiceRecorder({
         };
 
         rec.onstop = () => {
-          const sec = Math.max(1, Math.round((Date.now() - startMsRef.current) / 1000));
+          const sec = Math.min(60, Math.max(1, Math.round((Date.now() - startMsRef.current) / 1000)));
           stream.getTracks().forEach(t => t.stop());
           try { speechRef.current?.stop(); } catch { /* ignore */ }
+          if (chunksRef.current.length === 0) {
+            if (sendFlagRef.current) {
+              setSending(false);
+              sendFlagRef.current = false;
+            }
+            return;
+          }
 
           if (sendFlagRef.current && chunksRef.current.length > 0) {
             const actualType = picked.mimeType || rec.mimeType || 'audio/webm';
@@ -647,7 +683,7 @@ export function LiveVoiceRecorder({
           <div className="flex items-center gap-1.5 text-xs font-mono-num text-[#EF4444] shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse" />
             {accent === 'ai' ? <Sparkles className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            <span>{secStr}s</span>
+            <span>{secStr}s / 60s</span>
           </div>
 
           <div className="flex-1 flex items-center justify-end gap-[2.5px] h-7 overflow-hidden px-1">

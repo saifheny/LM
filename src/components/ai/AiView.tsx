@@ -637,27 +637,31 @@ export function AiView({ user, lang }: AiViewProps) {
     setLoading(true);
     const tempUserId = `u_voice_${Date.now()}`;
     const assistantId = `a_${Date.now() + 1}`;
+    const localAudioUrl = URL.createObjectURL(file);
+    setTurns(prev => [
+      ...prev,
+      {
+        id: tempUserId,
+        role: 'user',
+        content: 'رسالة صوتية',
+        audioUrl: localAudioUrl,
+        transcript: liveTranscript || null,
+      },
+      {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        streaming: true,
+        companyId: activeCompany.id,
+        modelLabel: shortenModelLabel(activeModel.label),
+        feedback: null,
+      },
+    ]);
     try {
       const up = await apiUploadFile(file, 'voice');
-      setTurns(prev => [
-        ...prev,
-        {
-          id: tempUserId,
-          role: 'user',
-          content: 'رسالة صوتية',
-          audioUrl: up.url,
-          transcript: liveTranscript || null,
-        },
-        {
-          id: assistantId,
-          role: 'assistant',
-          content: '',
-          streaming: true,
-          companyId: activeCompany.id,
-          modelLabel: shortenModelLabel(activeModel.label),
-          feedback: null,
-        },
-      ]);
+      setTurns(prev =>
+        prev.map(t => (t.id === tempUserId ? { ...t, audioUrl: up.url } : t))
+      );
 
       await streamAiIntoTurn(
         assistantId,
