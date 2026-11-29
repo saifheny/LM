@@ -80,6 +80,7 @@ export function SmartVoicePill({
 
   const [resolvedTranscript, setResolvedTranscript] = useState<string | null>(() => normalizeStoredTranscript(transcript));
   const [showTranscript, setShowTranscript] = useState(false);
+  const [transcriptExpanded, setTranscriptExpanded] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [transcribeErr, setTranscribeErr] = useState<string | null>(null);
 
@@ -368,7 +369,28 @@ export function SmartVoicePill({
               </button>
             </div>
           ) : (
-            <span>{resolvedTranscript}</span>
+            (() => {
+              const txt = resolvedTranscript || '';
+              const isLong = txt.length > 145;
+              const displayed = !isLong || transcriptExpanded ? txt : `${txt.slice(0, 140).trimEnd()}...`;
+              return (
+                <div className="space-y-1">
+                  <span className="whitespace-pre-wrap break-words block">{displayed}</span>
+                  {isLong && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        setTranscriptExpanded(v => !v);
+                      }}
+                      className="text-[11px] font-semibold text-[#25F4EE] hover:underline cursor-pointer"
+                    >
+                      {transcriptExpanded ? 'عرض أقل' : 'عرض المزيد'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()
           )}
         </div>
       )}

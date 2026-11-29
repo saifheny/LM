@@ -2337,7 +2337,7 @@ export function SocialView({
                                       </button>
                                     )}
                                     {c.verified && <VerifiedIcon />}
-                                    {c.isAi && <AiSummonBadge label="LM AI" compact />}
+                                    {c.isAi && <AiSummonBadge label="AI" compact />}
                                     {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
                                     <span className="text-[#7A7A85]">· {c.createdAt}</span>
                                   </div>
@@ -2495,7 +2495,7 @@ export function SocialView({
                                               {rep.displayName}
                                             </button>
                                           )}
-                                          {rep.isAi && <AiSummonBadge label="LM AI" compact />}
+                                          {rep.isAi && <AiSummonBadge label="AI" compact />}
                                           {!rep.isAi && rep.aiSummoned && <AiSummonBadge label="AI" compact />}
                                           <span className="text-[#7A7A85]">· {rep.createdAt}</span>
                                         </div>
@@ -3083,7 +3083,7 @@ export function SocialView({
                                     <div className="flex items-center gap-1.5 text-xs flex-wrap mb-1">
                                       <span className="font-bold text-white">{c.displayName}</span>
                                       {c.verified && <VerifiedIcon />}
-                                      {c.isAi && <AiSummonBadge label="LM AI" compact />}
+                                      {c.isAi && <AiSummonBadge label="AI" compact />}
                                       {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
                                       <span className="text-[11px] text-[#A6A7B2]">· {c.createdAt}</span>
                                     </div>
@@ -3223,7 +3223,7 @@ export function SocialView({
                                               <div className="flex items-center gap-1.5 text-[11.5px] flex-wrap mb-0.5">
                                                 <span className="font-bold text-white">{rep.displayName}</span>
                                                 {rep.verified && <VerifiedIcon />}
-                                                {rep.isAi && <AiSummonBadge label="LM AI" compact />}
+                                                {rep.isAi && <AiSummonBadge label="AI" compact />}
                                                 <span className="text-[10.5px] text-[#A6A7B2]">· {rep.createdAt}</span>
                                               </div>
                                               {rep.audioUrl ? (

@@ -450,6 +450,30 @@ export function initDatabase() {
       updated_at TEXT DEFAULT (datetime('now')),
       PRIMARY KEY (conversation_id, user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS ai_pending_actions (
+      id TEXT PRIMARY KEY,
+      ai_user_id TEXT NOT NULL,
+      action_type TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      conv_id TEXT,
+      reply_to_comment_id TEXT,
+      trigger_user_id TEXT,
+      context_json TEXT,
+      due_at_ms INTEGER NOT NULL,
+      status TEXT DEFAULT 'pending',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS audio_transcripts (
+      url TEXT PRIMARY KEY,
+      transcript TEXT NOT NULL,
+      chunks_count INTEGER DEFAULT 1,
+      duration_sec INTEGER DEFAULT 0,
+      model_used TEXT DEFAULT 'lm',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 
   // Safe non-destructive migrations for Phase 1 Profile Pinning, Privacy, and V15–V21 columns

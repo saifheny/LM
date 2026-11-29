@@ -11,6 +11,15 @@
   "dir": "rtl",
   "lang": "ar",
   "categories": ["social", "communication", "entertainment"],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/lm-icon-192.png",

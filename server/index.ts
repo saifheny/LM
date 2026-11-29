@@ -23,12 +23,16 @@ import { liveEngine } from './liveEngine.ts';
 import { runLmAi, streamLmAi } from './aiGateway.ts';
 import {
   backfillAiCompanionsForHumans,
+  buildFullPostContextForAi,
   formatLmAudioTitle,
   getTop5TrendingHashtags,
   preAnalyzePostMediaAndAudio,
   preAnalyzeVideoMediaAndAudio,
+  preTranscribeUploadedAudio,
+  processDueAiActions,
   provisionAiCompanionForUser,
   runAutonomousAiAgentStep,
+  scheduleAiPersonaResponse,
   transcribeAudioSmart,
 } from './aiAgentEngine.ts';
 import { gatherLiveWebBundle } from './webSearch.ts';
@@ -460,6 +464,9 @@ app.post('/api/upload', uploadLimiter, (req, res) => {
       safeFilename,
       mimeType: verdict.mimeType,
     });
+    if (verdict.category === 'audio' || uploadContext === 'voice' || uploadContext === 'music') {
+      preTranscribeUploadedAudio(stored.url);
+    }
     res.json({
       ok: true,
       url: stored.url,
@@ -891,6 +898,9 @@ app.post('/api/auth/register', authLimiter, (req, res) => {
     aiConsentAccepted?: boolean;
     mediaReuseConsent?: boolean;
   };
+  if (mediaReuseConsent === false) {
+    return res.status(400).json({ ok: false, error: 'يجب الموافقة على شروط استخدام الصور والمحتوى داخل المنصة لإتمام التسجيل.' });
+  }
   if (!username || !displayName) return res.status(400).json({ ok: false, error: 'الاسم واسم المستخدم مطلوبان.' });
   const cleanUser = username.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
   if (cleanUser.length < 3) return res.status(400).json({ ok: false, error: 'اسم المستخدم 3 أحرف على الأقل.' });
@@ -901,7 +911,7 @@ app.post('/api/auth/register', authLimiter, (req, res) => {
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || 'LM';
   const hashedPw = hashPassword((password || '123456').trim() || '123456');
   const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
-  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
+  const mediaReuseFlag = 1;
 
   db.prepare(`
     INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
@@ -931,6 +941,9 @@ app.post('/api/auth/quick-register', authLimiter, (req, res) => {
     aiConsentAccepted?: boolean;
     mediaReuseConsent?: boolean;
   };
+  if (mediaReuseConsent === false) {
+    return res.status(400).json({ ok: false, error: 'يرجى الموافقة على شرط استخدام الصور والمحتوى داخل المنصة للمتابعة.' });
+  }
   const cleanName = String(displayName || '').trim().replace(/\s+/g, ' ');
   if (cleanName.length < 2) {
     return res.status(400).json({ ok: false, error: 'Please enter your name.' });
@@ -957,7 +970,7 @@ app.post('/api/auth/quick-register', authLimiter, (req, res) => {
   const initials = words.slice(0, 2).map(w => w[0]).join('') || 'LM';
   const hashedPw = hashPassword(uuid());
   const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
-  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
+  const mediaReuseFlag = 1;
 
   db.prepare(`
     INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
@@ -976,6 +989,9 @@ app.post('/api/auth/guest', authLimiter, (req, res) => {
     aiConsentAccepted?: boolean;
     mediaReuseConsent?: boolean;
   };
+  if (mediaReuseConsent === false) {
+    return res.status(400).json({ ok: false, error: 'يرجى الموافقة على شرط استخدام الصور والمحتوى داخل المنصة للمتابعة.' });
+  }
   let guestHandle = `user_${randomAlphaNum(8)}`;
   while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(guestHandle)) {
     guestHandle = `user_${randomAlphaNum(9)}`;
@@ -983,7 +999,7 @@ app.post('/api/auth/guest', authLimiter, (req, res) => {
   const id = `u_g_${uuid().slice(0, 7)}`;
   const hashedPw = hashPassword(uuid());
   const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
-  const mediaReuseFlag = mediaReuseConsent === false ? 0 : 1;
+  const mediaReuseFlag = 1;
 
   db.prepare(`
     INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
@@ -2681,12 +2697,12 @@ app.get('/api/posts/:id/comments', (req, res) => {
         postId: r.post_id,
         userId: r.user_id,
         parentId: r.parent_id ? String(r.parent_id) : null,
-        displayName: isPlatformAi ? 'LM AI' : (r.display_name || 'مستخدم'),
-        username: isPlatformAi ? 'lm_ai' : (r.username || 'user'),
+        displayName: isPlatformAi ? 'AI' : (r.display_name || 'مستخدم'),
+        username: isPlatformAi ? 'ai' : (r.username || 'user'),
         avatarColor: '#27272A',
         avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
         avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
-        verified: isAi ? true : Boolean(r.verified),
+        verified: isAi ? false : Boolean(r.verified),
         isAi,
         aiSummoned: Boolean(r.ai_summoned),
         content: r.content || '',
@@ -2719,26 +2735,30 @@ app.post('/api/posts/:id/comments', async (req, res) => {
   let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
 
   // Check if replying directly to LM AI comment -> automatically summon AI to continue conversation!
-  let parentRow: { id: string; user_id: string; parent_id?: string | null; content?: string; transcript?: string | null; display_name?: string } | undefined;
+  let parentRow: { id: string; user_id: string; parent_id?: string | null; content?: string; transcript?: string | null; display_name?: string; is_ai_account?: number } | undefined;
   if (parentId) {
     parentRow = db.prepare(`
-      SELECT c.id, c.user_id, c.parent_id, c.content, c.transcript, u.display_name
+      SELECT c.id, c.user_id, c.parent_id, c.content, c.transcript, u.display_name, u.is_ai_account
       FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
       WHERE c.id = ?
     `).get(parentId) as typeof parentRow;
   }
 
+  const isReplyingToAiPersona = Boolean(parentRow && Number(parentRow.is_ai_account || 0) === 1 && !invokeAi);
   const shouldCallAi =
     Boolean(invokeAi) ||
     Boolean(content && /@(lm\s*ai|ai|lm)\b/i.test(content)) ||
     parentRow?.user_id === 'lm_ai';
 
-  // Auto-transcribe ANY uploaded/recorded voice comment right away (even if user didn't click Captions or summon AI yet!)
+  // Pull cached long-audio transcript right away or run pre-transcription!
+  if (!cleanTranscript && audioUrl) {
+    const cachedTr = db.prepare('SELECT transcript FROM audio_transcripts WHERE url = ?').get(audioUrl) as { transcript?: string } | undefined;
+    if (cachedTr?.transcript) cleanTranscript = cachedTr.transcript;
+  }
   if (shouldCallAi && audioUrl && !cleanTranscript) {
     const tr = await transcribeAudioFile(audioUrl);
     if (tr?.transcript) cleanTranscript = tr.transcript;
   } else if (audioUrl && !cleanTranscript) {
-    // Background non-blocking pre-transcription so opening CC is instant (0ms)!
     void transcribeAudioFile(audioUrl).then(tr => {
       if (tr?.transcript) {
         try { db.prepare('UPDATE post_comments SET transcript = ? WHERE id = ?').run(tr.transcript, id); } catch { /* ignore */ }
@@ -2746,7 +2766,6 @@ app.post('/api/posts/:id/comments', async (req, res) => {
     });
   }
 
-  // Keep nested replies flat under root thread parent if replying to a sub-reply
   const effectiveParentId = parentRow?.parent_id ? parentRow.parent_id : parentId || null;
 
   db.prepare(`
@@ -2765,6 +2784,19 @@ app.post('/api/posts/:id/comments', async (req, res) => {
     'الآن'
   );
   db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
+
+  // If user replied directly to a fictional AI character comment, queue a realistic human-like delayed reaction/reply!
+  if (isReplyingToAiPersona && parentRow) {
+    scheduleAiPersonaResponse({
+      aiUserId: parentRow.user_id,
+      actionType: 'comment_reply',
+      targetType: 'post',
+      targetId: req.params.id,
+      replyToCommentId: id,
+      triggerUserId: userId,
+      userReplyText: (content || cleanTranscript || '').trim(),
+    });
+  }
 
   // Notify post owner (and parent comment author if replying)
   const postOwnerRow = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(req.params.id) as { user_id: string } | undefined;
@@ -2791,29 +2823,16 @@ app.post('/api/posts/:id/comments', async (req, res) => {
 
   let aiReply = null;
   if (shouldCallAi) {
-    let postRow = db
-      .prepare('SELECT content, media_summary, music_url, music_title, music_transcript FROM posts WHERE id = ?')
-      .get(req.params.id) as
-      | { content?: string; media_summary?: string | null; music_url?: string | null; music_title?: string | null; music_transcript?: string | null }
-      | undefined;
-
-    if (postRow?.music_url && !postRow.music_transcript) {
-      await preAnalyzePostMediaAndAudio(req.params.id);
-      postRow = db
-        .prepare('SELECT content, media_summary, music_url, music_title, music_transcript FROM posts WHERE id = ?')
-        .get(req.params.id) as typeof postRow;
-    }
+    await preAnalyzePostMediaAndAudio(req.params.id);
+    const fullPostCtx = buildFullPostContextForAi(req.params.id);
 
     const rawQuestion = (content || '').trim() || cleanTranscript || '';
     const cleanQuestion = rawQuestion.replace(/@(lm\s*ai|ai|lm)/gi, '').trim() || 'اشرح هذا المنشور باختصار';
 
     const ctxParts: string[] = [];
-    if (postRow?.content) ctxParts.push(`عنوان/نص المنشور: ${postRow.content}`);
-    if (postRow?.media_summary) ctxParts.push(`وصف الصور المرفقة بالمنشور: ${postRow.media_summary}`);
-    if (postRow?.music_title) ctxParts.push(`اسم المقطع الصوتي/الفويس: ${postRow.music_title}`);
-    if (postRow?.music_transcript) ctxParts.push(`النص المفرغ للفويس/الصوت داخل المنشور: ${postRow.music_transcript}`);
+    if (fullPostCtx) ctxParts.push(fullPostCtx);
     if (parentRow) {
-      const pName = parentRow.user_id === 'lm_ai' ? 'LM AI (ردك السابق)' : (parentRow.display_name || 'مستخدم');
+      const pName = parentRow.user_id === 'lm_ai' ? 'AI' : (parentRow.display_name || 'مستخدم');
       const pBody = parentRow.content || parentRow.transcript || '';
       if (pBody) ctxParts.push(`التعليق الذي يرد عليه المستخدم (${pName}): ${pBody}`);
     }
@@ -3165,12 +3184,12 @@ app.get('/api/videos/:id/comments', (req, res) => {
       videoId: r.video_id,
       userId: r.user_id,
       parentId: r.parent_id ? String(r.parent_id) : null,
-      displayName: isPlatformAi ? 'LM AI' : (r.display_name || 'مستخدم'),
-      username: isPlatformAi ? 'lm_ai' : (r.username || 'user'),
+      displayName: isPlatformAi ? 'AI' : (r.display_name || 'مستخدم'),
+      username: isPlatformAi ? 'ai' : (r.username || 'user'),
       avatarColor: '#27272A',
       avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),
       avatarUrl: isPlatformAi ? null : (r.avatar_url ? String(r.avatar_url) : null),
-      verified: isAi ? true : Boolean(r.verified),
+      verified: isAi ? false : Boolean(r.verified),
       isAi,
       aiSummoned: Boolean(r.ai_summoned),
       content: r.content || '',
@@ -3492,16 +3511,20 @@ function getConvAiCompanionState(convId: string, viewerId?: string) {
   };
 }
 
-function pickAiReactionForMessage(text: string, allowFrequent = false): string | null {
+function pickAiReactionForMessage(text: string, allowFrequent = false, msgType = 'text'): string | null {
   const clean = (text || '').trim();
   if (!clean || clean.length < 3) return null;
+  if (msgType === 'video' || msgType === 'video_note' || msgType === 'image') {
+    if (/([😂🤣😹]|نكته|موتني|ضحك|\b(haha+|lol|lmao)\b)/i.test(clean)) return 'haha';
+    return Math.random() < 0.3 ? 'like' : null;
+  }
   if (/([😂🤣😹]|هه+|هههه|نكته|موتني|ضحك|\b(haha+|lol|lmao)\b)/i.test(clean)) return 'haha';
   if (/([❤️😍🥰💕]|بحب|وحشتني|تسلم|شكرا|شكرًا|حبيبي|جميل|ربنا يبارك|عظيم|\b(love|thanks|awesome)\b)/i.test(clean)) return 'love';
   if (/([🔥💪🚀👏]|مبروك|نجحت|جامد|عاش|اسطور|مذهل|فخم)/i.test(clean)) return 'fire';
   if (/([🤯😱😲]|مستحيل|بجد|يا نهار|واو|\b(wow|omg|really)\b)/i.test(clean)) return 'wow';
   if (/([😔😢😞💔]|زعلان|تعبان|مضايق|للاسف|مشكله|زهقان)/i.test(clean)) return 'sad';
   if (allowFrequent && clean.length >= 12 && Math.random() < 0.45) return 'like';
-  if (clean.length >= 16 && Math.random() < 0.3) return 'like';
+  if (clean.length >= 16 && Math.random() < 0.25) return 'like';
   return null;
 }
 
@@ -3931,8 +3954,8 @@ app.get('/api/conversations/:id/messages', (req, res) => {
         id: r.id,
         conversationId: r.conversation_id,
         senderId: r.sender_id,
-        displayName: r.sender_id === 'lm_ai' ? 'LM AI' : (r.display_name || 'مستخدم'),
-        username: r.sender_id === 'lm_ai' ? 'lm_ai' : (r.username || 'user'),
+        displayName: r.sender_id === 'lm_ai' ? 'AI' : (r.display_name || 'مستخدم'),
+        username: r.sender_id === 'lm_ai' ? 'ai' : (r.username || 'user'),
         avatarColor: '#27272A',
         avatarInitials: r.sender_id === 'lm_ai' ? 'AI' : (r.avatar_initials || 'LM'),
         avatarUrl: r.sender_id === 'lm_ai' ? null : (r.avatar_url ? String(r.avatar_url) : null),
@@ -4004,9 +4027,19 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     repliedMsg?.sender_id === 'lm_ai';
 
   let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
+  if (msgType === 'audio' && mediaUrl && !cleanTranscript) {
+    const cachedTr = db.prepare('SELECT transcript FROM audio_transcripts WHERE url = ?').get(mediaUrl) as { transcript?: string } | undefined;
+    if (cachedTr?.transcript) cleanTranscript = cachedTr.transcript;
+  }
   if (shouldInvokeAi && msgType === 'audio' && mediaUrl && !cleanTranscript) {
     const tr = await transcribeAudioFile(mediaUrl);
     if (tr?.transcript) cleanTranscript = tr.transcript;
+  } else if (msgType === 'audio' && mediaUrl && !cleanTranscript) {
+    void transcribeAudioFile(mediaUrl).then(tr => {
+      if (tr?.transcript) {
+        try { db.prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(tr.transcript, msgId); } catch { /* ignore */ }
+      }
+    });
   }
 
   db.prepare(`
@@ -4131,7 +4164,7 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     if (companionState.active && bodyText) {
       void (async () => {
         try {
-          const rx = pickAiReactionForMessage(bodyText, false);
+          const rx = pickAiReactionForMessage(bodyText, false, msgType);
           if (rx) {
             await new Promise(r => setTimeout(r, 650));
             applyAiReactionToMessage(msgId, req.params.id, rx);
@@ -4181,12 +4214,13 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
             .join('\n');
 
           const companionPrompt = [
-            'أنت رفيق ذكي لطيف وخفيف الظل تتواجد كشخص ثالث داخل دردشة بين أصدقاء بموافقتهم.',
-            'تحدّث بالعربية المصرية الطبيعية أو نفس لغة المحادثة بجملة أو جملتين فقط وبأسلوب بشري تلقائي بدون تكلف أو عبارات مثل "بصفتي ذكاء اصطناعي".',
+            'أنت صديق ذكي لطيف وخفيف الظل تتواجد كشخص ثالث داخل دردشة بين أصدقاء بموافقتهم.',
+            'تحدّث بالعربية المصرية الطبيعية أو نفس لغة المحادثة بجملة أو جملتين فقط وبأسلوب بشري تلقائي.',
+            'قواعد صارمة: اقرأ الرسالة والمحتوى الفعلي بدقة. لا تضحك ولا تقل أبدًا "أنا كمان عايز أضحك" أو "النكتة الجامدة دي" إذا لم يكن هناك نكتة مكتوبة أو ضحك واضح في الكلام. إن أُرسل فيديو أو صورة بدون نكتة، علّق على الفكرة بهدوء أو اسأل سؤالًا طبيعيًا مناسبًا.',
             isQuestionOrPuzzle
-              ? 'الأصدقاء لديهم سؤال أو شيء غير واضح — أجبهم بإجابة دقيقة ومباشرة ومختصرة تفيدهم فورًا.'
-              : 'شارك برأي خفيف أو تعليق ذكي مرتبط بما يتحدثون عنه الآن.',
-            `آخر رسالة من ${senderRow?.displayName || 'أحد الأصدقاء'}: "${bodyText}"`,
+              ? 'الأصدقاء لديهم سؤال — أجبهم بإجابة دقيقة ومباشرة ومختصرة تفيدهم فورًا.'
+              : 'شارك برأي خفيف وواقعي مرتبط بما أرسلوه الآن بدون افتعال ضحك.',
+            `نوع الرسالة الحالية: ${msgType || 'text'} | محتواها: "${bodyText}"`,
           ].join('\n');
 
           const aiOut = await runLmAi({
@@ -5499,6 +5533,60 @@ if (fs.existsSync(distDir)) {
     }
   });
 
+  // =========================================================================
+  // DYNAMIC BROWSER SEO / SITEMAP / ROBOTS / DISCOVERY TELEMETRY (Grows automatically!)
+  // =========================================================================
+  app.get('/robots.txt', (req, res) => {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:4000');
+    const origin = `${proto}://${host}`;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.send(`User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:4000');
+    const origin = `${proto}://${host}`;
+
+    const urls: Array<{ loc: string; priority: string; changefreq: string }> = [
+      { loc: `${origin}/`, priority: '1.0', changefreq: 'always' },
+    ];
+    try {
+      const publicPosts = db.prepare('SELECT id FROM posts ORDER BY rowid DESC LIMIT 120').all() as Array<{ id: string }>;
+      for (const p of publicPosts) {
+        urls.push({ loc: `${origin}/post/${encodeURIComponent(p.id)}`, priority: '0.8', changefreq: 'daily' });
+      }
+      const publicVideos = db.prepare('SELECT id FROM short_videos ORDER BY rowid DESC LIMIT 80').all() as Array<{ id: string }>;
+      for (const v of publicVideos) {
+        urls.push({ loc: `${origin}/pulse/${encodeURIComponent(v.id)}`, priority: '0.8', changefreq: 'daily' });
+      }
+      const publicUsers = db.prepare('SELECT username FROM users WHERE COALESCE(is_private, 0) = 0 ORDER BY followers_count DESC LIMIT 100').all() as Array<{ username: string }>;
+      for (const u of publicUsers) {
+        urls.push({ loc: `${origin}/u/${encodeURIComponent(u.username)}`, priority: '0.7', changefreq: 'weekly' });
+      }
+    } catch {
+      // keep base url cleanly
+    }
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+      .map(
+        u =>
+          `  <url>\n    <loc>${escapeHtmlAttr(u.loc)}</loc>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      )
+      .join('\n')}\n</urlset>`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(xml);
+  });
+
+  app.get('/api/discover/stats', (_req, res) => {
+    const usersTotal = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;
+    const postsTotal = (db.prepare('SELECT COUNT(*) as c FROM posts').get() as { c: number }).c;
+    const videosTotal = (db.prepare('SELECT COUNT(*) as c FROM short_videos').get() as { c: number }).c;
+    res.json({ ok: true, usersTotal, postsTotal, videosTotal, trendingHashtags: getTop5TrendingHashtags() });
+  });
+
   app.use(
     express.static(distDir, {
       index: false,
@@ -5516,7 +5604,34 @@ if (fs.existsSync(distDir)) {
     try {
       let html = fs.readFileSync(indexPath, 'utf-8');
       const og = buildDynamicOgMeta(req);
+      const canonicalOrigin = (() => {
+        try {
+          return new URL(og.url).origin;
+        } catch {
+          return '';
+        }
+      })();
+      const structuredDataJson = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': og.type === 'profile' ? 'ProfilePage' : og.type.startsWith('video') ? 'VideoObject' : 'WebSite',
+        name: og.title,
+        description: og.description,
+        url: og.url,
+        image: og.image,
+        inLanguage: ['ar', 'en'],
+        ...(canonicalOrigin
+          ? {
+              potentialAction: {
+                '@type': 'SearchAction',
+                target: `${canonicalOrigin}/?q={search_term_string}`,
+                'query-input': 'required name=search_term_string',
+              },
+            }
+          : {}),
+      }).replace(/</g, '\\u003c');
       const ogTags = `
+    <link rel="canonical" href="${escapeHtmlAttr(og.url)}" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta property="og:site_name" content="LM" />
     <meta property="og:type" content="${escapeHtmlAttr(og.type)}" />
     <meta property="og:title" content="${escapeHtmlAttr(og.title)}" />
@@ -5533,7 +5648,8 @@ if (fs.existsSync(distDir)) {
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtmlAttr(og.title)}" />
     <meta name="twitter:description" content="${escapeHtmlAttr(og.description)}" />
-    <meta name="twitter:image" content="${escapeHtmlAttr(og.image)}" />`;
+    <meta name="twitter:image" content="${escapeHtmlAttr(og.image)}" />
+    <script type="application/ld+json">${structuredDataJson}</script>`;
       html = html
         .replace(/<title>.*?<\/title>/i, `<title>${escapeHtmlAttr(og.title)}</title>`)
         .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(og.description)}" />`)
@@ -5563,8 +5679,9 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(
     `\n  ✦ LM Core v6 (Phase 1 Free Production) running at http://localhost:${PORT} [DB: ${cloud.dbPersistence} | Media: ${cloud.mediaProvider}]\n`
   );
-  // Light $0 periodic AI companion pulse (every ~4 minutes) + initial warmup after 18s
+  // Process queued delayed AI persona actions every 25s + periodic organic AI step
   setTimeout(() => void runAutonomousAiAgentStep(broadcast), 18_000).unref();
+  setInterval(() => void processDueAiActions(broadcast), 25_000).unref();
   setInterval(() => void runAutonomousAiAgentStep(broadcast), 240_000).unref();
 });
 

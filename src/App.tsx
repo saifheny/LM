@@ -103,7 +103,17 @@ export function App() {
   }, []);
 
   const setActiveTab = useCallback((t: NavTab) => {
-    setActiveTabState(t);
+    setActiveTabState(prev => {
+      try {
+        if (t !== 'ai' || prev !== 'ai') {
+          sessionStorage.removeItem('lm_ai_refresh_session');
+          localStorage.removeItem('lm_ai_session_id');
+        }
+      } catch {
+        // ignore
+      }
+      return t;
+    });
     try {
       localStorage.setItem('lm_active_tab', t);
     } catch {

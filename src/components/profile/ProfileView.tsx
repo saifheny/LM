@@ -475,9 +475,12 @@ export function ProfileView({
             <div className="flex items-center gap-2.5 min-w-0">
               <UserAvatar initials={profileUser.avatarInitials} avatarUrl={profileUser.avatarUrl} size={32} />
               <div className="min-w-0">
-                <div className="text-sm font-bold text-white flex items-center gap-1 truncate">
+                <div className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
                   <span className="truncate">{profileUser.displayName}</span>
                   {profileUser.verified && <VerifiedIcon />}
+                  {profileUser.isAiAccount && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/[0.09] text-[#25F4EE] text-[9.5px] font-bold">AI</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -664,6 +667,9 @@ export function ProfileView({
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">{profileUser.displayName}</h1>
               {profileUser.verified && <VerifiedIcon />}
+              {profileUser.isAiAccount && (
+                <span className="px-2 py-0.5 rounded-full bg-white/[0.09] text-[#25F4EE] text-[10.5px] font-bold">AI</span>
+              )}
               {profileUser.isPrivate && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.08] text-[10.5px] text-[#C4C4CC]">
                   <Lock className="w-3 h-3" />

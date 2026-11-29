@@ -248,8 +248,7 @@ select {
 }
 
 .lm-ai-summon-ring {
-  border-color: rgba(37, 244, 238, 0.35) !important;
-  background: rgba(37, 244, 238, 0.08) !important;
+  /* Uniform bubble palette preserved — badge only */
 }
 
 /* Distinct Crisp Link Color (#38BDF8 sky-cyan on dark, #BAE6FD inside outgoing bubbles — ZERO Neon Glow!) */

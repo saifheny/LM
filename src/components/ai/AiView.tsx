@@ -93,7 +93,7 @@ export function AiView({ user, lang }: AiViewProps) {
   const [turns, setTurns] = useState<AiTurn[]>([]);
   const [sessionId, setSessionIdState] = useState<string | null>(() => {
     try {
-      return localStorage.getItem('lm_ai_session_id') || null;
+      return sessionStorage.getItem('lm_ai_refresh_session') || null;
     } catch {
       return null;
     }
@@ -202,8 +202,8 @@ export function AiView({ user, lang }: AiViewProps) {
   const setSessionId = useCallback((id: string | null) => {
     setSessionIdState(id);
     try {
-      if (id) localStorage.setItem('lm_ai_session_id', id);
-      else localStorage.removeItem('lm_ai_session_id');
+      if (id) sessionStorage.setItem('lm_ai_refresh_session', id);
+      else sessionStorage.removeItem('lm_ai_refresh_session');
     } catch {
       // ignore
     }
@@ -296,10 +296,10 @@ export function AiView({ user, lang }: AiViewProps) {
     loadProviderStatus();
     loadSessions();
     fetchLiveModels(selectedCompanyId);
-    // Restore active AI session smoothly on browser refresh!
+    // Restore active AI session ONLY on browser refresh while remaining inside LM AI tab!
     const savedSess = (() => {
       try {
-        return localStorage.getItem('lm_ai_session_id');
+        return sessionStorage.getItem('lm_ai_refresh_session');
       } catch {
         return null;
       }

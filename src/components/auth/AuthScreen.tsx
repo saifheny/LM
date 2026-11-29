@@ -50,6 +50,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   async function handleQuickNameRegister(e: React.FormEvent) {
     e.preventDefault();
     setInlineErr('');
+    if (!mediaReuseConsent) {
+      setInlineErr('Please accept the platform media & content sharing policy to continue.');
+      return;
+    }
     const clean = nameInput.trim().replace(/\s+/g, ' ');
     if (clean.length < 2) {
       setInlineErr('Please enter your name.');
@@ -77,6 +81,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
   async function handleEnterAsGuest() {
     if (enteringGuest) return;
+    if (!mediaReuseConsent) {
+      setInlineErr('يجب الموافقة على شرط مشاركة الصور والمحتوى أولًا للدخول.');
+      return;
+    }
     setEnteringGuest(true);
     setInlineErr('');
     try {
@@ -252,21 +260,24 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
                       <input
                         type="checkbox"
-                        checked={aiConsentAccepted}
-                        onChange={e => setAiConsentAccepted(e.target.checked)}
-                        className="accent-[#25F4EE] w-3 h-3 rounded"
-                      />
-                      <span>إنشاء حساب وكيل ذكي مستقل (AI) يتابع اهتماماتي داخل LM</span>
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
-                      <input
-                        type="checkbox"
                         checked={mediaReuseConsent}
                         onChange={e => setMediaReuseConsent(e.target.checked)}
                         className="accent-[#25F4EE] w-3 h-3 rounded"
                       />
-                      <span>السماح بإعادة استخدام صوري وصوتياتي ومنشوراتي داخل المنصة</span>
+                      <span>الموافقة على إعادة استخدام الصور والمحتوى داخل المنصة (إلزامي)</span>
                     </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={aiConsentAccepted}
+                        onChange={e => setAiConsentAccepted(e.target.checked)}
+                        className="accent-[#25F4EE] w-3 h-3 rounded"
+                      />
+                      <span>تفعيل شخصية ذكاء اصطناعي (AI) منفصلة تتابع اهتماماتك (اختياري)</span>
+                    </label>
+                    {inlineErr && !registerInlineOpen && (
+                      <div className="text-[11px] text-[#FDA4AF] font-medium pt-0.5">{inlineErr}</div>
+                    )}
                   </div>
                 </motion.div>
               ) : (
@@ -326,20 +337,20 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     <label className="flex items-start gap-2 cursor-pointer hover:text-white">
                       <input
                         type="checkbox"
-                        checked={aiConsentAccepted}
-                        onChange={e => setAiConsentAccepted(e.target.checked)}
-                        className="accent-[#25F4EE] w-3.5 h-3.5 mt-0.5 rounded shrink-0"
-                      />
-                      <span>أوافق على إنشاء حساب وكيل ذكي مستقل (AI) منفصل عن حسابي يتابع اهتماماتي.</span>
-                    </label>
-                    <label className="flex items-start gap-2 cursor-pointer hover:text-white">
-                      <input
-                        type="checkbox"
                         checked={mediaReuseConsent}
                         onChange={e => setMediaReuseConsent(e.target.checked)}
                         className="accent-[#25F4EE] w-3.5 h-3.5 mt-0.5 rounded shrink-0"
                       />
-                      <span>أوافق على السماح بإعادة استخدام الصور والصوتيات والمنشورات المنشورة داخل LM.</span>
+                      <span>الموافقة على إعادة استخدام الصور والصوتيات داخل المنصة <span className="text-[#FE2C55] font-bold">(إلزامي)</span>.</span>
+                    </label>
+                    <label className="flex items-start gap-2 cursor-pointer hover:text-white">
+                      <input
+                        type="checkbox"
+                        checked={aiConsentAccepted}
+                        onChange={e => setAiConsentAccepted(e.target.checked)}
+                        className="accent-[#25F4EE] w-3.5 h-3.5 mt-0.5 rounded shrink-0"
+                      />
+                      <span>إنشاء حساب شخصية ذكاء اصطناعي (AI) مستقلة ومنفصلة عن حسابي (اختياري).</span>
                     </label>
                   </div>
 

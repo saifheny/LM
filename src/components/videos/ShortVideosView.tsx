@@ -538,6 +538,8 @@ export function ShortVideosView({
     return videos;
   }, [videos, feedTab, user.id]);
 
+  const activeVideoId = orderedVideos[activeIndex]?.id ?? null;
+
   // Deep-link jump when opened via /pulse/:id
   useEffect(() => {
     if (!focusedVideoId || orderedVideos.length === 0) return;
@@ -552,7 +554,8 @@ export function ShortVideosView({
     setPaused(false);
     setSpeed2x(false);
     setCurrentTime(0);
-    setVideoBuffering(true);
+    const activeEl = videoRefs.current[activeIndex];
+    setVideoBuffering(activeEl ? activeEl.readyState < 3 : true);
     Object.entries(videoRefs.current).forEach(([idxStr, el]) => {
       if (!el) return;
       el.playbackRate = 1;
@@ -573,15 +576,14 @@ export function ShortVideosView({
         el.pause();
       }
     });
-    const cur = orderedVideos[activeIndex];
-    if (!cur || viewedInSessionRef.current.has(cur.id)) return;
+    if (!activeVideoId || viewedInSessionRef.current.has(activeVideoId)) return;
     const viewTimer = window.setTimeout(() => {
-      if (viewedInSessionRef.current.has(cur.id)) return;
-      viewedInSessionRef.current.add(cur.id);
-      apiPost(`/api/videos/${cur.id}/view`, { userId: user.id }).catch(() => {});
+      if (viewedInSessionRef.current.has(activeVideoId)) return;
+      viewedInSessionRef.current.add(activeVideoId);
+      apiPost(`/api/videos/${activeVideoId}/view`, { userId: user.id }).catch(() => {});
     }, 1200);
     return () => window.clearTimeout(viewTimer);
-  }, [activeIndex, orderedVideos, feedTab, user.id]);
+  }, [activeIndex, activeVideoId, feedTab, user.id]);
 
   function togglePlayPause() {
     const el = videoRefs.current[activeIndex];
@@ -1190,7 +1192,7 @@ export function ShortVideosView({
             {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
           </button>
 
-          <div className="pointer-events-auto flex items-center gap-5 text-[15px] font-bold">
+          <div className="pointer-events-auto flex items-center gap-4 text-[14px] font-bold px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/[0.1] shadow-[0_2px_12px_rgba(0,0,0,0.35)]">
             {[
               { id: 'following' as const, ar: 'متابعون', en: 'Following' },
               { id: 'friends' as const, ar: 'أصدقاء', en: 'Friends' },
@@ -1202,12 +1204,12 @@ export function ShortVideosView({
                   key={tab.id}
                   type="button"
                   onClick={() => setFeedTab(tab.id)}
-                  className={`pb-1.5 relative transition-colors cursor-pointer drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] ${
-                    active ? 'text-white' : 'text-white/60 hover:text-white/90'
+                  className={`pb-0.5 relative transition-colors cursor-pointer drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] ${
+                    active ? 'text-white' : 'text-white/70 hover:text-white'
                   }`}
                 >
                   <span>{lang === 'ar' ? tab.ar : tab.en}</span>
-                  {active && <span className="absolute bottom-0 inset-x-1 h-[2.5px] rounded-full bg-white" />}
+                  {active && <span className="absolute -bottom-0.5 inset-x-0.5 h-[2px] rounded-full bg-white" />}
                 </button>
               );
             })}
@@ -1308,10 +1310,13 @@ export function ShortVideosView({
                       onContextMenu={e => e.preventDefault()}
                       onLoadStart={() => setVideoBuffering(true)}
                       onWaiting={() => setVideoBuffering(true)}
+                      onLoadedData={() => setVideoBuffering(false)}
                       onCanPlay={() => setVideoBuffering(false)}
+                      onCanPlayThrough={() => setVideoBuffering(false)}
                       onPlaying={() => setVideoBuffering(false)}
                       onError={() => setVideoBuffering(false)}
                       onTimeUpdate={e => {
+                        setVideoBuffering(false);
                         if (!isScrubbing) {
                           setCurrentTime(e.currentTarget.currentTime);
                           if (e.currentTarget.duration) setDuration(e.currentTarget.duration);
@@ -1372,8 +1377,8 @@ export function ShortVideosView({
                     onPointerDown={e => e.stopPropagation()}
                     className={`absolute z-20 space-y-1.5 transition-all duration-200 ease-out md:bottom-12 md:start-4 md:end-20 md:items-start md:text-start flex flex-col ${
                       bottomDockHidden
-                        ? 'bottom-[max(44px,calc(env(safe-area-inset-bottom)+38px))] start-4 end-20 items-start text-start'
-                        : 'bottom-[calc(104px+env(safe-area-inset-bottom))] start-4 end-20 items-start text-start'
+                        ? 'bottom-[max(48px,calc(env(safe-area-inset-bottom)+42px))] start-4 end-20 items-start text-start'
+                        : 'bottom-[calc(118px+env(safe-area-inset-bottom))] start-4 end-20 items-start text-start'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 text-sm font-semibold text-white max-w-full min-w-0">
@@ -1487,8 +1492,8 @@ export function ShortVideosView({
                     onPointerDown={e => e.stopPropagation()}
                     className={`absolute end-3 z-20 flex flex-col items-center gap-4 transition-all duration-200 ease-out md:bottom-12 ${
                       bottomDockHidden
-                        ? 'bottom-[max(44px,calc(env(safe-area-inset-bottom)+38px))]'
-                        : 'bottom-[calc(104px+env(safe-area-inset-bottom))]'
+                        ? 'bottom-[max(48px,calc(env(safe-area-inset-bottom)+42px))]'
+                        : 'bottom-[calc(118px+env(safe-area-inset-bottom))]'
                     }`}
                   >
                     <div className="relative mb-1">
@@ -1604,8 +1609,8 @@ export function ShortVideosView({
                       }}
                       className={`absolute md:inset-x-4 z-30 h-9 flex items-center cursor-pointer touch-none select-none transition-all duration-200 md:bottom-2 ${
                         bottomDockHidden
-                          ? 'start-16 end-3.5 bottom-[max(12px,calc(env(safe-area-inset-bottom)+8px))]'
-                          : 'inset-x-3 bottom-[calc(70px+env(safe-area-inset-bottom))]'
+                          ? 'start-16 end-3.5 bottom-[max(14px,calc(env(safe-area-inset-bottom)+10px))]'
+                          : 'inset-x-3 bottom-[calc(82px+env(safe-area-inset-bottom))]'
                       }`}
                     >
                       {/* Floating Live Timestamp Preview Pill while scrubbing forward/backward */}
@@ -1880,7 +1885,7 @@ export function ShortVideosView({
                             </button>
                           )}
                           {c.verified && <VerifiedIcon />}
-                          {c.isAi && <AiSummonBadge label="LM AI" compact />}
+                          {c.isAi && <AiSummonBadge label="AI" compact />}
                           {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
                           <span className="text-[#7A7A85]">{c.createdAt}</span>
                           {c.isEdited && <span className="text-[10px] text-[#FBBF24]/80">(معدّل)</span>}
@@ -2088,7 +2093,7 @@ export function ShortVideosView({
                                     {rep.displayName}
                                   </button>
                                 )}
-                                {rep.isAi && <AiSummonBadge label="LM AI" compact />}
+                                {rep.isAi && <AiSummonBadge label="AI" compact />}
                                 {!rep.isAi && rep.aiSummoned && <AiSummonBadge label="AI" compact />}
                                 <span className="text-[#7A7A85]">{rep.createdAt}</span>
                                 {rep.isEdited && <span className="text-[10px] text-[#FBBF24]/80">(معدّل)</span>}

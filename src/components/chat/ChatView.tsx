@@ -44,6 +44,7 @@ import { TelegramReactionStrip, TelegramReactionPill } from '../shared/TelegramR
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { NavAiIcon, TelegramVideoNoteIcon } from '../shared/Icons2026Pro';
 import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shared/ModalChrome2026';
+import { TranslateSheetModal, TRANSLATE_SHEET_LANGUAGES } from '../shared/TranslateSheetModal';
 import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { useLayout } from '../../context/LayoutContext';
@@ -51,6 +52,35 @@ import { MessageListSkeleton } from '../shared/EmptyState2026';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+
+function Pin2026Icon({ active = false, size = 15 }: { active?: boolean; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path
+        d="M15.8 3.6L20.4 8.2C20.9 8.7 20.8 9.6 20.1 9.9L17.4 11.1L14.2 14.3L14.7 17.6C14.8 18.2 14.1 18.6 13.6 18.2L9.8 14.4L5.2 19L4 17.8L8.6 13.2L4.8 9.4C4.4 8.9 4.8 8.2 5.4 8.3L8.7 8.8L11.9 5.6L13.1 2.9C13.4 2.2 14.3 2.1 14.8 2.6L15.8 3.6Z"
+        fill={active ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function Unpin2026Icon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <path
+        d="M15.8 3.6L20.4 8.2C20.9 8.7 20.8 9.6 20.1 9.9L17.4 11.1L14.2 14.3M9.8 14.4L5.2 19M8.7 8.8L11.9 5.6L13.1 2.9C13.4 2.2 14.3 2.1 14.8 2.6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M4 4L20 20" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 interface ChatViewProps {
   user: UserProfile;
@@ -318,6 +348,10 @@ export function ChatView({
 
   // In-Place Message Translation (Stays visible until user taps "إظهار الأصل"!)
   const [translations, setTranslations] = useState<Record<string, { text: string; langLabel: string; loading?: boolean }>>({});
+  const [quickTranslateMsg, setQuickTranslateMsg] = useState<ChatMessageItem | null>(null);
+  const [longPressConv, setLongPressConv] = useState<ConversationItem | null>(null);
+  const convHoldTimerRef = useRef<number | null>(null);
+  const convDidHoldRef = useRef(false);
 
   // Telegram Single Action Button Mode Toggle: Voice <-> Circular Video Note
   const [mediaBtnMode, setMediaBtnMode] = useState<'voice' | 'video'>('voice');
@@ -737,6 +771,25 @@ export function ChatView({
           .map(c => (c.id === convId ? { ...c, isPinned: res.isPinned } : c))
           .sort((a, b) => Number(b.isPinned) - Number(a.isPinned))
       );
+    } catch {
+      // ignore
+    }
+  }
+
+  async function deleteConversationById(convId: string) {
+    try {
+      await api(`/api/conversations/${convId}?userId=${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+      const nextList = conversations.filter(c => c.id !== convId);
+      setConversations(nextList);
+      if (activeConvId === convId) {
+        if (nextList[0]) setActiveConvId(nextList[0].id);
+        else {
+          setActiveConvId('');
+          setMessages([]);
+        }
+        setMobileShowList(true);
+      }
+      showChatToast(lang === 'en' ? 'Conversation deleted' : 'تم حذف المحادثة');
     } catch {
       // ignore
     }
@@ -1478,11 +1531,40 @@ export function ChatView({
               return (
                 <div
                   key={conv.id}
+                  onTouchStart={() => {
+                    convDidHoldRef.current = false;
+                    if (convHoldTimerRef.current) window.clearTimeout(convHoldTimerRef.current);
+                    convHoldTimerRef.current = window.setTimeout(() => {
+                      convDidHoldRef.current = true;
+                      try { navigator.vibrate?.(16); } catch { /* ignore */ }
+                      setLongPressConv(conv);
+                    }, 430);
+                  }}
+                  onTouchMove={() => {
+                    if (convHoldTimerRef.current) {
+                      window.clearTimeout(convHoldTimerRef.current);
+                      convHoldTimerRef.current = null;
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (convHoldTimerRef.current) {
+                      window.clearTimeout(convHoldTimerRef.current);
+                      convHoldTimerRef.current = null;
+                    }
+                  }}
+                  onContextMenu={e => {
+                    e.preventDefault();
+                    setLongPressConv(conv);
+                  }}
                   onClick={() => {
+                    if (convDidHoldRef.current) {
+                      convDidHoldRef.current = false;
+                      return;
+                    }
                     setActiveConvId(conv.id);
                     setMobileShowList(false);
                   }}
-                  className={`group w-full px-3.5 py-3 flex items-center gap-3 text-start transition-colors cursor-pointer ${
+                  className={`group w-full px-3.5 py-3 flex items-center gap-3 text-start transition-colors cursor-pointer select-none ${
                     active ? 'bg-white/[0.05]' : 'hover:bg-white/[0.025]'
                   }`}
                 >
@@ -1496,7 +1578,11 @@ export function ChatView({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-[13.5px] font-semibold text-[#F2F2F5] truncate">{conv.title}</span>
-                        {conv.isPinned && <Pin className="w-3 h-3 text-[#34D399] shrink-0" />}
+                        {conv.isPinned && (
+                          <span className="text-[#25F4EE] shrink-0 inline-flex items-center">
+                            <Pin2026Icon active size={13} />
+                          </span>
+                        )}
                       </div>
                       <span className="text-[10.5px] text-[#7A7A85] font-mono-num shrink-0">{conv.lastMessageAt}</span>
                     </div>
@@ -1510,13 +1596,13 @@ export function ChatView({
                             togglePinConversation(conv.id);
                           }}
                           title={conv.isPinned ? t(lang, 'unpin_chat') : t(lang, 'pin_chat')}
-                          className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-all ${
+                          className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all ${
                             conv.isPinned
-                              ? 'text-[#34D399] bg-[#10B981]/14 opacity-100'
+                              ? 'text-[#25F4EE] bg-[#25F4EE]/12 opacity-100 hover:bg-[#25F4EE]/22'
                               : 'text-[#7A7A85] hover:text-white hover:bg-white/[0.08] opacity-0 group-hover:opacity-100'
                           }`}
                         >
-                          <Pin className="w-3 h-3" />
+                          {conv.isPinned ? <Unpin2026Icon size={13} /> : <Pin2026Icon size={13} />}
                         </button>
                         {conv.unreadCount > 0 && (
                           <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-gradient-to-tr from-[#10B981] to-[#34D399] text-black text-[10px] font-mono-num font-bold flex items-center justify-center">
@@ -1985,16 +2071,16 @@ export function ChatView({
                     )
                   )}
 
-                  {/* Detached Floating Reply Quote ABOVE Bubble (Question/Message stays cleanly inside its own compact bubble!) */}
-                  {msg.replyText && (
-                    <div className={`mb-1 flex ${isMine ? 'justify-end' : 'justify-start ps-9'}`}>
+                  {/* Stacked Reply Quote Directly ABOVE Bubble Container (NEVER Beside!) */}
+                  <div className={`max-w-[78%] sm:max-w-[66%] min-w-0 flex flex-col gap-1 ${isMine ? 'items-end' : 'items-start'}`}>
+                    {msg.replyText && (
                       <button
                         type="button"
                         onClick={e => {
                           e.stopPropagation();
                           if (msg.replyToId) jumpToMessage(msg.replyToId);
                         }}
-                        className={`max-w-[235px] sm:max-w-[300px] px-2.5 py-1 rounded-xl bg-[#1A1B23]/88 backdrop-blur-md border border-white/[0.08] text-start text-[11px] flex items-center gap-1.5 cursor-pointer hover:bg-[#252731] transition-colors ${
+                        className={`max-w-full px-2.5 py-1 rounded-xl bg-[#1A1B23]/88 backdrop-blur-md border border-white/[0.08] text-start text-[11px] flex items-center gap-1.5 cursor-pointer hover:bg-[#252731] transition-colors ${
                           isMine ? 'border-e-2 border-e-[#FE2C55]' : 'border-s-2 border-s-[#38BDF8]'
                         }`}
                       >
@@ -2004,11 +2090,10 @@ export function ChatView({
                           <span className="text-[#A6A7B2]">{msg.replyText}</span>
                         </div>
                       </button>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Compact Message Container */}
-                  <div className="relative max-w-[78%] sm:max-w-[66%] min-w-0">
+                    {/* Compact Message Container */}
+                    <div className="relative max-w-full min-w-0">
                     {(() => {
                       const richEmbed = extractChatRichEmbed(msg);
                       const isSharedPulseCard = richEmbed?.kind === 'pulse';
@@ -2195,24 +2280,20 @@ export function ChatView({
                         );
                       }
 
-                      // 5. Compact Text / Voice / AI / Link Messages
+                      // 5. Compact Text / Voice / AI / Link Messages — Strictly 2 Colors (Outgoing vs Incoming)!
                       return (
                       <div
                         onClick={e => handleBubbleClick(e, msg)}
                         style={{ WebkitTouchCallout: 'none' }}
                         className={`cursor-pointer px-2.5 py-1.5 text-[13.5px] leading-[1.48] break-words ${
-                          isAi
-                            ? 'rounded-[16px] rounded-es-[5px] bg-[#1E1F28] border border-[#FE2C55]/25 text-[#EEF2F7]'
-                            : msg.aiSummoned
-                            ? `rounded-[16px] ${isMine ? 'rounded-ee-[5px]' : 'rounded-es-[5px]'} border lm-ai-summon-ring text-white`
-                            : isMine
+                          isMine
                             ? 'rounded-[16px] rounded-ee-[5px] lm-msg-out'
                             : 'rounded-[16px] rounded-es-[5px] lm-msg-in'
                         }`}
                       >
-                        {isAi && (
-                          <div className="mb-1 flex items-center gap-1.5">
-                            <AiSummonBadge label="LM AI" compact />
+                        {(isAi || msg.aiSummoned) && (
+                          <div className={`mb-1 flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>
+                            <AiSummonBadge label="AI" compact />
                           </div>
                         )}
 
@@ -2227,12 +2308,6 @@ export function ChatView({
                           >
                             {msg.displayName}
                           </button>
-                        )}
-
-                        {!isAi && msg.aiSummoned && (
-                          <div className="mb-1 flex items-center justify-end">
-                            <AiSummonBadge label="AI" compact />
-                          </div>
                         )}
 
                         {msg.msgType === 'audio' && msg.mediaUrl ? (
@@ -2355,6 +2430,7 @@ export function ChatView({
                       </div>
                       );
                     })()}
+                    </div>
                   </div>
                 </div>
 
@@ -2389,7 +2465,7 @@ export function ChatView({
                               return copy;
                             });
                           } else {
-                            translateMessage(msg, lang === 'en' ? 'en' : 'ar', lang === 'en' ? 'English' : 'العربية');
+                            setQuickTranslateMsg(msg);
                           }
                         }}
                         title={translated ? 'إظهار النص الأصلي' : 'ترجمة سريعة'}
@@ -3882,6 +3958,92 @@ export function ChatView({
           )}
         </div>
       )}
+
+      {/* Language Selector Sheet for Quick Translate Button */}
+      <TranslateSheetModal
+        open={Boolean(quickTranslateMsg)}
+        lang={lang}
+        onClose={() => setQuickTranslateMsg(null)}
+        onSelectLanguage={code => {
+          if (quickTranslateMsg) {
+            const matched = TRANSLATE_SHEET_LANGUAGES.find(l => l.code === code);
+            translateMessage(quickTranslateMsg, code, matched?.native || code);
+          }
+        }}
+      />
+
+      {/* Mobile Long-Press Animated Dual Action Pills for Conversation List (Pin / Unpin | Delete) */}
+      <AnimatePresence>
+        {longPressConv && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setLongPressConv(null)}
+            className="fixed inset-0 z-[85] bg-black/70 backdrop-blur-md flex flex-col items-center justify-center p-5 gap-5"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 10 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-[320px] rounded-2xl bg-[#181A22] border border-white/[0.1] p-3.5 flex items-center gap-3 shadow-2xl"
+            >
+              <UserAvatar
+                initials={longPressConv.title.slice(0, 2)}
+                avatarUrl={longPressConv.avatarUrl}
+                size={44}
+                online={longPressConv.onlineText.includes('متصل')}
+              />
+              <div className="min-w-0 flex-1 text-start">
+                <div className="text-sm font-bold text-white truncate">{longPressConv.title}</div>
+                <div className="text-xs text-[#8E8E93] truncate">{longPressConv.lastMessage || longPressConv.description}</div>
+              </div>
+            </motion.div>
+
+            <div onClick={e => e.stopPropagation()} className="flex items-center justify-center gap-3.5 flex-wrap">
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 18, scale: 0.85 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.85 }}
+                transition={{ type: 'spring', stiffness: 440, damping: 24, delay: 0.03 }}
+                onClick={() => {
+                  const cid = longPressConv.id;
+                  setLongPressConv(null);
+                  togglePinConversation(cid);
+                }}
+                className="h-12 px-5 rounded-full bg-[#1C232B] hover:bg-[#25F4EE] text-white hover:text-black border border-[#25F4EE]/35 text-xs font-bold flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
+              >
+                {longPressConv.isPinned ? <Unpin2026Icon size={16} /> : <Pin2026Icon active size={16} />}
+                <span>
+                  {longPressConv.isPinned
+                    ? lang === 'en' ? 'Unpin' : 'إلغاء التثبيت'
+                    : lang === 'en' ? 'Pin Chat' : 'تثبيت للأعلى'}
+                </span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 18, scale: 0.85 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.85 }}
+                transition={{ type: 'spring', stiffness: 440, damping: 24, delay: 0.08 }}
+                onClick={() => {
+                  const cid = longPressConv.id;
+                  setLongPressConv(null);
+                  deleteConversationById(cid);
+                }}
+                className="h-12 px-5 rounded-full bg-[#2B171D] hover:bg-[#FE2C55] text-[#FDA4AF] hover:text-white border border-[#FE2C55]/40 text-xs font-bold flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{lang === 'en' ? 'Delete' : 'حذف المحادثة'}</span>
+              </motion.button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
