@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Swiper, SwiperSlide } from 'swiper/react';
@@ -2884,9 +2885,12 @@ export function ShortVideosView({
         </StudioModalOverlay>
       )}
 
-      {/* Full-Screen Frameless Audio Page (No Top Nav / No Bottom Dock — Back Arrow at Top!) */}
-      {audioSheetTitle && (
-        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto">
+      {/* Full-Screen Frameless Audio Page (Portaled to document.body — No Top Nav / No Bottom Dock!) */}
+      {audioSheetTitle && createPortal(
+        <div
+          dir={lang === 'en' ? 'ltr' : 'rtl'}
+          className="fixed inset-0 z-[260] h-[100dvh] bg-[#0B0C10] text-white flex flex-col overflow-y-auto"
+        >
           <div
             style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
             className="px-4 pb-3 flex items-center justify-between gap-3 sticky top-0 z-20"
@@ -2995,7 +2999,8 @@ export function ShortVideosView({
                 ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Smooth Scrollable Bottom Language Sheet for Pulse Comment Translation */}

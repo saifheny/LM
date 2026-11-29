@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -4631,25 +4632,28 @@ export function SocialView({
         }}
       />
 
-      {/* Full-Screen Frameless Audio Reuse Page (ZERO Bottom Dock / Top Navbar — Floating Controls Only!) */}
-      {audioHubPost && audioHubPost.musicUrl && (
-        <div className="fixed inset-0 z-[110] bg-[#0B0C10] text-white flex flex-col overflow-y-auto relative">
+      {/* Full-Screen Frameless Audio Reuse Page (Portaled to document.body — ZERO Bottom Dock / Top Navbar!) */}
+      {audioHubPost && audioHubPost.musicUrl && createPortal(
+        <div
+          dir={lang === 'en' ? 'ltr' : 'rtl'}
+          className="fixed inset-0 z-[260] h-[100dvh] bg-[#0B0C10] text-white flex flex-col overflow-y-auto"
+        >
           <div
             style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-            className="pointer-events-none sticky inset-x-4 px-4 flex items-center justify-between gap-3 z-20"
+            className="pointer-events-none sticky inset-x-0 px-4 flex items-center justify-between gap-3 z-20"
           >
             <button
               type="button"
               onClick={() => setAudioHubPost(null)}
               title={lang === 'en' ? 'Back' : 'رجوع'}
-              className="pointer-events-auto h-10 ps-2 pe-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors shrink-0"
+              className="pointer-events-auto p-1.5 text-white hover:text-[#25F4EE] inline-flex items-center gap-2 cursor-pointer transition-colors shrink-0"
             >
               {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
-              <span className="text-xs font-bold truncate">
+              <span className="text-sm font-bold truncate">
                 {lang === 'en' ? 'Sound Hub' : 'صفحة استخدام الصوت'}
               </span>
             </button>
-            <span className="pointer-events-auto px-3 py-1.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-[#25F4EE] text-[11px] font-bold shrink-0 shadow-lg">
+            <span className="pointer-events-none text-[#25F4EE] text-[11px] font-bold shrink-0">
               LM Audio
             </span>
           </div>
@@ -4728,6 +4732,7 @@ export function SocialView({
                     title: audioHubPost.musicTitle || `${audioHubPost.displayName} · LM`,
                   });
                   setAudioHubPost(null);
+                  setComposerActive(true);
                   setComposerExpanded(true);
                 }}
                 className="h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
@@ -4767,7 +4772,8 @@ export function SocialView({
               );
             })()}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

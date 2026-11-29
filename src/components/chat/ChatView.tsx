@@ -1627,10 +1627,10 @@ export function ChatView({
                   }`}
                 >
                   <UserAvatar
-                    initials={conv.title.slice(0, 2)}
+                    initials={(conv.title || 'LM').slice(0, 2)}
                     avatarUrl={conv.avatarUrl}
                     size={44}
-                    online={conv.onlineText.includes('متصل')}
+                    online={(conv.onlineText || '').includes('متصل')}
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
@@ -1820,10 +1820,10 @@ export function ChatView({
                   className="flex items-center gap-2.5 min-w-0 text-start cursor-pointer group"
                 >
                   <UserAvatar
-                    initials={activeConv.title.slice(0, 2)}
+                    initials={(activeConv.title || 'LM').slice(0, 2)}
                     avatarUrl={activeConv.avatarUrl}
                     size={34}
-                    online={activeConv.onlineText.includes('متصل')}
+                    online={(activeConv.onlineText || '').includes('متصل')}
                   />
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-white group-hover:underline truncate max-w-[165px] sm:max-w-[260px] flex items-center gap-1.5">
@@ -1837,9 +1837,9 @@ export function ChatView({
                         ? `${remoteTypingName} ${lang === 'en' ? 'is typing...' : 'يكتب الآن...'}`
                         : activeConv.type !== 'dm'
                           ? lang === 'en'
-                            ? `${activeConv.memberCount} members · Tap for info`
-                            : `${activeConv.memberCount} عضو · اضغط للتفاصيل`
-                          : activeConv.onlineText}
+                            ? `${activeConv.memberCount ?? 1} members · Tap for info`
+                            : `${activeConv.memberCount ?? 1} عضو · اضغط للتفاصيل`
+                          : activeConv.onlineText || ''}
                     </div>
                   </div>
                 </button>
@@ -2672,7 +2672,7 @@ export function ChatView({
         )}
 
         {/* FLOATING AUTO-EXPANDING COMPOSER + SPLIT ORB (GPU-lifted above mobile keyboard — zero layout jitter!) */}
-        {!mobileNavExpanded && !msgSearchOpen && (
+        {activeConv && !mobileNavExpanded && !msgSearchOpen && (
           <div
             style={{
               bottom: 'max(14px, env(safe-area-inset-bottom) + 10px)',
@@ -4230,10 +4230,10 @@ export function ChatView({
               className="w-full max-w-[320px] rounded-2xl bg-[#181A22] border border-white/[0.1] p-3.5 flex items-center gap-3 shadow-2xl"
             >
               <UserAvatar
-                initials={longPressConv.title.slice(0, 2)}
+                initials={(longPressConv.title || 'LM').slice(0, 2)}
                 avatarUrl={longPressConv.avatarUrl}
                 size={44}
-                online={longPressConv.onlineText.includes('متصل')}
+                online={(longPressConv.onlineText || '').includes('متصل')}
               />
               <div className="min-w-0 flex-1 text-start">
                 <div className="text-sm font-bold text-white truncate">{longPressConv.title}</div>

@@ -808,7 +808,7 @@ export function AppShell({
               exit={{ opacity: 0, y: 18 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               onClick={e => e.stopPropagation()}
-              className="md:hidden fixed inset-0 z-[65] h-[var(--lm-vv-h,100dvh)] bg-[#121212] text-[#F1F1F2] flex flex-col overflow-hidden text-start relative"
+              className="md:hidden fixed inset-0 z-[120] h-[var(--lm-vv-h,100dvh)] bg-[#121212] text-[#F1F1F2] flex flex-col overflow-hidden text-start"
             >
               {/* Floating Corner Navigation Controls (Zero Top Header Strip!) */}
               <div
