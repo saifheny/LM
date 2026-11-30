@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UserProfile, ProviderConfig } from './types.ts';
 import { restoreDatabaseSnapshotIfConfigured } from './cloudPersistence.ts';
+import { runMigrations } from './migrations.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = process.env.LM_DATA_DIR
@@ -23,38 +24,7 @@ await restoreDatabaseSnapshotIfConfigured(DB_PATH);
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;');
 
-const TARGET_DB_VERSION = 13;
-
 export function initDatabase() {
-  const verRow = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  if (verRow.user_version < TARGET_DB_VERSION) {
-    db.exec(`
-      PRAGMA foreign_keys = OFF;
-      DROP TABLE IF EXISTS notifications;
-      DROP TABLE IF EXISTS user_follows;
-      DROP TABLE IF EXISTS ai_messages;
-      DROP TABLE IF EXISTS ai_sessions;
-      DROP TABLE IF EXISTS post_reactions;
-      DROP TABLE IF EXISTS post_poll_votes;
-      DROP TABLE IF EXISTS post_votes;
-      DROP TABLE IF EXISTS post_comments;
-      DROP TABLE IF EXISTS post_likes;
-      DROP TABLE IF EXISTS posts;
-      DROP TABLE IF EXISTS stories;
-      DROP TABLE IF EXISTS video_comments;
-      DROP TABLE IF EXISTS video_likes;
-      DROP TABLE IF EXISTS video_saves;
-      DROP TABLE IF EXISTS short_videos;
-      DROP TABLE IF EXISTS messages;
-      DROP TABLE IF EXISTS conversations;
-      DROP TABLE IF EXISTS live_rooms;
-      DROP TABLE IF EXISTS ledger_entries;
-      DROP TABLE IF EXISTS ai_security_logs;
-      DROP TABLE IF EXISTS users;
-      PRAGMA user_version = ${TARGET_DB_VERSION};
-    `);
-  }
-
   db.exec(`
     PRAGMA foreign_keys = ON;
 
@@ -494,132 +464,8 @@ export function initDatabase() {
     );
   `);
 
-  // Safe non-destructive migrations for Phase 1 Profile Pinning, Privacy, and V15–V21 columns
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN pinned_post_id TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN is_private INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN hide_online INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE video_comments ADD COLUMN is_edited INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE posts ADD COLUMN music_url TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE posts ADD COLUMN music_title TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE posts ADD COLUMN quoted_post_id TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE live_rooms ADD COLUMN likes_count INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE live_rooms ADD COLUMN orientation TEXT DEFAULT 'portrait';");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE short_videos ADD COLUMN orientation TEXT DEFAULT 'portrait';");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE short_videos ADD COLUMN audio_url TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE ai_messages ADD COLUMN attachment_url TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE conversations ADD COLUMN max_members INTEGER DEFAULT 1000;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE conversations ADD COLUMN ai_companion_requested_by TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE conversations ADD COLUMN ai_companion_status TEXT DEFAULT 'off';");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN is_ai_account INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN owner_user_id TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN ai_consent_accepted INTEGER DEFAULT 1;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN media_reuse_consent INTEGER DEFAULT 1;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE posts ADD COLUMN music_transcript TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE posts ADD COLUMN media_summary TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE short_videos ADD COLUMN audio_transcript TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE short_videos ADD COLUMN video_summary TEXT;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE post_comments ADD COLUMN is_edited INTEGER DEFAULT 0;');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE story_reactions ADD COLUMN count INTEGER DEFAULT 1;');
-  } catch {
-    // column already exists
-  }
+  // Apply versioned transactional schema migrations & performance indexes safely
+  runMigrations(db);
 
   // Ensure vertical Live feed has at least 4 rich rooms to swipe through
   const liveCount = (db.prepare('SELECT COUNT(*) as c FROM live_rooms WHERE is_active = 1').get() as { c: number }).c;

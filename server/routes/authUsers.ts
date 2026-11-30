@@ -1,0 +1,971 @@
+import crypto from 'node:crypto';
+import express, { Router } from 'express';
+import { v4 as uuid } from 'uuid';
+import { db, mapUserRow } from '../db.ts';
+import { provisionAiCompanionForUser } from '../aiAgentEngine.ts';
+import { liveEngine } from '../liveEngine.ts';
+import { recordUserInteraction } from '../recommendEngine.ts';
+import type { CountryCode } from '../types.ts';
+import {
+  extractDeviceId,
+  extractRequestToken,
+  hashPassword,
+  isHashedPassword,
+  verifyPassword,
+  verifySessionToken,
+  clearSessionCookie,
+  signSessionToken,
+  setSessionCookie,
+} from '../authSecurity.ts';
+import { computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
+import { broadcast } from '../services/realtime.ts';
+import {
+  authLimiter,
+  capHashtagsInText,
+  createNotification,
+  getActiveStoryUserSet,
+  getMutualFollowSet,
+  getReportCountsMap,
+  getUserOrNull,
+  isUserBlockedBy,
+  loadQuotedPostMap,
+} from '../services/common.ts';
+
+export function createAuthUsersRouter(): Router {
+  const router = Router();
+
+  // ============================================================
+  // AUTH, DEVICE-BOUND IDENTITY & ANTI-IMPERSONATION SECURITY
+  // ============================================================
+  function getClientIp(req: express.Request): string {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return (fwd || req.ip || req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '').slice(0, 64);
+  }
+
+  function parseDeviceProfileHeader(req: express.Request): {
+    deviceName: string;
+    platform: string;
+    browser: string;
+    screenInfo: string;
+    timezone: string;
+    userAgent: string;
+  } {
+    const ua = String(req.headers['user-agent'] || '').slice(0, 220);
+    let platform = /Android/i.test(ua)
+      ? 'Android'
+      : /iPhone|iPad|iPod/i.test(ua)
+        ? 'iOS'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : /Macintosh|Mac OS/i.test(ua)
+            ? 'macOS'
+            : /Linux/i.test(ua)
+              ? 'Linux'
+              : 'Web';
+    let browser = /Edg\//i.test(ua)
+      ? 'Edge'
+      : /OPR\//i.test(ua)
+        ? 'Opera'
+        : /Chrome\//i.test(ua)
+          ? 'Chrome'
+          : /Safari\//i.test(ua)
+            ? 'Safari'
+            : /Firefox\//i.test(ua)
+              ? 'Firefox'
+              : 'Browser';
+    let screenInfo = '';
+    let timezone = '';
+    try {
+      const raw = String(req.headers['x-lm-device-profile'] || '');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed.platform) platform = String(parsed.platform).slice(0, 32);
+        if (parsed.browser) browser = String(parsed.browser).slice(0, 32);
+        if (parsed.screen) screenInfo = String(parsed.screen).slice(0, 32);
+        if (parsed.tz) timezone = String(parsed.tz).slice(0, 48);
+      }
+    } catch {
+      // ignore malformed header
+    }
+    return {
+      deviceName: `${platform} · ${browser}`,
+      platform,
+      browser,
+      screenInfo,
+      timezone,
+      userAgent: ua,
+    };
+  }
+
+  function bindDeviceToUser(req: express.Request, res: express.Response, userId: string): string {
+    const deviceId = extractDeviceId(req) || `dev_${crypto.randomBytes(12).toString('hex')}`;
+    const info = parseDeviceProfileHeader(req);
+    const ip = getClientIp(req);
+
+    // Deactivate any other account previously marked active on this exact physical device
+    db.prepare('UPDATE user_devices SET is_active = 0 WHERE device_id = ? AND user_id != ?').run(deviceId, userId);
+
+    db.prepare(`
+      INSERT INTO user_devices (device_id, user_id, device_name, platform, browser, screen_info, timezone, last_ip, user_agent, is_active, last_seen_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+      ON CONFLICT(device_id, user_id) DO UPDATE SET
+        device_name = excluded.device_name,
+        platform = excluded.platform,
+        browser = excluded.browser,
+        screen_info = excluded.screen_info,
+        timezone = excluded.timezone,
+        last_ip = excluded.last_ip,
+        user_agent = excluded.user_agent,
+        is_active = 1,
+        last_seen_at = datetime('now')
+    `).run(deviceId, userId, info.deviceName, info.platform, info.browser, info.screenInfo, info.timezone, ip, info.userAgent);
+
+    const token = signSessionToken(userId);
+    setSessionCookie(res, token, deviceId);
+    return token;
+  }
+
+  router.get('/api/auth/users', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM users ORDER BY followers_count DESC').all() as Array<Record<string, unknown>>;
+    res.json({ ok: true, users: rows.map(mapUserRow) });
+  });
+
+  router.get('/api/auth/me', (req, res) => {
+    const deviceId = extractDeviceId(req);
+    const token = extractRequestToken(req);
+    const verified = verifySessionToken(token);
+
+    if (verified) {
+      const user = getUserOrNull(verified.userId);
+      if (user) {
+        if (deviceId) {
+          const info = parseDeviceProfileHeader(req);
+          const ip = getClientIp(req);
+          db.prepare(`
+            INSERT INTO user_devices (device_id, user_id, device_name, platform, browser, screen_info, timezone, last_ip, user_agent, is_active, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))
+            ON CONFLICT(device_id, user_id) DO UPDATE SET
+              last_ip = excluded.last_ip,
+              last_seen_at = datetime('now'),
+              is_active = 1
+          `).run(deviceId, user.id, info.deviceName, info.platform, info.browser, info.screenInfo, info.timezone, ip, info.userAgent);
+        }
+        return res.json({ ok: true, user, deviceBound: Boolean(deviceId) });
+      }
+    }
+
+    // Seamless Device-Bound Auto-Login: If user's device is already bound & active, resume automatically (ZERO re-typing!)
+    if (deviceId) {
+      const bound = db
+        .prepare('SELECT user_id FROM user_devices WHERE device_id = ? AND is_active = 1 ORDER BY last_seen_at DESC LIMIT 1')
+        .get(deviceId) as { user_id: string } | undefined;
+      if (bound?.user_id) {
+        const user = getUserOrNull(bound.user_id);
+        if (user) {
+          const freshToken = bindDeviceToUser(req, res, user.id);
+          return res.json({ ok: true, user, token: freshToken, autoResumed: true, deviceBound: true });
+        }
+      }
+    }
+
+    return res.json({ ok: true, user: null });
+  });
+
+  // Returns ONLY accounts previously created/signed-in on THIS exact physical device (ZERO exposure of other people's accounts!)
+  router.get('/api/auth/device-accounts', (req, res) => {
+    const deviceId = extractDeviceId(req);
+    if (!deviceId) return res.json({ ok: true, accounts: [] });
+    const rows = db
+      .prepare(`
+        SELECT u.*, d.last_seen_at
+        FROM user_devices d
+        JOIN users u ON d.user_id = u.id
+        WHERE d.device_id = ?
+        ORDER BY d.last_seen_at DESC
+        LIMIT 4
+      `)
+      .all(deviceId) as Array<Record<string, unknown>>;
+    return res.json({ ok: true, accounts: rows.map(mapUserRow) });
+  });
+
+  // Resume ONLY an account cryptographically verified to belong to THIS exact physical device
+  router.post('/api/auth/device-resume', authLimiter, (req, res) => {
+    const deviceId = extractDeviceId(req);
+    const { userId } = req.body as { userId?: string };
+    if (!deviceId || !userId) {
+      return res.status(403).json({ ok: false, error: 'هذا الجهاز غير مرتبط بهذا الحساب.' });
+    }
+    const bound = db
+      .prepare('SELECT 1 FROM user_devices WHERE device_id = ? AND user_id = ?')
+      .get(deviceId, userId);
+    if (!bound) {
+      return res.status(403).json({ ok: false, error: 'لا يمكنك الدخول لحساب غير مرتبط بجهازك.' });
+    }
+    const user = getUserOrNull(userId);
+    if (!user) return res.status(404).json({ ok: false, error: 'الحساب غير موجود.' });
+    const token = bindDeviceToUser(req, res, user.id);
+    return res.json({ ok: true, user, token });
+  });
+
+  // List trusted devices for the currently signed-in account
+  router.get('/api/auth/devices', (req, res) => {
+    const token = extractRequestToken(req);
+    const verified = verifySessionToken(token);
+    if (!verified) return res.status(401).json({ ok: false, error: 'غير مصرح.' });
+    const currentDeviceId = extractDeviceId(req);
+    const rows = db
+      .prepare('SELECT device_id, device_name, platform, browser, screen_info, timezone, last_ip, is_active, created_at, last_seen_at FROM user_devices WHERE user_id = ? ORDER BY last_seen_at DESC')
+      .all(verified.userId) as Array<Record<string, unknown>>;
+    res.json({
+      ok: true,
+      devices: rows.map(r => ({
+        deviceId: String(r.device_id),
+        deviceName: String(r.device_name || 'Unknown Device'),
+        platform: String(r.platform || ''),
+        browser: String(r.browser || ''),
+        screenInfo: String(r.screen_info || ''),
+        timezone: String(r.timezone || ''),
+        lastIp: String(r.last_ip || ''),
+        isActive: Boolean(r.is_active),
+        isCurrent: Boolean(currentDeviceId && String(r.device_id) === currentDeviceId),
+        createdAt: String(r.created_at || ''),
+        lastSeenAt: String(r.last_seen_at || ''),
+      })),
+    });
+  });
+
+  // Optional: Let quick-registered users set a personal password to log in from another device
+  router.post('/api/auth/set-password', authLimiter, (req, res) => {
+    const token = extractRequestToken(req);
+    const verified = verifySessionToken(token);
+    if (!verified) return res.status(401).json({ ok: false, error: 'يجب تسجيل الدخول أولًا.' });
+    const { password } = req.body as { password?: string };
+    const clean = String(password || '').trim();
+    if (clean.length < 4) return res.status(400).json({ ok: false, error: 'كلمة المرور 4 أحرف على الأقل.' });
+    db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(clean), verified.userId);
+    res.json({ ok: true });
+  });
+
+  router.post('/api/auth/logout', (req, res) => {
+    const deviceId = extractDeviceId(req);
+    if (deviceId) {
+      db.prepare('UPDATE user_devices SET is_active = 0 WHERE device_id = ?').run(deviceId);
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  router.post('/api/auth/login', authLimiter, (req, res) => {
+    const { username, password } = req.body as { username?: string; password?: string };
+    if (!username) return res.status(400).json({ ok: false, error: 'Enter your username.' });
+    const clean = username.trim().replace(/^@/, '').toLowerCase();
+    const row = db.prepare('SELECT * FROM users WHERE LOWER(username) = ?').get(clean) as Record<string, unknown> | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'Account not found.' });
+    const storedPassword = String(row.password || '');
+    // STRICT anti-impersonation check: password is ALWAYS required (ZERO empty-password bypass!)
+    if (!password || !verifyPassword(password, storedPassword)) {
+      return res.status(401).json({ ok: false, error: 'Incorrect password.' });
+    }
+    // Transparently upgrade legacy plaintext passwords to Scrypt hash on successful login!
+    if (!isHashedPassword(storedPassword)) {
+      db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(password), String(row.id));
+    }
+    const user = mapUserRow(row);
+    const token = bindDeviceToUser(req, res, user.id);
+    res.json({ ok: true, user, token });
+  });
+
+  router.post('/api/auth/register', authLimiter, (req, res) => {
+    const { username, displayName, password, country, aiConsentAccepted, mediaReuseConsent } = req.body as {
+      username?: string;
+      displayName?: string;
+      password?: string;
+      country?: CountryCode;
+      aiConsentAccepted?: boolean;
+      mediaReuseConsent?: boolean;
+    };
+    if (mediaReuseConsent === false) {
+      return res.status(400).json({ ok: false, error: 'يجب الموافقة على شروط استخدام الصور والمحتوى داخل المنصة لإتمام التسجيل.' });
+    }
+    if (!username || !displayName) return res.status(400).json({ ok: false, error: 'الاسم واسم المستخدم مطلوبان.' });
+    const cleanUser = username.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (cleanUser.length < 3) return res.status(400).json({ ok: false, error: 'اسم المستخدم 3 أحرف على الأقل.' });
+    const exists = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUser);
+    if (exists) return res.status(409).json({ ok: false, error: 'اسم المستخدم مسجل بالفعل.' });
+
+    const id = `u_${uuid().slice(0, 8)}`;
+    const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || 'LM';
+    const hashedPw = hashPassword((password || '123456').trim() || '123456');
+    const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+    const mediaReuseFlag = 1;
+
+    db.prepare(`
+      INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, cleanUser, hashedPw, displayName.trim(), displayName.trim(), 'عضو في LM', '#27272A', initials, country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
+
+    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, displayName.trim()) : null;
+    const user = getUserOrNull(id);
+    const token = bindDeviceToUser(req, res, id);
+    res.json({ ok: true, user, token, aiCompanion });
+  });
+
+  function randomAlphaNum(len: number): string {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    let out = '';
+    for (let i = 0; i < len; i++) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return out;
+  }
+
+  // Frictionless Name-Only Registration (Strict 3-word max, bound permanently to THIS device!)
+  router.post('/api/auth/quick-register', authLimiter, (req, res) => {
+    const { displayName, country, aiConsentAccepted, mediaReuseConsent } = req.body as {
+      displayName?: string;
+      country?: CountryCode;
+      aiConsentAccepted?: boolean;
+      mediaReuseConsent?: boolean;
+    };
+    if (mediaReuseConsent === false) {
+      return res.status(400).json({ ok: false, error: 'يرجى الموافقة على شرط استخدام الصور والمحتوى داخل المنصة للمتابعة.' });
+    }
+    const cleanName = String(displayName || '').trim().replace(/\s+/g, ' ');
+    if (cleanName.length < 2) {
+      return res.status(400).json({ ok: false, error: 'Please enter your name.' });
+    }
+    if (cleanName.length > 48) {
+      return res.status(400).json({ ok: false, error: 'Name is too long.' });
+    }
+    const words = cleanName.split(' ').filter(Boolean);
+    if (words.length > 3) {
+      return res.status(400).json({ ok: false, error: 'Maximum 3 words allowed.' });
+    }
+
+    const asciiBase = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 12);
+    let cleanUser = asciiBase.length >= 3 ? `${asciiBase}_${randomAlphaNum(4)}` : `lm_${randomAlphaNum(7)}`;
+    while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUser)) {
+      cleanUser = `lm_${randomAlphaNum(8)}`;
+    }
+
+    const id = `u_${uuid().slice(0, 8)}`;
+    const initials = words.slice(0, 2).map(w => w[0]).join('') || 'LM';
+    const hashedPw = hashPassword(uuid());
+    const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+    const mediaReuseFlag = 1;
+
+    db.prepare(`
+      INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, cleanUser, hashedPw, cleanName, cleanName, 'عضو جديد في منصة LM', '#27272A', initials, 'lm:neutral', country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
+
+    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, cleanName) : null;
+    const user = getUserOrNull(id);
+    const token = bindDeviceToUser(req, res, id);
+    res.json({ ok: true, user, token, aiCompanion });
+  });
+
+  // TikTok-Style Instant Guest / Trial Account (Bound permanently to THIS device so guest stays signed in!)
+  router.post('/api/auth/guest', authLimiter, (req, res) => {
+    const { aiConsentAccepted, mediaReuseConsent } = (req.body || {}) as {
+      aiConsentAccepted?: boolean;
+      mediaReuseConsent?: boolean;
+    };
+    if (mediaReuseConsent === false) {
+      return res.status(400).json({ ok: false, error: 'يرجى الموافقة على شرط استخدام الصور والمحتوى داخل المنصة للمتابعة.' });
+    }
+    let guestHandle = `user_${randomAlphaNum(8)}`;
+    while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(guestHandle)) {
+      guestHandle = `user_${randomAlphaNum(9)}`;
+    }
+    const id = `u_g_${uuid().slice(0, 7)}`;
+    const hashedPw = hashPassword(uuid());
+    const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
+    const mediaReuseFlag = 1;
+
+    db.prepare(`
+      INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, avatar_url, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, guestHandle, hashedPw, guestHandle, guestHandle, 'حساب تجريبي على منصة LM', '#27272A', 'LM', 'lm:neutral', 'EG', 10000, aiConsentFlag, mediaReuseFlag);
+
+    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, guestHandle) : null;
+    const user = getUserOrNull(id);
+    const token = bindDeviceToUser(req, res, id);
+    res.json({ ok: true, user, token, isGuest: true, aiCompanion });
+  });
+
+  router.get('/api/users/by-username/:username', (req, res) => {
+    const handle = String(req.params.username || '').replace(/^@/, '').trim().toLowerCase();
+    if (!handle) return res.status(400).json({ ok: false, error: 'اسم المستخدم مطلوب.' });
+    const row = db.prepare('SELECT * FROM users WHERE LOWER(username) = ?').get(handle) as Record<string, unknown> | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    res.json({ ok: true, user: mapUserRow(row) });
+  });
+
+  router.get('/api/users/:id', (req, res) => {
+    const user = getUserOrNull(req.params.id);
+    if (!user) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    res.json({ ok: true, user });
+  });
+
+
+  router.get('/api/users/:id/blocks', (req, res) => {
+    const rows = db.prepare(`
+      SELECT u.id, u.username, u.display_name, u.avatar_color, u.avatar_initials, u.avatar_url, b.created_at
+      FROM user_blocks b
+      JOIN users u ON b.blocked_id = u.id
+      WHERE b.blocker_id = ?
+      ORDER BY b.created_at DESC
+    `).all(req.params.id) as Array<Record<string, unknown>>;
+    res.json({
+      ok: true,
+      blockedUsers: rows.map(r => ({
+        id: String(r.id),
+        username: String(r.username || ''),
+        displayName: String(r.display_name || 'مستخدم'),
+        avatarColor: String(r.avatar_color || '#27272A'),
+        avatarInitials: String(r.avatar_initials || 'LM'),
+        avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+        createdAt: String(r.created_at || ''),
+      })),
+    });
+  });
+
+  router.post('/api/users/:id/block', (req, res) => {
+    const targetId = req.params.id;
+    const { blockerId } = req.body as { blockerId?: string };
+    if (!blockerId || !targetId || blockerId === targetId) {
+      return res.status(400).json({ ok: false, error: 'طلب حظر غير صالح.' });
+    }
+    db.prepare('INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)').run(blockerId, targetId);
+    db.prepare('DELETE FROM user_follows WHERE (follower_id = ? AND following_id = ?) OR (follower_id = ? AND following_id = ?)').run(
+      blockerId,
+      targetId,
+      targetId,
+      blockerId
+    );
+    // Immediately ban user from all active live broadcasts hosted by blockerId
+    const hostRooms = db.prepare('SELECT id FROM live_rooms WHERE host_id = ? AND is_active = 1').all(blockerId) as Array<{ id: string }>;
+    for (const hr of hostRooms) {
+      liveEngine.moderate(hr.id, 'ban_user', { userId: targetId });
+    }
+    broadcast('live:user_blocked', { hostId: blockerId, blockedUserId: targetId });
+    res.json({ ok: true, blocked: true });
+  });
+
+  router.delete('/api/users/:id/block', (req, res) => {
+    const targetId = req.params.id;
+    const blockerId = String(req.query.blockerId || '');
+    if (!blockerId || !targetId) {
+      return res.status(400).json({ ok: false, error: 'بيانات إلغاء الحظر غير مكتملة.' });
+    }
+    db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(blockerId, targetId);
+    const hostRooms = db.prepare('SELECT id FROM live_rooms WHERE host_id = ? AND is_active = 1').all(blockerId) as Array<{ id: string }>;
+    for (const hr of hostRooms) {
+      liveEngine.moderate(hr.id, 'unban_user', { userId: targetId });
+    }
+    res.json({ ok: true, blocked: false });
+  });
+
+  router.get('/api/users/:id/profile', (req, res) => {
+    const targetId = req.params.id;
+    const viewerId = String(req.query.viewerId || '');
+    const user = getUserOrNull(targetId);
+    if (!user) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    if (viewerId && isUserBlockedBy(targetId, viewerId)) {
+      return res.status(403).json({
+        ok: false,
+        blocked: true,
+        error: 'هذا الملف الشخصي غير متاح لك.',
+      });
+    }
+    const blockedByMe = viewerId ? isUserBlockedBy(viewerId, targetId) : false;
+
+    const isFollowing = viewerId
+      ? Boolean(db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(viewerId, targetId))
+      : false;
+    const followsViewer = viewerId
+      ? Boolean(db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(targetId, viewerId))
+      : false;
+    const isFriend = Boolean(isFollowing && followsViewer);
+
+    const postRows = db.prepare(`
+      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account, 0 as is_repost, p.rowid as sort_ord
+      FROM posts p JOIN users u ON p.user_id = u.id
+      WHERE p.user_id = ?
+      UNION ALL
+      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account, 1 as is_repost, (pr.rowid + 1000000) as sort_ord
+      FROM post_reposts pr
+      JOIN posts p ON pr.post_id = p.id
+      JOIN users u ON p.user_id = u.id
+      WHERE pr.user_id = ? AND p.user_id != ?
+      ORDER BY sort_ord DESC
+    `).all(targetId, targetId, targetId) as Array<Record<string, unknown>>;
+
+    const viewerRepostSet = new Set(
+      (viewerId
+        ? (db.prepare('SELECT post_id FROM post_reposts WHERE user_id = ?').all(viewerId) as Array<{ post_id: string }>)
+        : []
+      ).map(r => r.post_id)
+    );
+
+    const profileQuotedMap = loadQuotedPostMap(postRows.map(r => String(r.quoted_post_id || '')));
+
+    // Load real live reactions, viewer's reaction, saves & poll votes for profile posts!
+    const profilePostIds = Array.from(new Set(postRows.map(r => String(r.id))));
+    const profileReactionsMap = new Map<string, Record<string, number>>();
+    const profileMyReactionMap = new Map<string, string>();
+    const profileSavedSet = new Set<string>();
+    const profilePollVoteMap = new Map<string, string>();
+
+    if (profilePostIds.length > 0) {
+      const ph = profilePostIds.map(() => '?').join(',');
+      const rxRows = db
+        .prepare(`SELECT post_id, user_id, reaction FROM post_reactions WHERE post_id IN (${ph})`)
+        .all(...profilePostIds) as Array<{ post_id: string; user_id: string; reaction: string }>;
+      for (const rx of rxRows) {
+        const bucket = profileReactionsMap.get(rx.post_id) || {};
+        bucket[rx.reaction] = (bucket[rx.reaction] || 0) + 1;
+        profileReactionsMap.set(rx.post_id, bucket);
+        if (viewerId && rx.user_id === viewerId) profileMyReactionMap.set(rx.post_id, rx.reaction);
+      }
+      if (viewerId) {
+        const sRows = db
+          .prepare(`SELECT post_id FROM post_saves WHERE user_id = ? AND post_id IN (${ph})`)
+          .all(viewerId, ...profilePostIds) as Array<{ post_id: string }>;
+        for (const sr of sRows) profileSavedSet.add(sr.post_id);
+
+        const pvRows = db
+          .prepare(`SELECT post_id, option_id FROM post_poll_votes WHERE user_id = ? AND post_id IN (${ph})`)
+          .all(viewerId, ...profilePostIds) as Array<{ post_id: string; option_id: string }>;
+        for (const pvr of pvRows) profilePollVoteMap.set(pvr.post_id, pvr.option_id);
+      }
+    }
+
+    const posts = postRows.map(r => {
+      let mediaUrls: string[] = [];
+      try { mediaUrls = JSON.parse(String(r.media_urls_json || '[]')); } catch { mediaUrls = []; }
+      if (mediaUrls.length === 0 && r.media_url) mediaUrls = [String(r.media_url)];
+      let poll = null;
+      if (r.poll_json) {
+        try {
+          const parsed = JSON.parse(String(r.poll_json));
+          poll = { ...parsed, votedOptionId: profilePollVoteMap.get(String(r.id)) || null };
+        } catch {
+          poll = null;
+        }
+      }
+      const isRepost = Number(r.is_repost || 0) === 1;
+      const quotedId = r.quoted_post_id ? String(r.quoted_post_id) : '';
+      const pid = String(r.id);
+      const rxBucket = profileReactionsMap.get(pid) || {};
+      const myRx = profileMyReactionMap.get(pid) || null;
+      const rxTotal = Object.values(rxBucket).reduce((a, b) => a + b, 0);
+      const baseScore = Number(r.score ?? r.likes_count ?? 0);
+      return {
+        id: pid,
+        userId: r.user_id,
+        displayName: r.display_name,
+        username: r.username,
+        avatarColor: r.avatar_color,
+        avatarInitials: r.avatar_initials,
+        avatarUrl: r.avatar_url,
+        verified: Boolean(r.verified),
+        isAiAccount: Boolean(r.is_ai_account),
+        topic: r.topic || 'عام',
+        content: r.content,
+        mediaUrl: r.media_url,
+        mediaUrls,
+        mediaSummary: r.media_summary ? String(r.media_summary) : null,
+        musicUrl: r.music_url ? String(r.music_url) : null,
+        musicTitle: r.music_title ? String(r.music_title) : null,
+        musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+        location: r.location || 'القاهرة',
+        poll,
+        score: Math.max(baseScore, rxTotal),
+        myVote: myRx ? 1 : 0,
+        reactions: rxBucket,
+        myReaction: myRx,
+        likesCount: Math.max(Number(r.likes_count || 0), rxTotal),
+        commentsCount: Number(r.comments_count || 0),
+        sharesCount: Number(r.shares_count || 0),
+        likedByMe: Boolean(myRx),
+        savedByMe: profileSavedSet.has(pid),
+        repostedByMe: viewerRepostSet.has(pid),
+        repostedBy: isRepost
+          ? { userId: user.id, displayName: user.displayName, username: user.username }
+          : null,
+        quotedPost: quotedId ? profileQuotedMap.get(quotedId) || null : null,
+        isEdited: Boolean(r.is_edited),
+        createdAt: r.created_at,
+      };
+    });
+
+    const videoRows = db.prepare(`
+      SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+      FROM short_videos v JOIN users u ON v.user_id = u.id
+      WHERE v.user_id = ? ORDER BY v.rowid DESC
+    `).all(targetId) as Array<Record<string, unknown>>;
+
+    const videos = videoRows.map(r => ({
+      id: r.id,
+      userId: r.user_id,
+      displayName: r.display_name,
+      username: r.username,
+      avatarColor: r.avatar_color,
+      avatarInitials: r.avatar_initials,
+      avatarUrl: r.avatar_url,
+      verified: Boolean(r.verified),
+      title: r.title,
+      description: r.description,
+      tags: r.tags,
+      audioTitle: r.audio_title || 'الصوت الأصلي',
+      audioUrl: r.audio_url || null,
+      videoUrl: r.video_url,
+      posterUrl: r.poster_url,
+      scenePreset: r.scene_preset,
+      orientation: String(r.orientation || 'portrait') === 'landscape' ? 'landscape' : 'portrait',
+      durationSec: Number(r.duration_sec),
+      likesCount: Number(r.likes_count),
+      commentsCount: Number(r.comments_count),
+      savesCount: Number(r.saves_count),
+      sharesCount: Number(r.shares_count || 0),
+      viewsCount: Number(r.views_count),
+      likedByMe: false,
+      savedByMe: false,
+      createdAt: r.created_at,
+    }));
+
+    const savedRows = db.prepare(`
+      SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+      FROM video_saves vs
+      JOIN short_videos v ON vs.video_id = v.id
+      JOIN users u ON v.user_id = u.id
+      WHERE vs.user_id = ? ORDER BY vs.rowid DESC
+    `).all(targetId) as Array<Record<string, unknown>>;
+
+    const savedVideos = savedRows.map(r => ({
+      id: r.id,
+      userId: r.user_id,
+      displayName: r.display_name,
+      username: r.username,
+      avatarColor: r.avatar_color,
+      avatarInitials: r.avatar_initials,
+      avatarUrl: r.avatar_url,
+      verified: Boolean(r.verified),
+      title: r.title,
+      description: r.description,
+      tags: r.tags,
+      audioTitle: r.audio_title || 'الصوت الأصلي',
+      audioUrl: r.audio_url || null,
+      videoUrl: r.video_url,
+      posterUrl: r.poster_url,
+      scenePreset: r.scene_preset,
+      orientation: String(r.orientation || 'portrait') === 'landscape' ? 'landscape' : 'portrait',
+      durationSec: Number(r.duration_sec),
+      likesCount: Number(r.likes_count),
+      commentsCount: Number(r.comments_count),
+      savesCount: Number(r.saves_count),
+      sharesCount: Number(r.shares_count || 0),
+      viewsCount: Number(r.views_count),
+      likedByMe: false,
+      savedByMe: true,
+      createdAt: r.created_at,
+    }));
+
+    const savedPostRows = db.prepare(`
+      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified
+      FROM post_saves ps
+      JOIN posts p ON ps.post_id = p.id
+      JOIN users u ON p.user_id = u.id
+      WHERE ps.user_id = ? ORDER BY ps.rowid DESC
+    `).all(targetId) as Array<Record<string, unknown>>;
+
+    const savedPosts = savedPostRows.map(r => {
+      let mediaUrls: string[] = [];
+      try { mediaUrls = JSON.parse(String(r.media_urls_json || '[]')); } catch { mediaUrls = []; }
+      if (mediaUrls.length === 0 && r.media_url) mediaUrls = [String(r.media_url)];
+      return {
+        id: r.id,
+        userId: r.user_id,
+        displayName: r.display_name,
+        username: r.username,
+        avatarColor: r.avatar_color,
+        avatarInitials: r.avatar_initials,
+        avatarUrl: r.avatar_url,
+        verified: Boolean(r.verified),
+        topic: r.topic || 'عام',
+        content: r.content,
+        mediaUrl: r.media_url,
+        mediaUrls,
+        location: r.location || 'القاهرة',
+        poll: null,
+        score: Number(r.score ?? r.likes_count ?? 0),
+        myVote: 0,
+        reactions: {},
+        myReaction: null,
+        likesCount: Number(r.likes_count || 0),
+        commentsCount: Number(r.comments_count || 0),
+        sharesCount: Number(r.shares_count || 0),
+        likedByMe: false,
+        savedByMe: true,
+        isEdited: Boolean(r.is_edited),
+        createdAt: r.created_at,
+      };
+    });
+
+    const likedPostRows = db.prepare(`
+      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, pr.reaction as my_rx
+      FROM post_reactions pr
+      JOIN posts p ON pr.post_id = p.id
+      JOIN users u ON p.user_id = u.id
+      WHERE pr.user_id = ? ORDER BY pr.rowid DESC LIMIT 50
+    `).all(targetId) as Array<Record<string, unknown>>;
+
+    const likedPosts = likedPostRows.map(r => {
+      let mediaUrls: string[] = [];
+      try { mediaUrls = JSON.parse(String(r.media_urls_json || '[]')); } catch { mediaUrls = []; }
+      if (mediaUrls.length === 0 && r.media_url) mediaUrls = [String(r.media_url)];
+      return {
+        id: r.id,
+        userId: r.user_id,
+        displayName: r.display_name,
+        username: r.username,
+        avatarColor: r.avatar_color,
+        avatarInitials: r.avatar_initials,
+        avatarUrl: r.avatar_url,
+        verified: Boolean(r.verified),
+        isAiAccount: Boolean(r.is_ai_account),
+        topic: r.topic || 'عام',
+        content: r.content,
+        mediaUrl: r.media_url,
+        mediaUrls,
+        mediaSummary: r.media_summary ? String(r.media_summary) : null,
+        musicUrl: r.music_url ? String(r.music_url) : null,
+        musicTitle: r.music_title ? String(r.music_title) : null,
+        musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+        location: r.location || 'القاهرة',
+        poll: null,
+        score: Number(r.score ?? r.likes_count ?? 0),
+        myVote: 1,
+        reactions: {},
+        myReaction: String(r.my_rx || 'love'),
+        likesCount: Number(r.likes_count || 0),
+        commentsCount: Number(r.comments_count || 0),
+        sharesCount: Number(r.shares_count || 0),
+        likedByMe: true,
+        savedByMe: false,
+        isEdited: Boolean(r.is_edited),
+        createdAt: r.created_at,
+      };
+    });
+
+    // Hoist user's pinned post cleanly to #1 on their Profile!
+    const sortedPosts = user.pinnedPostId
+      ? [...posts.filter((p: Record<string, unknown>) => p.id === user.pinnedPostId && !p.repostedBy), ...posts.filter((p: Record<string, unknown>) => !(p.id === user.pinnedPostId && !p.repostedBy))]
+      : posts;
+
+    const followersList = (db.prepare(`
+      SELECT u.* FROM user_follows f JOIN users u ON f.follower_id = u.id
+      WHERE f.following_id = ? LIMIT 40
+    `).all(targetId) as Array<Record<string, unknown>>).map(mapUserRow);
+
+    const followingList = (db.prepare(`
+      SELECT u.* FROM user_follows f JOIN users u ON f.following_id = u.id
+      WHERE f.follower_id = ? LIMIT 40
+    `).all(targetId) as Array<Record<string, unknown>>).map(mapUserRow);
+
+    const hasActiveStory = getActiveStoryUserSet().has(targetId);
+
+    res.json({ ok: true, user, isFollowing, followsViewer, isFriend, blockedByMe, hasActiveStory, posts: sortedPosts, videos, savedPosts, savedVideos, likedPosts, followersList, followingList });
+  });
+
+  router.post('/api/users/:id/pin-post', (req, res) => {
+    const userId = req.params.id;
+    const { postId } = req.body as { postId?: string | null };
+    const u = getUserOrNull(userId);
+    if (!u) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    const nextPin = postId && u.pinnedPostId !== postId ? postId : null;
+    if (nextPin) {
+      const owned = db.prepare('SELECT 1 FROM posts WHERE id = ? AND user_id = ?').get(nextPin, userId);
+      if (!owned) return res.status(403).json({ ok: false, error: 'يمكنك تثبيت منشوراتك فقط.' });
+    }
+    db.prepare('UPDATE users SET pinned_post_id = ? WHERE id = ?').run(nextPin, userId);
+    res.json({ ok: true, pinnedPostId: nextPin, user: getUserOrNull(userId) });
+  });
+
+  router.patch('/api/users/:id/privacy', (req, res) => {
+    const userId = req.params.id;
+    const { isPrivate, hideOnline } = req.body as { isPrivate?: boolean; hideOnline?: boolean };
+    const u = getUserOrNull(userId);
+    if (!u) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    const nextPrivate = typeof isPrivate === 'boolean' ? (isPrivate ? 1 : 0) : (u.isPrivate ? 1 : 0);
+    const nextHideOnline = typeof hideOnline === 'boolean' ? (hideOnline ? 1 : 0) : (u.hideOnline ? 1 : 0);
+    db.prepare('UPDATE users SET is_private = ?, hide_online = ? WHERE id = ?').run(nextPrivate, nextHideOnline, userId);
+    res.json({ ok: true, user: getUserOrNull(userId) });
+  });
+
+  router.patch('/api/users/:id', (req, res) => {
+    const targetId = req.params.id;
+    const { displayName, bio, avatarUrl, coverUrl, location, website } = req.body as {
+      displayName?: string;
+      bio?: string;
+      avatarUrl?: string | null;
+      coverUrl?: string | null;
+      location?: string;
+      website?: string;
+    };
+    const existing = getUserOrNull(targetId);
+    if (!existing) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+
+    const nextName = (displayName ?? existing.displayName).trim() || existing.displayName;
+    const nextBio = (bio ?? existing.bio).trim();
+    const nextAvatar = avatarUrl !== undefined ? avatarUrl : existing.avatarUrl;
+    const nextCover = coverUrl !== undefined ? coverUrl : (existing.coverUrl ?? null);
+    const nextLocation = (location ?? existing.location ?? '').trim();
+    const nextWebsite = (website ?? existing.website ?? '').trim();
+    const nextInitials =
+      nextName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map(p => p[0])
+        .join('') || existing.avatarInitials;
+
+    db.prepare(`
+      UPDATE users
+      SET display_name = ?, bio = ?, avatar_url = ?, cover_url = ?, location = ?, website = ?, avatar_initials = ?
+      WHERE id = ?
+    `).run(nextName, nextBio, nextAvatar, nextCover, nextLocation, nextWebsite, nextInitials, targetId);
+
+    // Keep DM conversation display names/avatars synced if user updated their profile
+    db.prepare(`
+      UPDATE conversations SET title = ?, avatar_url = ?
+      WHERE type = 'dm' AND peer_user_id = ?
+    `).run(nextName, nextAvatar, targetId);
+
+    res.json({ ok: true, user: getUserOrNull(targetId) });
+  });
+
+  router.post('/api/users/:id/follow', (req, res) => {
+    const targetId = req.params.id;
+    const { followerId } = req.body as { followerId?: string };
+    if (!followerId || followerId === targetId) {
+      return res.status(400).json({ ok: false, error: 'عملية متابعة غير صالحة.' });
+    }
+    const target = getUserOrNull(targetId);
+    if (!target) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+
+    const exists = db.prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?').get(followerId, targetId);
+    let following = false;
+    if (exists) {
+      db.prepare('DELETE FROM user_follows WHERE follower_id = ? AND following_id = ?').run(followerId, targetId);
+      db.prepare('UPDATE users SET followers_count = MAX(0, followers_count - 1) WHERE id = ?').run(targetId);
+      db.prepare('UPDATE users SET following_count = MAX(0, following_count - 1) WHERE id = ?').run(followerId);
+      following = false;
+    } else {
+      db.prepare('INSERT INTO user_follows (follower_id, following_id) VALUES (?, ?)').run(followerId, targetId);
+      db.prepare('UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(targetId);
+      db.prepare('UPDATE users SET following_count = following_count + 1 WHERE id = ?').run(followerId);
+      following = true;
+      recordUserInteraction({
+        userId: followerId,
+        targetType: 'user',
+        targetId,
+        authorId: targetId,
+        text: `${target.displayName} ${target.bio || ''}`,
+        action: 'follow',
+        weight: 7,
+      });
+      createNotification({
+        userId: targetId,
+        actorId: followerId,
+        type: 'follow',
+        text: 'بدأ بمتابعتك الآن',
+        refTab: 'profile',
+        refId: followerId,
+      });
+    }
+
+    const updated = getUserOrNull(targetId);
+    res.json({ ok: true, following, followersCount: updated?.followersCount || 0 });
+  });
+
+  // ============================================================
+  // SIMPLE REAL-TIME NOTIFICATIONS
+  // ============================================================
+  router.get('/api/notifications', (req, res) => {
+    const userId = String(req.query.userId || '');
+    if (!userId) return res.json({ ok: true, notifications: [], unreadCount: 0 });
+    const rows = db.prepare(`
+      SELECT n.*, u.display_name as actor_name, u.avatar_initials as actor_initials, u.avatar_url as actor_avatar
+      FROM notifications n LEFT JOIN users u ON n.actor_id = u.id
+      WHERE n.user_id = ?
+      ORDER BY n.rowid DESC LIMIT 40
+    `).all(userId) as Array<Record<string, unknown>>;
+
+    const notifications = rows.map(r => ({
+      id: String(r.id),
+      userId: String(r.user_id),
+      actorId: String(r.actor_id),
+      actorName: r.actor_id === 'lm_ai' ? 'LM AI' : String(r.actor_name || 'مستخدم'),
+      actorInitials: r.actor_id === 'lm_ai' ? 'AI' : String(r.actor_initials || 'LM'),
+      actorAvatarUrl: r.actor_avatar ? String(r.actor_avatar) : null,
+      type: String(r.type) as 'follow' | 'react' | 'comment' | 'message',
+      text: String(r.text),
+      refTab: String(r.ref_tab || 'social'),
+      refId: r.ref_id ? String(r.ref_id) : null,
+      isRead: Boolean(r.is_read),
+      createdAt: String(r.created_at || 'الآن'),
+    }));
+    const unreadCount = notifications.filter(n => !n.isRead).length;
+    res.json({ ok: true, notifications, unreadCount });
+  });
+
+  router.post('/api/notifications/read', (req, res) => {
+    const { userId, id } = req.body as { userId?: string; id?: string };
+    if (!userId) return res.status(400).json({ ok: false });
+    if (id) {
+      db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(id, userId);
+    } else {
+      db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(userId);
+    }
+    res.json({ ok: true });
+  });
+
+  // ============================================================
+  // SEARCH
+  // ============================================================
+  router.get('/api/search', (req, res) => {
+    const q = String(req.query.q || '').trim();
+    const like = `%${q}%`;
+    const users = (db.prepare(
+      'SELECT * FROM users WHERE display_name LIKE ? OR display_name_en LIKE ? OR username LIKE ? OR bio LIKE ? LIMIT 8'
+    ).all(like, like, like, like) as Array<Record<string, unknown>>).map(mapUserRow);
+
+    const posts = db.prepare(`
+      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+      FROM posts p JOIN users u ON p.user_id = u.id
+      WHERE p.content LIKE ? OR u.display_name LIKE ?
+      ORDER BY p.rowid DESC LIMIT 24
+    `).all(like, like);
+
+    const videos = db.prepare(`
+      SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+      FROM short_videos v JOIN users u ON v.user_id = u.id
+      WHERE v.title LIKE ? OR v.description LIKE ? OR v.tags LIKE ?
+      ORDER BY v.views_count DESC LIMIT 24
+    `).all(like, like, like);
+
+    const groups = db.prepare(
+      'SELECT * FROM conversations WHERE type != ? AND (title LIKE ? OR description LIKE ?) LIMIT 8'
+    ).all('dm', like, like);
+
+    res.json({ ok: true, users, posts, videos, groups });
+  });
+
+  return router;
+}

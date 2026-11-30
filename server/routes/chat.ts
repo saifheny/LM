@@ -1,0 +1,1012 @@
+import { Router } from 'express';
+import { v4 as uuid } from 'uuid';
+import { db } from '../db.ts';
+import { scheduleCloudDbSync } from '../cloudPersistence.ts';
+import {
+  buildMentionedPlatformAccountsContext,
+  generateHumanPersonaReplyForDmOrGroup,
+  isPureCourtesyClosing,
+  scheduleCompanionChatReply,
+} from '../aiAgentEngine.ts';
+import { runLmAi } from '../aiGateway.ts';
+import { analyzeSemantics } from '../semanticNlp.ts';
+import { broadcast } from '../services/realtime.ts';
+import { createNotification, getUserOrNull, transcribeAudioFile } from '../services/common.ts';
+
+export function createChatRouter(): Router {
+  const router = Router();
+
+  // ============================================================
+  // MONOCHROME MESSAGING
+  // ============================================================
+  function getConvAiCompanionState(convId: string, viewerId?: string) {
+    const conv = db.prepare(`
+      SELECT id, type, creator_id, dm_key, peer_user_id, ai_enabled, ai_companion_requested_by, ai_companion_status
+      FROM conversations WHERE id = ?
+    `).get(convId) as Record<string, unknown> | undefined;
+
+    if (!conv) {
+      return {
+        status: 'off' as const,
+        active: false,
+        requestedBy: null,
+        requestedByName: null,
+        acceptedUserIds: [] as string[],
+        declinedUserIds: [] as string[],
+        myDecision: null as 'accepted' | 'declined' | null,
+        needsMyApproval: false,
+      };
+    }
+
+    const rows = db.prepare(
+      'SELECT user_id, status FROM conversation_ai_consents WHERE conversation_id = ?'
+    ).all(convId) as Array<{ user_id: string; status: string }>;
+
+    const acceptedUserIds = rows.filter(r => r.status === 'accepted').map(r => r.user_id);
+    const declinedUserIds = rows.filter(r => r.status === 'declined').map(r => r.user_id);
+
+    let participants: string[] = [];
+    if (conv.type === 'dm') {
+      if (conv.dm_key) {
+        participants = String(conv.dm_key).split('::').filter(Boolean);
+      } else {
+        participants = [conv.creator_id, conv.peer_user_id]
+          .filter((v): v is string => Boolean(v && String(v) !== 'lm_ai'));
+      }
+    }
+
+    let active = false;
+    if (declinedUserIds.length === 0) {
+      if (conv.type === 'dm') {
+        active = participants.length >= 2 && participants.every(uid => acceptedUserIds.includes(uid));
+      } else {
+        active = acceptedUserIds.length >= 2 || (Boolean(conv.ai_enabled) && acceptedUserIds.length >= 1);
+      }
+    }
+
+    const requestedBy = conv.ai_companion_requested_by ? String(conv.ai_companion_requested_by) : null;
+    const reqUser = requestedBy ? getUserOrNull(requestedBy) : null;
+
+    let status: 'off' | 'pending' | 'active' | 'declined' = 'off';
+    if (active) status = 'active';
+    else if (declinedUserIds.length > 0 || conv.ai_companion_status === 'declined') status = 'declined';
+    else if (acceptedUserIds.length > 0) status = 'pending';
+
+    const myDecision: 'accepted' | 'declined' | null = viewerId
+      ? acceptedUserIds.includes(viewerId)
+        ? 'accepted'
+        : declinedUserIds.includes(viewerId)
+          ? 'declined'
+          : null
+      : null;
+
+    const isDmParticipant = conv.type !== 'dm' || !viewerId || participants.includes(viewerId);
+    const needsMyApproval = Boolean(
+      viewerId &&
+      isDmParticipant &&
+      status === 'pending' &&
+      requestedBy &&
+      requestedBy !== viewerId &&
+      !acceptedUserIds.includes(viewerId) &&
+      !declinedUserIds.includes(viewerId)
+    );
+
+    return {
+      status,
+      active,
+      requestedBy,
+      requestedByName: reqUser?.displayName || null,
+      acceptedUserIds,
+      declinedUserIds,
+      myDecision,
+      needsMyApproval,
+    };
+  }
+
+  function pickAiReactionForMessage(text: string, allowFrequent = false, msgType = 'text'): string | null {
+    const clean = (text || '').trim();
+    if (!clean || clean.length < 2) return null;
+    const sem = analyzeSemantics(clean);
+    if (msgType === 'video' || msgType === 'video_note' || msgType === 'image') {
+      if (sem.hasJokeOrLaughter) return 'haha';
+      return Math.random() < 0.3 ? 'like' : null;
+    }
+    if (sem.hasJokeOrLaughter) return 'haha';
+    if (/([❤️😍🥰💕]|بحب|وحشتني|تسلم|شكرا|شكرًا|حبيبي|جميل|ربنا يبارك|عظيم|\b(love|thanks|awesome)\b)/i.test(clean)) return 'love';
+    if (/([🔥💪🚀👏]|مبروك|نجحت|جامد|عاش|اسطور|مذهل|فخم)/i.test(clean)) return 'fire';
+    if (/([🤯😱😲]|مستحيل|بجد|يا نهار|واو|\b(wow|omg|really)\b)/i.test(clean)) return 'wow';
+    if (sem.recommendedReaction === 'sad') return 'sad';
+    if (allowFrequent && clean.length >= 10 && Math.random() < 0.45) return 'like';
+    if (clean.length >= 16 && Math.random() < 0.25) return 'like';
+    return null;
+  }
+
+  function applyAiReactionToMessage(msgId: string, convId: string, emoji: string) {
+    const row = db.prepare('SELECT reactions_json FROM messages WHERE id = ?').get(msgId) as
+      | { reactions_json?: string }
+      | undefined;
+    if (!row) return;
+    let reactions: Record<string, string[]> = {};
+    try { reactions = JSON.parse(row.reactions_json || '{}'); } catch { reactions = {}; }
+    for (const key of Object.keys(reactions)) {
+      const filtered = (reactions[key] || []).filter(u => u !== 'lm_ai');
+      if (filtered.length === 0) delete reactions[key];
+      else reactions[key] = filtered;
+    }
+    reactions[emoji] = [...(reactions[emoji] || []), 'lm_ai'];
+    db.prepare('UPDATE messages SET reactions_json = ? WHERE id = ?').run(JSON.stringify(reactions), msgId);
+    broadcast('chat:message', { conversationId: convId, msgId });
+  }
+
+  router.get('/api/conversations', (req, res) => {
+    const viewerId = String(req.query.userId || '');
+    const convs = db.prepare('SELECT * FROM conversations ORDER BY is_pinned DESC, created_at DESC').all() as Array<Record<string, unknown>>;
+    const followingSet = new Set(
+      (viewerId
+        ? (db.prepare('SELECT following_id FROM user_follows WHERE follower_id = ?').all(viewerId) as Array<{ following_id: string }>)
+        : []
+      ).map(r => r.following_id)
+    );
+    const followersOfMeSet = new Set(
+      (viewerId
+        ? (db.prepare('SELECT follower_id FROM user_follows WHERE following_id = ?').all(viewerId) as Array<{ follower_id: string }>)
+        : []
+      ).map(r => r.follower_id)
+    );
+    const membershipMap = new Map<string, string>();
+    if (viewerId) {
+      const mRows = db
+        .prepare('SELECT conversation_id, status FROM conversation_members WHERE user_id = ?')
+        .all(viewerId) as Array<{ conversation_id: string; status: string }>;
+      for (const mr of mRows) membershipMap.set(mr.conversation_id, mr.status);
+    }
+
+    const enriched = convs.map(c => {
+      const last = db.prepare('SELECT content, created_at, msg_type FROM messages WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1').get(String(c.id)) as Record<string, unknown> | undefined;
+
+      // For 1-on-1 DMs, dynamically resolve the OTHER participant's live name & avatar when viewerId is provided!
+      let title = String(c.title);
+      let avatarUrl = c.avatar_url ? String(c.avatar_url) : null;
+      let peerUserId = c.peer_user_id ? String(c.peer_user_id) : null;
+      if (c.type === 'dm' && c.dm_key && viewerId) {
+        const pair = String(c.dm_key).split('::');
+        const otherId = pair.find(uid => uid !== viewerId);
+        if (otherId) {
+          const peer = getUserOrNull(otherId);
+          if (peer) {
+            title = peer.displayName;
+            avatarUrl = peer.avatarUrl;
+            peerUserId = peer.id;
+          }
+        }
+      }
+
+      const cid = String(c.id);
+      const mStatus = membershipMap.get(cid);
+      const isJoined = c.type === 'dm' ? true : mStatus !== 'left';
+
+      return {
+        id: cid,
+        type: c.type,
+        folder: c.folder || 'personal',
+        title,
+        description: c.description,
+        avatarColor: c.avatar_color,
+        avatarUrl,
+        onlineText: c.online_text || 'متصل الآن',
+        pinnedMessage: c.pinned_message,
+        isPinned: Boolean(c.is_pinned),
+        unreadCount: Number(c.unread_count || 0),
+        isEncrypted: Boolean(c.is_encrypted),
+        memberCount: Number(c.member_count),
+        maxMembers: Number(c.max_members || (c.type === 'community' ? 100000 : c.type === 'group' ? 1000 : 2)),
+        aiEnabled: Boolean(c.ai_enabled),
+        aiCompanion: getConvAiCompanionState(cid, viewerId),
+        creatorId: String(c.creator_id || 'u_youssef'),
+        peerUserId,
+        peerIsFollowing: peerUserId ? followingSet.has(peerUserId) : false,
+        peerFollowsMe: peerUserId ? followersOfMeSet.has(peerUserId) : false,
+        isFriend: Boolean(peerUserId && followingSet.has(peerUserId) && followersOfMeSet.has(peerUserId)),
+        isJoined,
+        isSubscribed: isJoined,
+        lastMessage: last ? String(last.content) : '',
+        lastMessageAt: last ? String(last.created_at) : 'الآن',
+      };
+    });
+    res.json({ ok: true, conversations: enriched });
+  });
+
+  router.post('/api/conversations/:id/leave', (req, res) => {
+    const { userId } = req.body as { userId?: string };
+    if (!userId) return res.status(400).json({ ok: false, error: 'بيانات المستخدم مطلوبة.' });
+    const conv = db.prepare('SELECT id, type, member_count FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; type: string; member_count: number }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    if (conv.type === 'dm') return res.status(400).json({ ok: false, error: 'لا يمكن مغادرة محادثة خاصة.' });
+
+    const actor = getUserOrNull(userId);
+    const existing = db
+      .prepare('SELECT status FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
+      .get(req.params.id, userId) as { status?: string } | undefined;
+
+    db.prepare(`
+      INSERT INTO conversation_members (conversation_id, user_id, role, status)
+      VALUES (?, ?, 'member', 'left')
+      ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'left'
+    `).run(req.params.id, userId);
+
+    if (!existing || existing.status !== 'left') {
+      const nextCount = Math.max(1, Number(conv.member_count || 1) - 1);
+      db.prepare('UPDATE conversations SET member_count = ? WHERE id = ?').run(nextCount, req.params.id);
+      if (conv.type === 'group' && actor) {
+        const sysId = `m_${uuid().slice(0, 8)}`;
+        const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        db.prepare(`
+          INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, created_at)
+          VALUES (?, ?, ?, ?, 'system', ?)
+        `).run(sysId, req.params.id, userId, `غادر ${actor.displayName} المجموعة`, nowStr);
+      }
+    }
+    broadcast('chat:message', { conversationId: req.params.id, memberLeft: userId });
+    res.json({ ok: true, isJoined: false });
+  });
+
+  router.post('/api/conversations/:id/join', (req, res) => {
+    const { userId } = req.body as { userId?: string };
+    if (!userId) return res.status(400).json({ ok: false, error: 'بيانات المستخدم مطلوبة.' });
+    const conv = db.prepare('SELECT id, type, member_count FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; type: string; member_count: number }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+    const existing = db
+      .prepare('SELECT status FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
+      .get(req.params.id, userId) as { status?: string } | undefined;
+
+    db.prepare(`
+      INSERT INTO conversation_members (conversation_id, user_id, role, status)
+      VALUES (?, ?, 'member', 'joined')
+      ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'joined'
+    `).run(req.params.id, userId);
+
+    if (existing?.status === 'left') {
+      db.prepare('UPDATE conversations SET member_count = member_count + 1 WHERE id = ?').run(req.params.id);
+    }
+    broadcast('chat:message', { conversationId: req.params.id, memberJoined: userId });
+    res.json({ ok: true, isJoined: true });
+  });
+
+  router.post('/api/conversations/dm', (req, res) => {
+    const { userId, targetUserId } = req.body as { userId?: string; targetUserId?: string };
+    if (!userId || !targetUserId || userId === targetUserId) {
+      return res.status(400).json({ ok: false, error: 'اختر مستخدمًا آخر لبدء المحادثة.' });
+    }
+    const target = getUserOrNull(targetUserId);
+    if (!target) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+
+    const dmKey = [userId, targetUserId].sort().join('::');
+    const existing = db.prepare("SELECT id FROM conversations WHERE type = 'dm' AND dm_key = ?").get(dmKey) as { id: string } | undefined;
+    if (existing) {
+      return res.json({ ok: true, id: existing.id, created: false });
+    }
+
+    const id = `c_dm_${uuid().slice(0, 8)}`;
+    db.prepare(`
+      INSERT INTO conversations (
+        id, type, folder, title, description, avatar_color, avatar_url,
+        online_text, is_pinned, unread_count, is_encrypted, member_count, ai_enabled, creator_id, dm_key, peer_user_id
+      ) VALUES (?, 'dm', 'personal', ?, ?, '#27272A', ?, 'متصل الآن', 0, 0, 1, 2, 0, ?, ?, ?)
+    `).run(id, target.displayName, target.bio || `@${target.username}`, target.avatarUrl, userId, dmKey, target.id);
+
+    broadcast('chat:message', { conversationId: id, created: true });
+    res.json({ ok: true, id, created: true });
+  });
+
+  router.post('/api/conversations', (req, res) => {
+    const { title, type, description, creatorId, aiEnabled, avatarUrl, memberCount } = req.body as {
+      title: string;
+      type?: 'dm' | 'group' | 'community';
+      description?: string;
+      creatorId?: string;
+      aiEnabled?: boolean;
+      avatarUrl?: string | null;
+      memberCount?: number;
+    };
+    if (!title?.trim()) return res.status(400).json({ ok: false, error: 'اسم المحادثة مطلوب.' });
+    const id = `c_${uuid().slice(0, 8)}`;
+    const convType = type || 'group';
+    const folder = convType === 'community' ? 'channels' : convType === 'group' ? 'groups' : 'personal';
+    const maxMembers = convType === 'community' ? 100000 : convType === 'group' ? 1000 : 2;
+    const initCount = Math.min(maxMembers, Math.max(1, Number(memberCount || (convType === 'community' ? 1 : 2))));
+    db.prepare(`
+      INSERT INTO conversations (id, type, folder, title, description, avatar_color, avatar_url, is_encrypted, member_count, max_members, ai_enabled, creator_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      convType,
+      folder,
+      title.trim(),
+      (description || '').trim() || (convType === 'community' ? 'مجتمع مفتوح حتى 100,000 عضو' : 'مجموعة حتى 1,000 عضو'),
+      '#27272A',
+      avatarUrl || null,
+      1,
+      initCount,
+      maxMembers,
+      convType !== 'dm' && aiEnabled ? 1 : 0,
+      creatorId || 'u_youssef'
+    );
+    broadcast('chat:message', { conversationId: id, created: true });
+    res.json({ ok: true, id, maxMembers });
+  });
+
+  router.post('/api/conversations/:id/pin', (req, res) => {
+    const row = db.prepare('SELECT id, is_pinned FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; is_pinned: number }
+      | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    const nextPinned = row.is_pinned ? 0 : 1;
+    db.prepare('UPDATE conversations SET is_pinned = ? WHERE id = ?').run(nextPinned, req.params.id);
+    broadcast('chat:message', { conversationId: req.params.id, isPinned: Boolean(nextPinned) });
+    res.json({ ok: true, isPinned: Boolean(nextPinned) });
+  });
+
+  router.post('/api/conversations/:id/pin-message', (req, res) => {
+    const { messageId } = req.body as { messageId?: string | null };
+    const conv = db.prepare('SELECT id, pinned_message FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; pinned_message?: string | null }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+    let nextPinned: string | null = null;
+    if (messageId) {
+      const msg = db
+        .prepare('SELECT content, transcript, msg_type FROM messages WHERE id = ? AND conversation_id = ?')
+        .get(messageId, req.params.id) as { content?: string; transcript?: string | null; msg_type?: string } | undefined;
+      if (!msg) return res.status(404).json({ ok: false, error: 'الرسالة غير موجودة.' });
+      const label =
+        (msg.transcript || msg.content || '').trim() ||
+        (msg.msg_type === 'audio' ? 'رسالة صوتية' : msg.msg_type === 'video' || msg.msg_type === 'video_note' ? 'فيديو' : msg.msg_type === 'image' ? 'صورة' : 'رسالة مثبتة');
+      const snippet = label.slice(0, 120);
+      nextPinned = conv.pinned_message === snippet ? null : snippet;
+    }
+
+    db.prepare('UPDATE conversations SET pinned_message = ? WHERE id = ?').run(nextPinned, req.params.id);
+    broadcast('chat:message', { conversationId: req.params.id, pinnedMessage: nextPinned });
+    res.json({ ok: true, pinnedMessage: nextPinned });
+  });
+
+  router.patch('/api/conversations/:id', (req, res) => {
+    const { userId, title, description, avatarUrl } = req.body as {
+      userId?: string;
+      title?: string;
+      description?: string;
+      avatarUrl?: string | null;
+    };
+    const conv = db.prepare('SELECT id, type, creator_id, title, description, avatar_url FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; type: string; creator_id?: string; title: string; description?: string; avatar_url?: string | null }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    if (conv.type !== 'dm' && userId && conv.creator_id && conv.creator_id !== userId) {
+      return res.status(403).json({ ok: false, error: 'منشئ المجموعة فقط يمكنه تعديل بياناتها.' });
+    }
+    const nextTitle = (title ?? conv.title).trim() || conv.title;
+    const nextDesc = (description ?? conv.description ?? '').trim();
+    const nextAvatar = avatarUrl !== undefined ? avatarUrl : (conv.avatar_url ?? null);
+    db.prepare('UPDATE conversations SET title = ?, description = ?, avatar_url = ? WHERE id = ?').run(
+      nextTitle,
+      nextDesc,
+      nextAvatar,
+      req.params.id
+    );
+    broadcast('chat:message', { conversationId: req.params.id, updated: true });
+    res.json({ ok: true });
+  });
+
+  router.delete('/api/conversations/:id/messages', (req, res) => {
+    const conv = db.prepare('SELECT id FROM conversations WHERE id = ?').get(req.params.id);
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(req.params.id);
+    broadcast('chat:message', { conversationId: req.params.id, cleared: true });
+    res.json({ ok: true });
+  });
+
+  router.delete('/api/conversations/:id', (req, res) => {
+    const userId = String(req.query.userId || '');
+    const conv = db.prepare('SELECT id, type, creator_id FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; type: string; creator_id?: string }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    if (conv.type !== 'dm' && userId && conv.creator_id && conv.creator_id !== userId) {
+      return res.status(403).json({ ok: false, error: 'منشئ المجموعة فقط يمكنه حذفها بالكامل.' });
+    }
+    db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(req.params.id);
+    db.prepare('DELETE FROM conversations WHERE id = ?').run(req.params.id);
+    broadcast('chat:message', { conversationId: req.params.id, deletedConv: true });
+    res.json({ ok: true });
+  });
+
+  router.post('/api/conversations/:id/ai-mode', (req, res) => {
+    const { userId, aiEnabled } = req.body as { userId?: string; aiEnabled?: boolean };
+    const conv = db.prepare('SELECT id, type, creator_id, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; type: string; creator_id?: string; ai_enabled?: number }
+      | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+    if (conv.type === 'dm') {
+      return res.status(403).json({ ok: false, error: 'وضع العضو التلقائي متاح فقط للمجموعات والمجتمعات.' });
+    }
+    if (userId && conv.creator_id && conv.creator_id !== userId) {
+      return res.status(403).json({ ok: false, error: 'منشئ المجموعة فقط يمكنه تفعيل AI كعضو أساسي.' });
+    }
+    // One-time permanent activation rule: once enabled, it stays enabled permanently!
+    if (conv.ai_enabled && !aiEnabled) {
+      return res.status(400).json({ ok: false, error: 'تم تفعيل LM AI كعضو دائم في هذه المجموعة ولا يمكن تعطيله.' });
+    }
+    const nextVal = aiEnabled ? 1 : 0;
+    db.prepare('UPDATE conversations SET ai_enabled = ? WHERE id = ?').run(nextVal, req.params.id);
+    broadcast('chat:message', { conversationId: req.params.id, aiEnabled: Boolean(nextVal) });
+    res.json({ ok: true, aiEnabled: Boolean(nextVal) });
+  });
+
+  router.post('/api/conversations/:id/ai-companion/consent', (req, res) => {
+    const { userId, decision } = req.body as {
+      userId?: string;
+      decision?: 'accept' | 'decline' | 'disable';
+    };
+    if (!userId || !decision) {
+      return res.status(400).json({ ok: false, error: 'بيانات الموافقة غير مكتملة.' });
+    }
+    const conv = db.prepare(
+      'SELECT id, type, dm_key, peer_user_id, creator_id, ai_companion_status FROM conversations WHERE id = ?'
+    ).get(req.params.id) as Record<string, unknown> | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+    const actor = getUserOrNull(userId);
+    if (!actor) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+
+    if (decision === 'disable') {
+      db.prepare('DELETE FROM conversation_ai_consents WHERE conversation_id = ?').run(req.params.id);
+      db.prepare("UPDATE conversations SET ai_companion_requested_by = NULL, ai_companion_status = 'off' WHERE id = ?").run(req.params.id);
+    } else if (decision === 'decline') {
+      db.prepare(`
+        INSERT INTO conversation_ai_consents (conversation_id, user_id, status, updated_at)
+        VALUES (?, ?, 'declined', datetime('now'))
+        ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'declined', updated_at = datetime('now')
+      `).run(req.params.id, userId);
+      db.prepare("UPDATE conversations SET ai_companion_status = 'declined' WHERE id = ?").run(req.params.id);
+    } else {
+      const curStatus = String(conv.ai_companion_status || 'off');
+      if (curStatus === 'off' || curStatus === 'declined') {
+        db.prepare('DELETE FROM conversation_ai_consents WHERE conversation_id = ?').run(req.params.id);
+        db.prepare("UPDATE conversations SET ai_companion_requested_by = ?, ai_companion_status = 'pending' WHERE id = ?").run(
+          userId,
+          req.params.id
+        );
+      }
+      db.prepare(`
+        INSERT INTO conversation_ai_consents (conversation_id, user_id, status, updated_at)
+        VALUES (?, ?, 'accepted', datetime('now'))
+        ON CONFLICT(conversation_id, user_id) DO UPDATE SET status = 'accepted', updated_at = datetime('now')
+      `).run(req.params.id, userId);
+    }
+
+    const aiCompanion = getConvAiCompanionState(req.params.id, userId);
+    db.prepare('UPDATE conversations SET ai_companion_status = ? WHERE id = ?').run(aiCompanion.status, req.params.id);
+
+    // If DM friend needs to approve, notify friend in real time!
+    if (decision === 'accept' && conv.type === 'dm' && conv.dm_key && !aiCompanion.active) {
+      const partnerId = String(conv.dm_key).split('::').find(uid => uid !== userId);
+      if (partnerId) {
+        createNotification({
+          userId: partnerId,
+          actorId: userId,
+          type: 'message',
+          text: `${actor.displayName} وافق على تفعيل رفيق LM الذكي المتفاعل في الدردشة — بانتظار موافقتك`,
+          refTab: 'chat',
+          refId: req.params.id,
+        });
+      }
+    }
+
+    broadcast('chat:ai_consent', {
+      conversationId: req.params.id,
+      decision,
+      actorId: userId,
+      actorName: actor.displayName,
+      aiCompanion,
+    });
+    broadcast('chat:message', { conversationId: req.params.id, consentUpdated: true });
+    res.json({ ok: true, aiCompanion });
+  });
+
+  // ============================================================
+  // VOICE CALLS LOGS & SHAREABLE VOICE CALL ROOMS (Voice ONLY!)
+  // ============================================================
+  function mapCallRow(r: Record<string, unknown>) {
+    let invitedUserIds: string[] = [];
+    try { invitedUserIds = JSON.parse(String(r.invited_json || '[]')); } catch { invitedUserIds = []; }
+    return {
+      id: String(r.id),
+      roomCode: String(r.room_code),
+      convId: r.conv_id ? String(r.conv_id) : null,
+      hostId: String(r.host_id),
+      hostName: String(r.host_name || 'مستخدم'),
+      hostAvatarUrl: r.host_avatar ? String(r.host_avatar) : null,
+      hostInitials: String(r.host_initials || 'LM'),
+      peerId: r.peer_id ? String(r.peer_id) : null,
+      peerName: r.peer_name ? String(r.peer_name) : null,
+      peerAvatarUrl: r.peer_avatar ? String(r.peer_avatar) : null,
+      title: String(r.title || 'مكالمة صوتية'),
+      callScope: (String(r.call_scope || 'dm') as 'dm' | 'group' | 'community'),
+      joinMode: (String(r.join_mode || 'open') as 'open' | 'approval' | 'invited'),
+      invitedUserIds,
+      status: (String(r.status || 'ended') as 'active' | 'ended' | 'missed'),
+      createdAt: String(r.created_at || 'الآن'),
+    };
+  }
+
+  router.get('/api/calls', (req, res) => {
+    const userId = String(req.query.userId || '');
+    const rows = db.prepare(`
+      SELECT c.*,
+        hu.display_name as host_name, hu.avatar_url as host_avatar, hu.avatar_initials as host_initials,
+        pu.display_name as peer_name, pu.avatar_url as peer_avatar
+      FROM call_logs c
+      LEFT JOIN users hu ON c.host_id = hu.id
+      LEFT JOIN users pu ON c.peer_id = pu.id
+      ORDER BY CASE WHEN c.status = 'active' THEN 0 ELSE 1 END, c.rowid DESC
+      LIMIT 60
+    `).all() as Array<Record<string, unknown>>;
+
+    const calls = rows
+      .map(mapCallRow)
+      .filter(c => {
+        if (!userId) return true;
+        if (c.hostId === userId || c.peerId === userId) return true;
+        if (c.callScope !== 'dm' && (c.joinMode !== 'invited' || c.invitedUserIds.includes(userId))) return true;
+        return false;
+      });
+    res.json({ ok: true, calls });
+  });
+
+  router.get('/api/calls/:code', (req, res) => {
+    const row = db.prepare(`
+      SELECT c.*,
+        hu.display_name as host_name, hu.avatar_url as host_avatar, hu.avatar_initials as host_initials,
+        pu.display_name as peer_name, pu.avatar_url as peer_avatar
+      FROM call_logs c
+      LEFT JOIN users hu ON c.host_id = hu.id
+      LEFT JOIN users pu ON c.peer_id = pu.id
+      WHERE c.room_code = ? OR c.id = ?
+    `).get(req.params.code, req.params.code) as Record<string, unknown> | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'المكالمة غير موجودة أو انتهت.' });
+    res.json({ ok: true, call: mapCallRow(row) });
+  });
+
+  router.post('/api/calls', (req, res) => {
+    const { convId, hostId, peerId, title, callScope, joinMode, invitedUserIds } = req.body as {
+      convId?: string | null;
+      hostId?: string;
+      peerId?: string | null;
+      title?: string;
+      callScope?: 'dm' | 'group' | 'community';
+      joinMode?: 'open' | 'approval' | 'invited';
+      invitedUserIds?: string[];
+    };
+    if (!hostId) return res.status(400).json({ ok: false, error: 'معرف المتصل مطلوب.' });
+    const host = getUserOrNull(hostId);
+    if (!host) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+
+    const id = `call_${uuid().slice(0, 8)}`;
+    const roomCode = `lm-${uuid().slice(0, 8)}`;
+    const scope = callScope === 'community' || callScope === 'group' ? callScope : 'dm';
+    const mode = joinMode === 'approval' || joinMode === 'invited' ? joinMode : 'open';
+    const cleanInvited = Array.isArray(invitedUserIds) ? invitedUserIds.slice(0, 100) : [];
+    const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+
+    db.prepare(`
+      INSERT INTO call_logs (id, room_code, conv_id, host_id, peer_id, title, call_scope, join_mode, invited_json, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+    `).run(
+      id,
+      roomCode,
+      convId || null,
+      hostId,
+      peerId || null,
+      (title || `مكالمة ${host.displayName}`).trim(),
+      scope,
+      mode,
+      JSON.stringify(cleanInvited),
+      timeStr
+    );
+
+    const row = db.prepare(`
+      SELECT c.*,
+        hu.display_name as host_name, hu.avatar_url as host_avatar, hu.avatar_initials as host_initials,
+        pu.display_name as peer_name, pu.avatar_url as peer_avatar
+      FROM call_logs c
+      LEFT JOIN users hu ON c.host_id = hu.id
+      LEFT JOIN users pu ON c.peer_id = pu.id
+      WHERE c.id = ?
+    `).get(id) as Record<string, unknown>;
+
+    const call = mapCallRow(row);
+    broadcast('call:updated', { call });
+    res.json({ ok: true, call });
+  });
+
+  router.patch('/api/calls/:id', (req, res) => {
+    const { status } = req.body as { status?: 'active' | 'ended' | 'missed' };
+    const nextStatus = status === 'missed' ? 'missed' : status === 'active' ? 'active' : 'ended';
+    db.prepare('UPDATE call_logs SET status = ? WHERE id = ? OR room_code = ?').run(nextStatus, req.params.id, req.params.id);
+    broadcast('call:updated', { id: req.params.id, status: nextStatus });
+    res.json({ ok: true, status: nextStatus });
+  });
+
+  router.get('/api/conversations/:id/messages', (req, res) => {
+    db.prepare('UPDATE conversations SET unread_count = 0 WHERE id = ?').run(req.params.id);
+    const rows = db.prepare(`
+      SELECT m.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+      FROM messages m
+      LEFT JOIN users u ON m.sender_id = u.id
+      WHERE m.conversation_id = ?
+      ORDER BY m.rowid ASC
+    `).all(req.params.id) as Array<Record<string, unknown>>;
+
+    res.json({
+      ok: true,
+      messages: rows.map(r => {
+        let reactions: Record<string, string[]> = {};
+        try { reactions = JSON.parse(String(r.reactions_json || '{}')); } catch { reactions = {}; }
+        return {
+          id: r.id,
+          conversationId: r.conversation_id,
+          senderId: r.sender_id,
+          displayName: r.sender_id === 'lm_ai' ? 'AI' : (r.display_name || 'مستخدم'),
+          username: r.sender_id === 'lm_ai' ? 'ai' : (r.username || 'user'),
+          avatarColor: '#27272A',
+          avatarInitials: r.sender_id === 'lm_ai' ? 'AI' : (r.avatar_initials || 'LM'),
+          avatarUrl: r.sender_id === 'lm_ai' ? null : (r.avatar_url ? String(r.avatar_url) : null),
+          content: r.content,
+          msgType: r.msg_type,
+          mediaUrl: r.media_url,
+          transcript: r.transcript ? String(r.transcript) : null,
+          isSpoiler: Boolean(r.is_spoiler),
+          isEdited: Boolean(r.is_edited),
+          aiSummoned: Boolean(r.ai_summoned),
+          replyToId: r.reply_to_id ? String(r.reply_to_id) : null,
+          replySender: r.reply_sender ? String(r.reply_sender) : null,
+          replyText: r.reply_text ? String(r.reply_text) : null,
+          reactions,
+          aiConsentRef: r.ai_consent_ref,
+          createdAt: r.created_at,
+        };
+      }),
+    });
+  });
+
+  router.post('/api/conversations/:id/typing', (req, res) => {
+    const { userId, displayName } = req.body as { userId?: string; displayName?: string };
+    if (!userId) return res.status(400).json({ ok: false });
+    broadcast('chat:typing', {
+      conversationId: req.params.id,
+      userId,
+      displayName: displayName || 'مستخدم',
+    });
+    res.json({ ok: true });
+  });
+
+  router.post('/api/conversations/:id/messages', async (req, res) => {
+    const {
+      senderId, content, msgType, mediaUrl, transcript,
+      isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet,
+    } = req.body as {
+      senderId: string;
+      content: string;
+      msgType?: string;
+      mediaUrl?: string;
+      transcript?: string;
+      isSpoiler?: boolean;
+      replyToId?: string;
+      replySender?: string;
+      replyText?: string;
+      invokeAi?: boolean;
+      sharedSnippet?: string;
+    };
+    if (!senderId || (!content?.trim() && !mediaUrl)) {
+      return res.status(400).json({ ok: false, error: 'الرسالة فارغة.' });
+    }
+    const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const msgId = `m_${uuid().slice(0, 8)}`;
+
+    // Check if user is replying to an existing message (including replying directly to LM AI!)
+    let repliedMsg: { sender_id: string; content: string; transcript?: string | null; display_name?: string } | undefined;
+    if (replyToId) {
+      repliedMsg = db.prepare(`
+        SELECT m.sender_id, m.content, m.transcript, u.display_name
+        FROM messages m LEFT JOIN users u ON m.sender_id = u.id
+        WHERE m.id = ?
+      `).get(replyToId) as typeof repliedMsg;
+    }
+
+    const shouldInvokeAi =
+      Boolean(invokeAi) ||
+      /@(lm\s*ai|ai)\b/i.test(content || '') ||
+      repliedMsg?.sender_id === 'lm_ai';
+
+    let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
+    if (msgType === 'audio' && mediaUrl && !cleanTranscript) {
+      const cachedTr = db.prepare('SELECT transcript FROM audio_transcripts WHERE url = ?').get(mediaUrl) as { transcript?: string } | undefined;
+      if (cachedTr?.transcript) cleanTranscript = cachedTr.transcript;
+    }
+    if (shouldInvokeAi && msgType === 'audio' && mediaUrl && !cleanTranscript) {
+      const tr = await transcribeAudioFile(mediaUrl);
+      if (tr?.transcript) cleanTranscript = tr.transcript;
+    } else if (msgType === 'audio' && mediaUrl && !cleanTranscript) {
+      void transcribeAudioFile(mediaUrl).then(tr => {
+        if (tr?.transcript) {
+          try { db.prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(tr.transcript, msgId); } catch { /* ignore */ }
+        }
+      });
+    }
+
+    db.prepare(`
+      INSERT INTO messages (
+        id, conversation_id, sender_id, content, msg_type, media_url, transcript,
+        is_spoiler, ai_summoned, reply_to_id, reply_sender, reply_text, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      msgId,
+      req.params.id,
+      senderId,
+      (content || '').trim(),
+      msgType || 'text',
+      mediaUrl || null,
+      cleanTranscript,
+      isSpoiler ? 1 : 0,
+      shouldInvokeAi ? 1 : 0,
+      replyToId || null,
+      replySender || null,
+      replyText || null,
+      nowStr
+    );
+
+    broadcast('chat:message', { conversationId: req.params.id, msgId });
+
+    // Notify DM recipient immediately when a new direct message arrives
+    const dmConvRow = db.prepare('SELECT type, dm_key FROM conversations WHERE id = ?').get(req.params.id) as
+      | { type?: string; dm_key?: string | null }
+      | undefined;
+    if (dmConvRow?.type === 'dm' && dmConvRow.dm_key) {
+      const recipientId = dmConvRow.dm_key.split('::').find(uid => uid !== senderId);
+      if (recipientId) {
+        createNotification({
+          userId: recipientId,
+          actorId: senderId,
+          type: 'message',
+          text:
+            msgType === 'audio'
+              ? 'أرسل لك رسالة صوتية في الدردشة'
+              : msgType === 'video_note'
+              ? 'أرسل لك رسالة فيديو دائرية'
+              : `أرسل لك رسالة: ${(content || '').trim().slice(0, 42)}`,
+          refTab: 'chat',
+          refId: req.params.id,
+        });
+      }
+    }
+
+    let aiReply = null;
+    if (shouldInvokeAi) {
+      const conv = db.prepare('SELECT type, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
+        | { type?: string; ai_enabled?: number }
+        | undefined;
+
+      let groupHistoryContext: string | undefined;
+      if (conv && conv.type !== 'dm' && Number(conv.ai_enabled) === 1) {
+        const recent = db.prepare(`
+          SELECT m.sender_id, m.content, m.transcript, u.display_name
+          FROM messages m LEFT JOIN users u ON m.sender_id = u.id
+          WHERE m.conversation_id = ? AND m.id != ? AND m.msg_type IN ('text', 'ai_reply', 'audio')
+          ORDER BY m.rowid DESC LIMIT 14
+        `).all(req.params.id, msgId) as Array<{ sender_id: string; content: string; transcript?: string | null; display_name?: string }>;
+        if (recent.length > 0) {
+          groupHistoryContext = recent
+            .reverse()
+            .map(r => `${r.sender_id === 'lm_ai' ? 'LM AI' : r.display_name || 'عضو'}: ${r.transcript || r.content}`)
+            .join('\n');
+        }
+      }
+
+      // Build shared context from either explicitly shared snippet OR the replied message (person OR previous LM AI message!)
+      let effectiveShared = sharedSnippet || undefined;
+      if (!effectiveShared && repliedMsg) {
+        const rSender = repliedMsg.sender_id === 'lm_ai' ? 'LM AI (ردك السابق)' : (repliedMsg.display_name || replySender || 'شخص في المحادثة');
+        const rBody = repliedMsg.transcript || repliedMsg.content || replyText || '';
+        if (rBody) effectiveShared = `${rSender}: ${rBody}`;
+      }
+
+      const rawPrompt =
+        msgType === 'audio'
+          ? (cleanTranscript || 'أجب على الرسالة الصوتية.')
+          : (content || '');
+
+      const cleanPrompt = rawPrompt
+        .replace(/^(\/ai|-ai|\/|-)\s*/i, '')
+        .replace(/@(lm\s*ai|ai)/gi, '')
+        .trim() || 'مرحبًا، كيف يمكنك مساعدتي؟';
+
+      const mentionedAccountsChat = buildMentionedPlatformAccountsContext(cleanPrompt);
+      const isClosingChat = repliedMsg?.sender_id === 'lm_ai' && isPureCourtesyClosing(cleanPrompt);
+      const chatSharedCtx = isClosingChat
+        ? '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف في جملة واحدة فقط ولا تكرر ردودًا سابقة.'
+        : [mentionedAccountsChat, effectiveShared].filter(Boolean).join('\n\n') || undefined;
+
+      const aiResult = await runLmAi({
+        userId: senderId,
+        prompt: cleanPrompt,
+        source: 'chat',
+        explicitUserConsent: Boolean(chatSharedCtx) || Boolean(groupHistoryContext),
+        sharedContext: chatSharedCtx,
+        groupHistoryContext,
+      });
+      const aiMsgId = `m_${uuid().slice(0, 8)}`;
+      const senderRow = getUserOrNull(senderId);
+      db.prepare(`
+        INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, reply_to_id, reply_sender, reply_text, ai_consent_ref, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        aiMsgId,
+        req.params.id,
+        'lm_ai',
+        aiResult.reply,
+        'ai_reply',
+        msgId,
+        senderRow?.displayName || 'المستخدم',
+        cleanPrompt.slice(0, 60),
+        aiResult.securityAuditId,
+        nowStr
+      );
+      broadcast('chat:message', { conversationId: req.params.id, msgId: aiMsgId });
+      const directRx = pickAiReactionForMessage(rawPrompt, true);
+      if (directRx) applyAiReactionToMessage(msgId, req.params.id, directRx);
+      aiReply = aiResult;
+    } else if (senderId !== 'lm_ai') {
+      const convMeta = db.prepare('SELECT type, dm_key, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
+        | { type?: string; dm_key?: string | null; ai_enabled?: number }
+        | undefined;
+
+      // Case A: User messaged a fictional AI character directly in a 1-on-1 DM -> THAT character replies in-character after realistic human delay!
+      let dmAiPersonaId: string | null = null;
+      if (convMeta?.type === 'dm' && convMeta.dm_key) {
+        const peerId = convMeta.dm_key.split('::').find(uid => uid !== senderId);
+        if (peerId) {
+          const peerRow = db.prepare('SELECT id, is_ai_account FROM users WHERE id = ?').get(peerId) as
+            | { id: string; is_ai_account?: number }
+            | undefined;
+          if (peerRow && Number(peerRow.is_ai_account || 0) === 1) {
+            dmAiPersonaId = peerRow.id;
+          }
+        }
+      }
+
+      const companionState = getConvAiCompanionState(req.params.id, senderId);
+      const bodyText = cleanTranscript || (content || '').trim();
+
+      if (dmAiPersonaId && bodyText) {
+        const senderRow = getUserOrNull(senderId);
+        const activeCharId = dmAiPersonaId;
+        void (async () => {
+          try {
+            const rx = pickAiReactionForMessage(bodyText, false, msgType);
+            if (rx) {
+              await new Promise(r => setTimeout(r, 900));
+              applyAiReactionToMessage(msgId, req.params.id, rx);
+            }
+            const delayMs = 2400 + Math.floor(Math.random() * 6500);
+            await new Promise(r => setTimeout(r, delayMs));
+            broadcast('chat:ai_typing', { conversationId: req.params.id, typing: true });
+            const replyText = await generateHumanPersonaReplyForDmOrGroup({
+              aiUserId: activeCharId,
+              convId: req.params.id,
+              convType: 'dm',
+              latestMessage: bodyText,
+              senderName: senderRow?.displayName || 'صديق',
+            });
+            broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
+            if (replyText) {
+              const pMsgId = `m_${uuid().slice(0, 8)}`;
+              const pNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+              db.prepare(`
+                INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
+                VALUES (?, ?, ?, ?, 'text', 'persona_dm', ?)
+              `).run(pMsgId, req.params.id, activeCharId, replyText, pNow);
+              broadcast('chat:message', { conversationId: req.params.id, msgId: pMsgId });
+            }
+          } catch {
+            broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
+          }
+        })();
+      } else if ((companionState.active || (convMeta && convMeta.type !== 'dm' && Number(convMeta.ai_enabled) === 1)) && bodyText) {
+        // Case B: Interactive 3rd-Person AI Companion (Consented DMs OR AI-enabled groups!)
+        // Responds naturally after 5-45 mins delay unless explicitly asked/addressed!
+        void (async () => {
+          try {
+            const rx = pickAiReactionForMessage(bodyText, false, msgType);
+            if (rx) {
+              await new Promise(r => setTimeout(r, 650));
+              applyAiReactionToMessage(msgId, req.params.id, rx);
+            }
+            scheduleCompanionChatReply({
+              convId: req.params.id,
+              triggerMsgId: msgId,
+              triggerUserId: senderId,
+              latestText: bodyText,
+            });
+          } catch {
+            // non-fatal
+          }
+        })();
+      }
+    }
+
+    res.json({ ok: true, id: msgId, aiReply });
+  });
+
+  router.post('/api/messages/:id/react', (req, res) => {
+    const { userId, emoji } = req.body as { userId: string; emoji: string };
+    if (!userId || !emoji) return res.status(400).json({ ok: false });
+    const row = db.prepare('SELECT conversation_id, reactions_json FROM messages WHERE id = ?').get(req.params.id) as
+      | { conversation_id: string; reactions_json: string }
+      | undefined;
+    if (!row) return res.status(404).json({ ok: false });
+
+    let reactions: Record<string, string[]> = {};
+    try { reactions = JSON.parse(row.reactions_json || '{}'); } catch { reactions = {}; }
+
+    const alreadyHadThis = Array.isArray(reactions[emoji]) && reactions[emoji].includes(userId);
+
+    // Strictly 1 reaction per user per message: remove userId from ALL existing reaction buckets first!
+    for (const key of Object.keys(reactions)) {
+      const filtered = (reactions[key] || []).filter(u => u !== userId);
+      if (filtered.length === 0) delete reactions[key];
+      else reactions[key] = filtered;
+    }
+
+    // If user chose a different reaction (or had none), set that single new reaction
+    if (!alreadyHadThis) {
+      reactions[emoji] = [...(reactions[emoji] || []), userId];
+    }
+
+    db.prepare('UPDATE messages SET reactions_json = ? WHERE id = ?').run(JSON.stringify(reactions), req.params.id);
+    broadcast('chat:message', { conversationId: row.conversation_id, msgId: req.params.id });
+    res.json({ ok: true, reactions });
+  });
+
+  router.patch('/api/messages/:id', (req, res) => {
+    const { userId, content } = req.body as { userId?: string; content?: string };
+    const row = db.prepare('SELECT conversation_id, sender_id FROM messages WHERE id = ?').get(req.params.id) as
+      | { conversation_id: string; sender_id: string }
+      | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'الرسالة غير موجودة.' });
+    if (userId && row.sender_id !== userId) return res.status(403).json({ ok: false, error: 'لا يمكنك تعديل رسالة شخص آخر.' });
+    if (!content?.trim()) return res.status(400).json({ ok: false, error: 'النص فارغ.' });
+    db.prepare('UPDATE messages SET content = ?, is_edited = 1 WHERE id = ?').run(content.trim(), req.params.id);
+    broadcast('chat:message', { conversationId: row.conversation_id, msgId: req.params.id });
+    res.json({ ok: true });
+  });
+
+  router.delete('/api/messages/:id', (req, res) => {
+    const userId = String(req.query.userId || '');
+    const row = db.prepare('SELECT conversation_id, sender_id FROM messages WHERE id = ?').get(req.params.id) as
+      | { conversation_id: string; sender_id: string }
+      | undefined;
+    if (!row) return res.status(404).json({ ok: false });
+    if (userId && row.sender_id !== userId) return res.status(403).json({ ok: false });
+    db.prepare('DELETE FROM messages WHERE id = ?').run(req.params.id);
+    broadcast('chat:message', { conversationId: row.conversation_id, msgId: req.params.id, deleted: true });
+    res.json({ ok: true });
+  });
+
+  return router;
+}
