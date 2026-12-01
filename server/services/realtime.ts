@@ -2,12 +2,58 @@ import type http from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { v4 as uuid } from 'uuid';
 import { liveEngine } from '../liveEngine.ts';
+import { verifySessionToken } from '../authSecurity.ts';
+
+interface WsClientMeta {
+  clientId: string;
+  userId?: string;
+  authenticated: boolean;
+  isAlive: boolean;
+}
 
 const wsClients = new Set<WebSocket>();
-const wsMeta = new Map<WebSocket, { clientId: string; userId?: string; isAlive: boolean }>();
+const wsMeta = new Map<WebSocket, WsClientMeta>();
 
 export function getWsClientCount(): number {
   return wsClients.size;
+}
+
+/**
+ * Extracts a signed LM session token from the WebSocket upgrade request:
+ * 1) `?token=...` query parameter
+ * 2) `Authorization: Bearer ...` header
+ * 3) `lm_session=...` HttpOnly cookie
+ */
+export function extractWsHandshakeToken(req?: http.IncomingMessage): string | null {
+  if (!req) return null;
+
+  if (req.url) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      const qp = parsed.searchParams.get('token');
+      if (qp && qp.trim()) return qp.trim();
+    } catch {
+      // ignore malformed URL
+    }
+  }
+
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+    const bearer = auth.slice(7).trim();
+    if (bearer) return bearer;
+  }
+
+  const cookieHeader = req.headers.cookie || '';
+  const match = cookieHeader.match(/(?:^|;\s*)lm_session=([^;]+)/);
+  if (match && match[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+
+  return null;
 }
 
 export function broadcast(event: string, payload: unknown): void {
@@ -23,12 +69,30 @@ export function relayWsSignal(
   sender: WebSocket,
   event: string,
   payload: Record<string, unknown>
-): void {
+): boolean {
   const senderInfo = wsMeta.get(sender);
+  // Strict identity verification: reject unauthenticated signaling frames
+  if (!senderInfo || !senderInfo.authenticated || !senderInfo.userId) {
+    if (sender.readyState === WebSocket.OPEN) {
+      sender.send(
+        JSON.stringify({
+          event: 'ws:auth_error',
+          payload: {
+            code: 'AUTH_REQUIRED',
+            error: 'Authenticated WebSocket session is required for WebRTC signaling.',
+          },
+          ts: Date.now(),
+        })
+      );
+    }
+    return false;
+  }
+
+  // Always enforce the server-verified userId; never allow client payload to spoof fromUserId
   const enriched = {
     ...payload,
-    fromClientId: senderInfo?.clientId,
-    fromUserId: payload.fromUserId || senderInfo?.userId,
+    fromClientId: senderInfo.clientId,
+    fromUserId: senderInfo.userId,
   };
   const frame = JSON.stringify({ event, payload: enriched, ts: Date.now() });
   const targetClientId = typeof payload.targetClientId === 'string' ? payload.targetClientId : '';
@@ -37,24 +101,47 @@ export function relayWsSignal(
   for (const client of wsClients) {
     if (client === sender || client.readyState !== WebSocket.OPEN) continue;
     const meta = wsMeta.get(client);
+    if (!meta || !meta.authenticated) continue;
+
     if (targetClientId) {
-      if (meta?.clientId === targetClientId) client.send(frame);
+      if (meta.clientId === targetClientId) client.send(frame);
     } else if (targetUserId) {
-      if (meta?.userId === targetUserId) client.send(frame);
+      if (meta.userId === targetUserId) client.send(frame);
     } else {
       client.send(frame);
     }
   }
+  return true;
 }
 
 export function initRealtime(server: http.Server): WebSocketServer {
   const wss = new WebSocketServer({ server, path: '/ws' });
 
-  wss.on('connection', ws => {
+  wss.on('connection', (ws, req) => {
     const clientId = `ws_${uuid().slice(0, 8)}`;
+    const handshakeToken = extractWsHandshakeToken(req);
+    const verified = verifySessionToken(handshakeToken);
+
     wsClients.add(ws);
-    wsMeta.set(ws, { clientId, isAlive: true });
-    ws.send(JSON.stringify({ event: 'system:connected', payload: { status: 'online', clientId }, ts: Date.now() }));
+    wsMeta.set(ws, {
+      clientId,
+      userId: verified?.userId,
+      authenticated: Boolean(verified),
+      isAlive: true,
+    });
+
+    ws.send(
+      JSON.stringify({
+        event: 'system:connected',
+        payload: {
+          status: 'online',
+          clientId,
+          authenticated: Boolean(verified),
+          userId: verified?.userId || null,
+        },
+        ts: Date.now(),
+      })
+    );
 
     ws.on('pong', () => {
       const meta = wsMeta.get(ws);
@@ -68,8 +155,14 @@ export function initRealtime(server: http.Server): WebSocketServer {
 
     ws.on('message', raw => {
       try {
-        const msg = JSON.parse(String(raw)) as { type?: string; payload?: Record<string, unknown>; userId?: string };
+        const msg = JSON.parse(String(raw)) as {
+          type?: string;
+          payload?: Record<string, unknown>;
+          token?: string;
+          userId?: string;
+        };
         if (!msg?.type) return;
+
         if (msg.type === 'ws:ping') {
           const meta = wsMeta.get(ws);
           if (meta) meta.isAlive = true;
@@ -78,15 +171,114 @@ export function initRealtime(server: http.Server): WebSocketServer {
           }
           return;
         }
-        if (msg.type === 'ws:register') {
-          const uid = msg.userId || (msg.payload?.userId as string | undefined);
+
+        if (msg.type === 'ws:unregister') {
           const cur = wsMeta.get(ws);
           if (cur) {
             cur.isAlive = true;
-            if (uid) cur.userId = String(uid);
+            cur.userId = undefined;
+            cur.authenticated = false;
+          }
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                event: 'ws:registered',
+                payload: { authenticated: false, userId: null },
+                ts: Date.now(),
+              })
+            );
           }
           return;
         }
+
+        if (msg.type === 'ws:register') {
+          const cur = wsMeta.get(ws);
+          if (!cur) return;
+          cur.isAlive = true;
+
+          const suppliedToken =
+            typeof msg.token === 'string'
+              ? msg.token
+              : typeof msg.payload?.token === 'string'
+                ? msg.payload.token
+                : null;
+          const claimedUserId =
+            typeof msg.userId === 'string'
+              ? msg.userId
+              : typeof msg.payload?.userId === 'string'
+                ? msg.payload.userId
+                : null;
+
+          if (suppliedToken) {
+            const v = verifySessionToken(suppliedToken);
+            if (!v) {
+              cur.userId = undefined;
+              cur.authenticated = false;
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    event: 'ws:auth_error',
+                    payload: { code: 'INVALID_TOKEN', error: 'Invalid or expired WebSocket session token.' },
+                    ts: Date.now(),
+                  })
+                );
+              }
+              return;
+            }
+            cur.userId = v.userId;
+            cur.authenticated = true;
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: 'ws:registered',
+                  payload: { authenticated: true, userId: v.userId },
+                  ts: Date.now(),
+                })
+              );
+            }
+            return;
+          }
+
+          // No explicit token provided: allow ONLY if already verified via HttpOnly handshake cookie
+          // AND reject any attempt to claim a different userId!
+          if (cur.authenticated && cur.userId) {
+            if (claimedUserId && claimedUserId !== cur.userId) {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    event: 'ws:auth_error',
+                    payload: { code: 'USER_MISMATCH', error: 'Claimed userId does not match verified session.' },
+                    ts: Date.now(),
+                  })
+                );
+              }
+              return;
+            }
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: 'ws:registered',
+                  payload: { authenticated: true, userId: cur.userId },
+                  ts: Date.now(),
+                })
+              );
+            }
+            return;
+          }
+
+          // Unauthenticated client tried to self-assign a userId without a verified token -> reject!
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                event: 'ws:auth_error',
+                payload: { code: 'TOKEN_REQUIRED', error: 'A verified session token is required for ws:register.' },
+                ts: Date.now(),
+              })
+            );
+          }
+          return;
+        }
+
         if (msg.type.startsWith('rtc:')) {
           relayWsSignal(ws, msg.type, msg.payload || {});
         }
@@ -102,7 +294,7 @@ export function initRealtime(server: http.Server): WebSocketServer {
   });
 
   // Keepalive ping every 25s so Cloudflare/mobile proxies NEVER drop idle WebSockets at 100s
-  setInterval(() => {
+  const pingInterval = setInterval(() => {
     for (const client of wsClients) {
       const meta = wsMeta.get(client);
       if (meta && !meta.isAlive) {
@@ -122,7 +314,12 @@ export function initRealtime(server: http.Server): WebSocketServer {
         // ignore
       }
     }
-  }, 25_000).unref();
+  }, 25_000);
+  pingInterval.unref();
+
+  wss.on('close', () => {
+    clearInterval(pingInterval);
+  });
 
   liveEngine.setBroadcaster(broadcast);
   liveEngine.startTicker();

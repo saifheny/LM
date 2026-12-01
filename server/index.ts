@@ -13,6 +13,8 @@ import {
   runAutonomousAiAgentStep,
 } from './aiAgentEngine.ts';
 import { broadcast, initRealtime } from './services/realtime.ts';
+import { createCorsDelegate } from './services/corsPolicy.ts';
+import { ensureSeedMusicTracks } from './seedMusic.ts';
 
 import { createMediaRouter } from './routes/media.ts';
 import { createAuthUsersRouter } from './routes/authUsers.ts';
@@ -26,6 +28,11 @@ import { createSeoRouter } from './routes/seo.ts';
 
 initDatabase();
 try {
+  ensureSeedMusicTracks(UPLOADS_DIR);
+} catch {
+  // ignore seed music generation errors on read-only environments
+}
+try {
   backfillAiCompanionsForHumans();
 } catch {
   // ignore backfill errors on boot
@@ -34,13 +41,7 @@ try {
 const app = express();
 app.set('trust proxy', 1);
 
-const allowedOrigin = process.env.CORS_ORIGIN || '*';
-app.use(
-  cors({
-    origin: allowedOrigin === '*' ? true : allowedOrigin.split(',').map(s => s.trim()),
-    credentials: true,
-  })
-);
+app.use(cors(createCorsDelegate()));
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');

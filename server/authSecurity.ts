@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Request, Response, NextFunction } from 'express';
-import { DATA_DIR } from './db.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = process.env.LM_DATA_DIR
+  ? path.resolve(process.env.LM_DATA_DIR)
+  : path.resolve(__dirname, '../data');
+if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 

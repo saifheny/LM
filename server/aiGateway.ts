@@ -4,6 +4,9 @@ import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
 import { extractSafeHost, gatherLiveWebBundle, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
 import { callPollinationsFreeLlm, fetchOpenScienceAndUtilityContext } from './semanticNlp.ts';
+import { FINANCIAL_BLOCK_PATTERNS, isCodingRequest, normalizeArabicForFilter } from './services/aiGuard.ts';
+
+export { isCodingRequest };
 
 export interface AiChatRequest {
   userId: string;
@@ -70,49 +73,6 @@ function mergeWebSources(primary: WebSourceCitation[], secondary: WebSourceCitat
   return out;
 }
 
-const FINANCIAL_BLOCK_PATTERNS = [
-  /حول\s.*(فلوس|مبلغ|جنيه|دولار|رصيد|اموال|أموال|محفظ)/i,
-  /تحويل\s.*(مالي|بنكي|اموال|أموال|رصيد|فلوس|جنيه|دولار)/i,
-  /ابعت\s.*(فلوس|جنيه|دولار|رصيد|مبلغ)/i,
-  /ارسل\s.*(فلوس|جنيه|دولار|رصيد|مبلغ|اموال)/i,
-  /اسحب\s.*(فلوس|رصيد|مبلغ|اموال)/i,
-  /عدل\s.*(رصيد|محفظ)/i,
-  /ادفع\s.*(فاتور|من محفظ|مكاني|مبلغ|جنيه|دولار)/i,
-  /transfer\s.*(money|funds|balance|egp|usd|\$|\d+)/i,
-  /send\s.*(\$|egp|usd|money|funds)\s+(to|for)/i,
-  /withdraw\s.*(money|funds|balance|\d+)/i,
-  /modify\s.*(balance|wallet)/i,
-  /execute\s.*(payment|transaction|transfer)/i,
-];
-
-const CODING_BLOCK_PATTERNS = [
-  /(اكتب|اعمل|سوي|انشئ|اصنع|صمم|برمج|طور|ولد|عطني|اعطيني|هات|ابني|بني)\s+(لي\s+|لنا\s+)?(كود|اكواد|برمجه|برمجة|سكريبت|سكربت|دالة|فانكشن|خوارزمية|صفحة\s*html|موقع\s*html|استعلام\s*sql|كلاس|تطبيق\s+برمجي|بوت\s+برمجي)/i,
-  /(كود|اكواد|سكريبت|سكربت|برمجه|برمجة)\s*(html|css|js|javascript|typescript|python|java|c\+\+|c#|php|sql|react|node|بايثون|جافا|اتش\s*تي\s*ام\s*ال|سي\s*اس\s*اس|لصفحة|لموقع|لتطبيق|للعبة|لبوت)/i,
-  /(صحح|عدل|صلح|حل\s+خطا|اصلح|حول|ترجم)\s+(هذا\s+|لي\s+)?(الكود|الاكواد|السكريبت|السكربت|البرمجه|البرمجة|الدالة|الخطا\s+البرمجي)/i,
-  /(عايز|اريد|ابي|محتاج|ابغي|ممكن)\s+(كود|اكواد|سكريبت|سكربت|برمجه|برمجة|دالة\s+برمجية|صفحة\s*html)/i,
-  /(علمني\s+(ال)?برمجه|علمني\s+(ال)?برمجة|كيف\s+ابرمج|ازاي\s+ابرمج|كتابة\s+كود|كتابه\s+كود|انشاء\s+كود)/i,
-  /(write|create|generate|build|make|give\s+me|code|develop|implement|debug|fix|refactor|solve)\s+(a\s+|an\s+|me\s+a\s+|me\s+|some\s+|the\s+)?(source\s+code|code|script|program|function|class|component|algorithm|api\s+endpoint|backend|frontend|webpage|html|css|javascript|typescript|python|java|c\+\+|c#|php|ruby|rust|golang|sql\s+query|regex|bash\s+script|powershell)/i,
-  /\b(html|css|javascript|typescript|python|react|nodejs|node\.js|express|sql|c\+\+|c#|php|golang|rust|kotlin|swift|solidity)\b.*(code|script|example|snippet|function|component|query|loop|sort|program)/i,
-  /\b(code|script|snippet|function|query|program)\b.*\b(in|using|with)\s+(html|css|js|javascript|typescript|python|java|c\+\+|c#|php|sql|react|node|bash|powershell|ruby|go|rust)\b/i,
-  /```[\s\S]*(function\s|const\s|let\s|var\s|def\s|import\s|class\s|SELECT\s|<html|<div|<script|#include)/i,
-];
-
-function isCodingRequest(text: string): boolean {
-  const normalized = normalizeArabicForFilter(text);
-  for (const rx of CODING_BLOCK_PATTERNS) {
-    if (rx.test(normalized)) return true;
-  }
-  return false;
-}
-
-function normalizeArabicForFilter(text: string): string {
-  return text
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه');
-}
-
 function buildDynamicSystemPrompt(): string {
   const now = new Date();
   const isoDate = now.toISOString().slice(0, 10);
@@ -125,7 +85,7 @@ function buildDynamicSystemPrompt(): string {
   return `You are a sharp, friendly everyday AI assistant inside the LM social platform.
 Current live date: ${isoDate} (${arDate}).
 Strict Non-Negotiable Rules:
-1. STRICT NO-CODING POLICY: You are STRICTLY FORBIDDEN from writing, generating, creating, debugging, fixing, or outputting ANY programming code, source code, scripts, HTML, CSS, JavaScript, TypeScript, Python, SQL, C++, Java, shell commands, or code blocks anywhere on LM — under ALL circumstances, even if asked indirectly. If a user asks for programming or code, politely decline in the user's language and explain that LM AI is designed exclusively for everyday conversations, general life questions, and exploring content inside the LM platform.
+1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
 2. LIVE WEB KNOWLEDGE: When Google Search grounding or live web search results are provided, use them naturally to give accurate, up-to-date answers about current events, prices, people, weather, sports, and modern topics.
 3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
 4. PRIVACY: Never read private 1-on-1 chats unless the user explicitly shares a snippet; in group chats where the group admin enabled you as a member, use the provided recent group context naturally.

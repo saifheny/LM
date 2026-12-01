@@ -13,4 +13,3 @@ tools/
 Thumbs.db
 uploads/*
 !uploads/seed/
-!uploads/music/

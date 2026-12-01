@@ -183,6 +183,7 @@ export const MIGRATIONS: DbMigration[] = [
         'call_logs',
         'short_videos',
         'ai_messages',
+        'conversations',
       ];
       for (const tbl of tablesWithCreatedAt) {
         const safeTbl = assertSafeIdent(tbl);
@@ -249,6 +250,29 @@ export const MIGRATIONS: DbMigration[] = [
         ALTER TABLE conversations_v5 RENAME TO conversations;
         CREATE INDEX IF NOT EXISTS idx_conversations_dm_key ON conversations(dm_key);
         CREATE INDEX IF NOT EXISTS idx_conversations_type ON conversations(type);
+      `);
+    },
+  },
+  {
+    version: 6,
+    name: 'composite_query_indexes',
+    up: database => {
+      const legacyConvs = database
+        .prepare(`SELECT rowid, created_at FROM conversations WHERE created_at IS NULL OR created_at NOT LIKE '____-__-__%'`)
+        .all() as Array<{ rowid: number; created_at?: string | null }>;
+      if (legacyConvs.length > 0) {
+        const upd = database.prepare('UPDATE conversations SET created_at = ? WHERE rowid = ?');
+        legacyConvs.forEach((r, idx) => {
+          upd.run(parseLegacyTimestampToIso(r.created_at, Math.max(1, legacyConvs.length - idx)), r.rowid);
+        });
+      }
+      database.exec(`
+        CREATE INDEX IF NOT EXISTS idx_messages_conv_created ON messages(conversation_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_video_likes_video_id ON video_likes(video_id);
+        CREATE INDEX IF NOT EXISTS idx_posts_user_created ON posts(user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_post_comments_post_created ON post_comments(post_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at);
+        ANALYZE;
       `);
     },
   },

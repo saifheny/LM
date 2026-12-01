@@ -1,7 +1,10 @@
 /**
  * Shared App-Wide WebSocket & WebRTC Signaling Hub
- * Guarantees ZERO dropped WebRTC ICE candidates or signaling frames!
+ * Uses cryptographically verified LM session tokens (handshake + ws:register)
+ * and guarantees ZERO dropped WebRTC ICE candidates or signaling frames!
  */
+import { getAuthToken } from './api';
+
 export interface WsEventFrame {
   event: string;
   payload: unknown;
@@ -71,17 +74,24 @@ function sendRaw(obj: Record<string, unknown>) {
   }
 }
 
+function buildWsUrl(): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const token = getAuthToken();
+  const base = `${proto}//${window.location.host}/ws`;
+  return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+}
+
 export function connectWsHub() {
   bindLifecycleReconnect();
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+  ws = new WebSocket(buildWsUrl());
 
   ws.onopen = () => {
     retryAttempt = 0;
     emitStatus(true);
     if (currentUserId) {
-      sendRaw({ type: 'ws:register', userId: currentUserId });
+      const token = getAuthToken();
+      sendRaw(token ? { type: 'ws:register', token } : { type: 'ws:register' });
     }
     clearKeepalive();
     pingTimer = window.setInterval(() => {
@@ -92,7 +102,7 @@ export function connectWsHub() {
   ws.onmessage = ev => {
     try {
       const frame = JSON.parse(ev.data) as WsEventFrame;
-      if (frame.event === 'ws:pong') return;
+      if (frame.event === 'ws:pong' || frame.event === 'ws:registered') return;
       if (frame.event === 'system:connected') {
         const p = frame.payload as { clientId?: string } | undefined;
         if (p?.clientId) currentClientId = p.clientId;
@@ -132,7 +142,10 @@ export function registerWsUser(userId: string | null) {
   currentUserId = userId;
   if (userId) {
     connectWsHub();
-    sendRaw({ type: 'ws:register', userId });
+    const token = getAuthToken();
+    sendRaw(token ? { type: 'ws:register', token } : { type: 'ws:register' });
+  } else {
+    sendRaw({ type: 'ws:unregister' });
   }
 }
 
