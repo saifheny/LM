@@ -144,9 +144,35 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
     setTimeout(() => setStatusMsg(cur => (cur === msg ? '' : cur)), 2800);
   }, []);
 
+  const hostingRoomIdRef = useRef<string | null>(null);
+  hostingRoomIdRef.current = hostingRoomId;
+
+  useEffect(() => {
+    const onUnload = () => {
+      const rid = hostingRoomIdRef.current;
+      if (!rid) return;
+      try {
+        fetch(`/api/live/rooms/${encodeURIComponent(rid)}?hostId=${encodeURIComponent(user.id)}`, {
+          method: 'DELETE',
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [user.id]);
+
   const loadRooms = useCallback(async () => {
     const res = await apiGet<{ ok: boolean; rooms: LiveRoomItem[] }>(`/api/live/rooms?userId=${user.id}`);
-    const list = res.rooms || [];
+    const list = (res.rooms || []).filter(r => {
+      // Never show an orphaned WebRTC room under our own account when we aren't actively broadcasting!
+      if (r.scenePreset === 'webrtc_live' && r.hostId === user.id && hostingRoomIdRef.current !== r.id) {
+        return false;
+      }
+      return true;
+    });
     setRooms(list);
     if (list.length > 0) {
       const currentId = activeRoomIdRef.current;

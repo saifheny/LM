@@ -12,7 +12,7 @@ import {
   processDueAiActions,
   runAutonomousAiAgentStep,
 } from './aiAgentEngine.ts';
-import { broadcast, initRealtime } from './services/realtime.ts';
+import { broadcast, initRealtime, onUserDisconnected } from './services/realtime.ts';
 import { createCorsDelegate } from './services/corsPolicy.ts';
 import { enforceSessionIdentity } from './services/requestSecurity.ts';
 import { ensureSeedMusicTracks } from './seedMusic.ts';
@@ -29,10 +29,28 @@ import { createSeoRouter } from './routes/seo.ts';
 
 initDatabase();
 try {
+  // End any stale WebRTC live broadcasts from prior server runs (no camera stream survives a reboot)
+  db.prepare("UPDATE live_rooms SET is_active = 0 WHERE scene_preset = 'webrtc_live' AND is_active = 1").run();
+} catch {
+  // ignore cleanup error on boot
+}
+try {
   ensureSeedMusicTracks(UPLOADS_DIR);
 } catch {
   // ignore seed music generation errors on read-only environments
 }
+onUserDisconnected(uid => {
+  try {
+    const info = db
+      .prepare("UPDATE live_rooms SET is_active = 0 WHERE host_id = ? AND scene_preset = 'webrtc_live' AND is_active = 1")
+      .run(uid);
+    if (Number(info.changes || 0) > 0) {
+      broadcast('live:rooms_updated', { endedHostId: uid });
+    }
+  } catch {
+    // ignore cleanup error
+  }
+});
 try {
   backfillAiCompanionsForHumans();
 } catch {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Sparkles, Users } from 'lucide-react';
+import { ArrowUp, Sparkles, Users } from 'lucide-react';
 import type { Lang, LicensedMusicTrack, PostPoll, SocialPost, StoryItem, UserProfile } from '../../types';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { ReportContentModal, ReportRequest } from '../shared/SensitiveShield';
@@ -31,8 +31,6 @@ interface SocialViewProps {
   onShare?: (payload: SharePayload) => void;
 }
 
-const FEED_PAGE_SIZE = 16;
-
 export function SocialView({
   user,
   allUsers,
@@ -54,11 +52,12 @@ export function SocialView({
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [loading, setLoading] = useState(true);
-  const [feedTab, setFeedTab] = useState<'all' | 'following'>('all');
-  const [visibleCount, setVisibleCount] = useState(FEED_PAGE_SIZE);
+  const [feedMode, setFeedMode] = useState<'for_you' | 'following' | 'top'>('for_you');
+  const [hasPendingNewPosts, setHasPendingNewPosts] = useState(false);
+  const [sessionNewPostIds, setSessionNewPostIds] = useState<string[]>([]);
   const [followingIds, setFollowingIds] = useState<Record<string, boolean>>({});
   const [revealedSensitivePosts, setRevealedSensitivePosts] = useState<Record<string, boolean>>({});
-  const [trendingHashtags, setTrendingHashtags] = useState<string[]>([]);
+  const [trendingHashtags, setTrendingHashtags] = useState<string[]>(['#LM', '#القاهرة', '#تصوير', '#تقنية', '#مباشر']);
 
   const [musicLibrary, setMusicLibrary] = useState<LicensedMusicTrack[]>([]);
   const [selectedMusic, setSelectedMusic] = useState<{ url: string; title: string } | null>(null);
@@ -71,7 +70,7 @@ export function SocialView({
   const [injectedMedia, setInjectedMedia] = useState<{ key: number; url: string } | null>(null);
   const [uploadErrMsg, setUploadErrMsg] = useState<string | null>(null);
 
-  const [detailPostId, setDetailPostId] = useState<string | null>(null);
+  const [detailPostId, setDetailPostId] = useState<string | null>(focusedPostId || null);
   const [detailFocusCommentId, setDetailFocusCommentId] = useState<string | null>(null);
   const [detailFallbackPost, setDetailFallbackPost] = useState<SocialPost | null>(null);
   const [editSignalMap, setEditSignalMap] = useState<Record<string, number>>({});
@@ -141,7 +140,7 @@ export function SocialView({
         ),
       ]);
       setMusicLibrary(mRes.tracks || []);
-      setTrendingHashtags(hRes.hashtags || []);
+      if (hRes.hashtags?.length) setTrendingHashtags(hRes.hashtags.slice(0, 5));
       const fMap: Record<string, boolean> = {};
       for (const u of profRes.followingList || []) {
         fMap[u.id] = true;
@@ -163,6 +162,7 @@ export function SocialView({
     const onPullRefresh = (ev: Event) => {
       const detail = (ev as CustomEvent<{ tab?: string }>).detail;
       if (!detail?.tab || detail.tab === 'social') {
+        setHasPendingNewPosts(false);
         void loadFeed();
         void loadMeta();
       }
@@ -184,6 +184,9 @@ export function SocialView({
     if (!lastWsEvent) return;
     const ev = lastWsEvent.event;
     const payload = (lastWsEvent.payload || {}) as {
+      id?: string;
+      userId?: string;
+      deleted?: boolean;
       targetType?: string;
       targetId?: string;
       reportsCount?: number;
@@ -191,7 +194,11 @@ export function SocialView({
     };
 
     if (ev === 'social:new_post') {
-      void loadFeed();
+      if (payload.deleted || payload.userId === user.id || detailPostId) {
+        void loadFeed();
+      } else {
+        setHasPendingNewPosts(true);
+      }
     } else if (ev === 'story:new') {
       apiGet<{ ok: boolean; stories: StoryItem[] }>('/api/stories')
         .then(r => setStories(r.stories || []))
@@ -205,7 +212,7 @@ export function SocialView({
         )
       );
     }
-  }, [lastWsEvent, loadFeed]);
+  }, [lastWsEvent, loadFeed, user.id, detailPostId]);
 
   const handleTogglePreviewTrack = useCallback(
     (url: string) => {
@@ -265,11 +272,13 @@ export function SocialView({
   const handleToggleSave = useCallback(
     async (postId: string) => {
       setPosts(prev => prev.map(p => (p.id === postId ? { ...p, savedByMe: !p.savedByMe } : p)));
+      setDetailFallbackPost(prev => (prev && prev.id === postId ? { ...prev, savedByMe: !prev.savedByMe } : prev));
       try {
         const res = await apiPost<{ ok: boolean; saved: boolean }>(`/api/posts/${postId}/save`, { userId: user.id });
         setPosts(prev => prev.map(p => (p.id === postId ? { ...p, savedByMe: res.saved } : p)));
+        setDetailFallbackPost(prev => (prev && prev.id === postId ? { ...prev, savedByMe: res.saved } : prev));
       } catch {
-        // revert on error on next sync
+        // ignore transient error
       }
     },
     [user.id]
@@ -289,32 +298,16 @@ export function SocialView({
           reaction: reactionId,
           forceSet,
         });
-        setPosts(prev =>
-          prev.map(p =>
-            p.id === postId
-              ? {
-                  ...p,
-                  reactions: res.reactions,
-                  myReaction: res.myReaction,
-                  score: res.score,
-                  likesCount: typeof res.likesCount === 'number' ? res.likesCount : res.score,
-                  likedByMe: Boolean(res.myReaction),
-                }
-              : p
-          )
-        );
-        setDetailFallbackPost(prev =>
-          prev && prev.id === postId
-            ? {
-                ...prev,
-                reactions: res.reactions,
-                myReaction: res.myReaction,
-                score: res.score,
-                likesCount: typeof res.likesCount === 'number' ? res.likesCount : res.score,
-                likedByMe: Boolean(res.myReaction),
-              }
-            : prev
-        );
+        const patchPost = (p: SocialPost): SocialPost => ({
+          ...p,
+          reactions: res.reactions,
+          myReaction: res.myReaction,
+          score: res.score,
+          likesCount: typeof res.likesCount === 'number' ? res.likesCount : res.score,
+          likedByMe: Boolean(res.myReaction),
+        });
+        setPosts(prev => prev.map(p => (p.id === postId ? patchPost(p) : p)));
+        setDetailFallbackPost(prev => (prev && prev.id === postId ? patchPost(prev) : prev));
       } catch (err) {
         showUploadError(err);
       }
@@ -385,6 +378,7 @@ export function SocialView({
         setPosts(prev => prev.filter(p => p.id !== postId));
         if (detailPostId === postId) {
           setDetailPostId(null);
+          setDetailFallbackPost(null);
           onClearFocusedPost?.();
         }
       } catch (err) {
@@ -408,6 +402,7 @@ export function SocialView({
 
   const handleCommentsCountChange = useCallback((postId: string, count: number) => {
     setPosts(prev => prev.map(p => (p.id === postId ? { ...p, commentsCount: count } : p)));
+    setDetailFallbackPost(prev => (prev && prev.id === postId ? { ...prev, commentsCount: count } : prev));
   }, []);
 
   const handleSharePost = useCallback(
@@ -428,29 +423,44 @@ export function SocialView({
     setExpandedComposer(true);
   }, []);
 
-  const handlePostPublished = useCallback(async () => {
-    setSelectedMusic(null);
-    stopAllAudio();
-    await loadFeed();
-    void loadMeta();
-  }, [loadFeed, loadMeta, stopAllAudio]);
+  const handlePostPublished = useCallback(
+    async (createdId?: string) => {
+      setSelectedMusic(null);
+      stopAllAudio();
+      if (createdId) {
+        setSessionNewPostIds(prev => [createdId, ...prev.filter(id => id !== createdId)]);
+      }
+      await loadFeed();
+      void loadMeta();
+    },
+    [loadFeed, loadMeta, stopAllAudio]
+  );
 
   const handleUseAudioInPost = useCallback((music: { url: string; title: string }) => {
     setSelectedMusic(music);
     setExpandedComposer(true);
   }, []);
 
-  const filteredPosts = useMemo(() => {
-    if (feedTab === 'following') {
-      return posts.filter(p => p.userId === user.id || Boolean(followingIds[p.userId]));
+  const orderedPosts = useMemo(() => {
+    let list = [...posts];
+    if (feedMode === 'following') {
+      const fl = list.filter(p => p.userId === user.id || Boolean(followingIds[p.userId]));
+      list = fl.length > 0 ? fl : list;
+    } else if (feedMode === 'top') {
+      list.sort((a, b) => b.score + b.commentsCount * 2 - (a.score + a.commentsCount * 2));
     }
-    return posts;
-  }, [posts, feedTab, user.id, followingIds]);
-
-  const visiblePosts = useMemo(
-    () => filteredPosts.slice(0, visibleCount),
-    [filteredPosts, visibleCount]
-  );
+    if (sessionNewPostIds.length > 0) {
+      const pinnedSet = new Set(sessionNewPostIds);
+      const pinned = sessionNewPostIds
+        .map(id => list.find(p => p.id === id))
+        .filter((p): p is SocialPost => Boolean(p));
+      list = [...pinned, ...list.filter(p => !pinnedSet.has(p.id))];
+    }
+    if (focusedPostId && list.some(p => p.id === focusedPostId)) {
+      list = [...list.filter(p => p.id === focusedPostId), ...list.filter(p => p.id !== focusedPostId)];
+    }
+    return list;
+  }, [posts, feedMode, user.id, followingIds, sessionNewPostIds, focusedPostId]);
 
   const detailPost = useMemo(() => {
     if (!detailPostId) return null;
@@ -458,198 +468,171 @@ export function SocialView({
   }, [detailPostId, posts, detailFallbackPost]);
 
   return (
-    <div className="max-w-[680px] mx-auto px-2 sm:px-3 pt-2 pb-28 space-y-2.5">
-      {uploadErrMsg && (
-        <div className="px-4 py-2.5 rounded-2xl bg-[#FE2C55]/15 border border-[#FE2C55]/35 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
-          <span>{uploadErrMsg}</span>
-          <button
-            type="button"
-            onClick={() => setUploadErrMsg(null)}
-            className="text-white/80 hover:text-white underline cursor-pointer shrink-0"
-          >
-            إغلاق
-          </button>
-        </div>
-      )}
-
-      {/* Stories Carousel + Full-screen Viewer + Upload Studio */}
-      <SocialStoriesSection
-        user={user}
-        lang={lang}
-        stories={stories}
-        onStoriesChange={setStories}
-        onReloadFeed={loadFeed}
-        onUploadError={showUploadError}
-        onOpenProfile={onOpenProfile}
-        onOpenProfileByUsername={onOpenProfileByUsername}
-        onSelectHashtag={onSelectHashtag}
-        onMessageUser={onMessageUser}
-      />
-
-      {/* Post Composer (Inline & Full-Screen Expanded) */}
-      <SocialPostComposer
-        user={user}
-        allUsers={allUsers}
-        lang={lang}
-        trendingHashtags={trendingHashtags}
-        selectedMusic={selectedMusic}
-        previewingMusicUrl={previewingMusicUrl}
-        expanded={expandedComposer}
-        injectedMedia={injectedMedia}
-        onExpandedChange={setExpandedComposer}
-        onClearSelectedMusic={() => setSelectedMusic(null)}
-        onTogglePreviewTrack={handleTogglePreviewTrack}
-        onOpenMusicPicker={() => setShowMusicPicker(true)}
-        onUploadError={showUploadError}
-        onOpenProfile={onOpenProfile}
-        onPostPublished={handlePostPublished}
-      />
-
-      {/* Feed Filter Switcher + Trending Hashtag Chips */}
-      <div className="flex items-center justify-between gap-2 px-1.5 pt-1 flex-wrap">
-        <div className="inline-flex items-center bg-[#18181D] border border-white/[0.08] rounded-full p-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              setFeedTab('all');
-              setVisibleCount(FEED_PAGE_SIZE);
-            }}
-            className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-              feedTab === 'all' ? 'bg-white text-black' : 'text-[#A1A1AA] hover:text-white'
-            }`}
-          >
-            {lang === 'en' ? 'For You' : 'الكل'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFeedTab('following');
-              setVisibleCount(FEED_PAGE_SIZE);
-            }}
-            className={`px-3.5 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
-              feedTab === 'following' ? 'bg-white text-black' : 'text-[#A1A1AA] hover:text-white'
-            }`}
-          >
-            {lang === 'en' ? 'Following' : 'المتابَعون'}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            void loadFeed();
-            void loadMeta();
-          }}
-          title={lang === 'en' ? 'Refresh feed' : 'تحديث المنشورات'}
-          className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-        </button>
-      </div>
-
-      {trendingHashtags.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 px-1 no-scrollbar">
-          {trendingHashtags.map(tag => {
-            const clean = tag.replace(/^#/, '');
-            return (
-              <button
-                key={clean}
-                type="button"
-                onClick={() => onSelectHashtag?.(clean)}
-                className="px-3 py-1 rounded-full bg-[#18181D] border border-white/[0.08] hover:border-[#38BDF8]/50 text-[11.5px] font-medium text-[#38BDF8] whitespace-nowrap cursor-pointer transition-colors shrink-0"
-              >
-                #{clean}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Feed List */}
-      <div className="rounded-3xl bg-[#16161B]/65 border border-white/[0.07] divide-y divide-white/[0.07]">
-        {loading && posts.length === 0 ? (
-          <div className="p-5 space-y-5 animate-pulse">
-            {[1, 2, 3].map(n => (
-              <div key={n} className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-white/[0.08]" />
-                  <div className="space-y-1.5 flex-1">
-                    <div className="h-3 w-32 rounded-full bg-white/[0.09]" />
-                    <div className="h-2.5 w-20 rounded-full bg-white/[0.06]" />
-                  </div>
-                </div>
-                <div className="h-14 rounded-2xl bg-white/[0.06]" />
-              </div>
-            ))}
+    <div className="min-h-full w-full max-w-full overflow-x-hidden bg-[#121212] text-[#F2F2F5]">
+      {/* Seamless Borderless Feed Column (ZERO Outer Card Containers, generous bottom clearance for Scroll-Top pill) */}
+      <div className="max-w-[620px] w-full mx-auto min-h-full px-1 sm:px-0 pb-24 overflow-x-hidden">
+        {uploadErrMsg && (
+          <div className="mx-3 mt-2 px-4 py-2.5 rounded-2xl bg-[#FE2C55]/15 border border-[#FE2C55]/35 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
+            <span>{uploadErrMsg}</span>
+            <button
+              type="button"
+              onClick={() => setUploadErrMsg(null)}
+              className="text-white/80 hover:text-white underline cursor-pointer shrink-0"
+            >
+              إغلاق
+            </button>
           </div>
-        ) : visiblePosts.length === 0 ? (
-          <EmptyState2026
-            icon={feedTab === 'following' ? <Users className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
-            title={
-              feedTab === 'following'
-                ? lang === 'en'
-                  ? 'No posts from followed accounts yet'
-                  : 'لا توجد منشورات من الحسابات التي تتابعها بعد'
-                : lang === 'en'
-                  ? 'No posts yet'
-                  : 'لا توجد منشورات بعد'
-            }
-            subtitle={
-              feedTab === 'following'
-                ? lang === 'en'
-                  ? 'Follow creators in For You to see their updates here.'
-                  : 'تابع بعض المبدعين من تبويب الكل لتظهر منشوراتهم هنا.'
-                : lang === 'en'
-                  ? 'Publish the first post above!'
-                  : 'شارك أول منشور في المجتمع من الصندوق بالأعلى.'
-            }
-          />
-        ) : (
-          visiblePosts.map(p => (
-            <SocialPostCard
-              key={p.id}
-              post={p}
-              currentUserId={user.id}
-              lang={lang}
-              isFollowingAuthor={Boolean(followingIds[p.userId])}
-              isMusicPlaying={playingPostMusicId === p.id}
-              isSensitiveRevealed={Boolean(revealedSensitivePosts[p.id])}
-              startEditSignal={editSignalMap[p.id] || 0}
-              onRevealSensitive={handleRevealSensitive}
-              onToggleFollow={handleToggleFollow}
-              onToggleSave={handleToggleSave}
-              onReact={handleReact}
-              onPollVote={handlePollVote}
-              onSaveEdit={handleSavePostEdit}
-              onDelete={handleDeletePost}
-              onOpenDetail={handleOpenDetail}
-              onOpenQuote={setQuotePost}
-              onOpenReactors={setReactorsPost}
-              onOpenAudioHub={setAudioHubPost}
-              onToggleMusic={handleTogglePostMusic}
-              onOpenLightbox={setLightbox}
-              onSharePost={handleSharePost}
-              onOpenProfile={onOpenProfile}
-              onOpenProfileByUsername={onOpenProfileByUsername}
-              onSelectHashtag={onSelectHashtag}
-            />
-          ))
         )}
-      </div>
 
-      {filteredPosts.length > visiblePosts.length && (
-        <div className="flex justify-center pt-2">
-          <button
-            type="button"
-            onClick={() => setVisibleCount(c => c + FEED_PAGE_SIZE)}
-            className="px-5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer transition-colors"
+        {/* Stories Strip: Clean Borderless Avatars */}
+        <SocialStoriesSection
+          user={user}
+          lang={lang}
+          stories={stories}
+          onStoriesChange={setStories}
+          onReloadFeed={loadFeed}
+          onUploadError={showUploadError}
+          onOpenProfile={onOpenProfile}
+          onOpenProfileByUsername={onOpenProfileByUsername}
+          onSelectHashtag={onSelectHashtag}
+          onMessageUser={onMessageUser}
+        />
+
+        {/* Borderless Post Composer (Inline & Full-Screen Expanded) */}
+        <SocialPostComposer
+          user={user}
+          allUsers={allUsers}
+          lang={lang}
+          trendingHashtags={trendingHashtags}
+          selectedMusic={selectedMusic}
+          previewingMusicUrl={previewingMusicUrl}
+          expanded={expandedComposer}
+          injectedMedia={injectedMedia}
+          onExpandedChange={setExpandedComposer}
+          onClearSelectedMusic={() => setSelectedMusic(null)}
+          onTogglePreviewTrack={handleTogglePreviewTrack}
+          onOpenMusicPicker={() => setShowMusicPicker(true)}
+          onUploadError={showUploadError}
+          onOpenProfile={onOpenProfile}
+          onPostPublished={handlePostPublished}
+        />
+
+        {/* Floating Containerless Top Feed Tabs: لك | المتابَعون | الأكثر تفاعلًا */}
+        {!activeHashtag && (
+          <div
+            style={{ top: 'max(10px, env(safe-area-inset-top))' }}
+            className="sticky z-20 px-3 py-1.5 flex items-center justify-center pointer-events-none"
           >
-            {lang === 'en'
-              ? `Load more (${filteredPosts.length - visiblePosts.length})`
-              : `عرض المزيد من المنشورات (${filteredPosts.length - visiblePosts.length})`}
-          </button>
+            <div className="pointer-events-auto inline-flex items-center gap-5 py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+              {[
+                { id: 'for_you' as const, ar: 'لك', en: 'For You' },
+                { id: 'following' as const, ar: 'المتابَعون', en: 'Following' },
+                { id: 'top' as const, ar: 'الأكثر تفاعلًا', en: 'Trending' },
+              ].map(tab => {
+                const active = feedMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFeedMode(tab.id)}
+                    className={`py-0.5 text-[13px] font-bold relative cursor-pointer transition-colors ${
+                      active ? 'text-white' : 'text-[#8E8E93] hover:text-white'
+                    }`}
+                  >
+                    <span>{lang === 'ar' ? tab.ar : tab.en}</span>
+                    {active && <span className="absolute -bottom-1 inset-x-0 h-[2px] rounded-full bg-[#FE2C55]" />}
+                  </button>
+                );
+              })}
+              {hasPendingNewPosts && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setHasPendingNewPosts(false);
+                    await loadFeed();
+                  }}
+                  className="px-2.5 py-0.5 rounded-full bg-[#25F4EE] text-black text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <ArrowUp className="w-3 h-3" strokeWidth={2.6} />
+                  <span>{lang === 'ar' ? 'جديد' : 'New'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Open Borderless Feed (ZERO Outer Container Box!) */}
+        <div className="divide-y divide-white/[0.08]">
+          {loading && posts.length === 0 ? (
+            <div className="px-4 py-6 space-y-5 animate-pulse">
+              {[1, 2, 3].map(n => (
+                <div key={n} className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-white/[0.08]" />
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3 w-32 rounded-full bg-white/[0.09]" />
+                      <div className="h-2.5 w-20 rounded-full bg-white/[0.06]" />
+                    </div>
+                  </div>
+                  <div className="h-14 rounded-2xl bg-white/[0.06]" />
+                </div>
+              ))}
+            </div>
+          ) : orderedPosts.length === 0 ? (
+            <EmptyState2026
+              icon={feedMode === 'following' ? <Users className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
+              title={
+                feedMode === 'following'
+                  ? lang === 'en'
+                    ? 'No posts from followed accounts yet'
+                    : 'لا توجد منشورات من الحسابات التي تتابعها بعد'
+                  : lang === 'en'
+                    ? 'No posts yet'
+                    : 'لا توجد منشورات بعد'
+              }
+              subtitle={
+                feedMode === 'following'
+                  ? lang === 'en'
+                    ? 'Follow creators in For You to see their updates here.'
+                    : 'تابع بعض المبدعين لتظهر منشوراتهم هنا.'
+                  : lang === 'en'
+                    ? 'Publish the first post above!'
+                    : 'شارك أول منشور في المجتمع من الصندوق بالأعلى.'
+              }
+            />
+          ) : (
+            orderedPosts.map(p => (
+              <SocialPostCard
+                key={p.id}
+                post={p}
+                currentUserId={user.id}
+                lang={lang}
+                isFollowingAuthor={Boolean(followingIds[p.userId])}
+                isMusicPlaying={playingPostMusicId === p.id}
+                isSensitiveRevealed={Boolean(revealedSensitivePosts[p.id])}
+                startEditSignal={editSignalMap[p.id] || 0}
+                onRevealSensitive={handleRevealSensitive}
+                onToggleFollow={handleToggleFollow}
+                onToggleSave={handleToggleSave}
+                onReact={handleReact}
+                onPollVote={handlePollVote}
+                onSaveEdit={handleSavePostEdit}
+                onDelete={handleDeletePost}
+                onOpenDetail={handleOpenDetail}
+                onOpenQuote={setQuotePost}
+                onOpenReactors={setReactorsPost}
+                onOpenAudioHub={setAudioHubPost}
+                onToggleMusic={handleTogglePostMusic}
+                onOpenLightbox={setLightbox}
+                onSharePost={handleSharePost}
+                onOpenProfile={onOpenProfile}
+                onOpenProfileByUsername={onOpenProfileByUsername}
+                onSelectHashtag={onSelectHashtag}
+              />
+            ))
+          )}
         </div>
-      )}
+      </div>
 
       {/* Isolated Sub-Views & Modals */}
       <SocialPostDetailModal
@@ -750,6 +733,7 @@ export function SocialView({
           handleOpenDetail(p.id);
         }}
         onOpenProfile={onOpenProfile}
+        onOpenProfileByUsername={onOpenProfileByUsername}
       />
 
       <ReportContentModal

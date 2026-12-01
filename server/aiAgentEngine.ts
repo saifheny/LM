@@ -150,7 +150,7 @@ async function transcribeSingleSegment(
 
   if (cfg.geminiApiKey) {
     const base64 = segmentBuf.toString('base64');
-    for (const model of ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite']) {
+    for (const model of ['gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite']) {
       try {
         const resp = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
@@ -390,7 +390,7 @@ async function analyzeImageSmart(imageUrl: string): Promise<string | null> {
   if (cfg.geminiApiKey) {
     try {
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1068,7 +1068,7 @@ async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string
   if (cfg.geminiApiKey) {
     try {
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

@@ -6,7 +6,7 @@ import { isTrustedMediaUrl } from '../cloudStorage.ts';
 import { runLmAi } from '../aiGateway.ts';
 import { rankFeedItems, recordUserInteraction } from '../recommendEngine.ts';
 import { computeSensitiveReportThreshold } from '../moderation.ts';
-import { broadcast } from '../services/realtime.ts';
+import { broadcast, hasConnectedUser } from '../services/realtime.ts';
 import {
   capHashtagsInText,
   createNotification,
@@ -38,6 +38,7 @@ export function createLiveRouter(): Router {
   }
 
   const liveRoomPolls = new Map<string, LivePollInternal>();
+  const activeWebRtcRooms = new Set<string>();
 
   function serializeLivePoll(poll: LivePollInternal | undefined, viewerId?: string) {
     if (!poll || !poll.isActive) return null;
@@ -75,8 +76,26 @@ export function createLiveRouter(): Router {
     const storyUsers = getActiveStoryUserSet();
     const liveReports = getReportCountsMap('live');
 
+    // Automatically prune stale/orphaned WebRTC live rooms whose host is no longer actively connected!
+    const liveRows = rows.filter(r => {
+      if (String(r.scene_preset || '') !== 'webrtc_live') return true;
+      const rid = String(r.id);
+      const hid = String(r.host_id);
+      const alive = activeWebRtcRooms.has(rid) && hasConnectedUser(hid);
+      if (!alive) {
+        activeWebRtcRooms.delete(rid);
+        try {
+          db.prepare('UPDATE live_rooms SET is_active = 0 WHERE id = ?').run(rid);
+        } catch {
+          // ignore
+        }
+        return false;
+      }
+      return true;
+    });
+
     // Strictly hide live broadcasts hosted by users who have blocked this viewer!
-    const visibleRows = viewerId ? rows.filter(r => !isUserBlockedBy(String(r.host_id), viewerId)) : rows;
+    const visibleRows = viewerId ? liveRows.filter(r => !isUserBlockedBy(String(r.host_id), viewerId)) : liveRows;
 
     const mapped = visibleRows.map((r, idx) => {
       const runtime = liveEngine.getPublicState(String(r.id));
@@ -143,6 +162,7 @@ export function createLiveRouter(): Router {
       INSERT INTO live_rooms (id, host_id, title, category, video_url, scene_preset, orientation, viewers_count, is_active)
       VALUES (?, ?, ?, ?, NULL, 'webrtc_live', ?, 1, 1)
     `).run(id, hostId, cleanTitle, (category || 'عام').trim(), orient);
+    activeWebRtcRooms.add(id);
 
     const runtime = liveEngine.getPublicState(id);
     const room = {
@@ -176,6 +196,7 @@ export function createLiveRouter(): Router {
       return res.status(403).json({ ok: false, error: 'يمكن للمذيع فقط إنهاء البث.' });
     }
     db.prepare('UPDATE live_rooms SET is_active = 0 WHERE id = ?').run(req.params.id);
+    activeWebRtcRooms.delete(req.params.id);
     liveRoomPolls.delete(req.params.id);
     broadcast('live:room_ended', { roomId: req.params.id });
     broadcast('live:rooms_updated', { roomId: req.params.id, action: 'ended' });

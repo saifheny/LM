@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCodingRequest, isFinancialBlockRequest } from '../server/services/aiGuard.ts';
+import { parseRssItems, shouldFetchLiveWeb } from '../server/webSearch.ts';
 
 describe('AI Guard Calibration (Coding & Financial Policies)', () => {
   it('allows general conceptual and educational tech questions in Arabic and English', () => {
@@ -44,5 +45,25 @@ describe('AI Guard Calibration (Coding & Financial Policies)', () => {
     expect(isFinancialBlockRequest('حول 500 جنيه لحساب عمر')).toBe(true);
     expect(isFinancialBlockRequest('transfer $200 to @karim')).toBe(true);
     expect(isFinancialBlockRequest('كم سعر الدولار اليوم؟')).toBe(false);
+  });
+
+  it('triggers live web search for world/tech news and parses RSS items cleanly', () => {
+    expect(shouldFetchLiveWeb('إيه أخبار العالم والتكنولوجيا النهاردة؟', 'ai_tab')).toBe(true);
+    expect(shouldFetchLiveWeb('What is the latest tech news today?', 'ai_tab')).toBe(true);
+    expect(shouldFetchLiveWeb('أهلا', 'ai_tab')).toBe(false);
+
+    const sampleRss = `<rss><channel>
+      <item>
+        <title><![CDATA[إطلاق جيل جديد من رقاقات الذكاء الاصطناعي]]></title>
+        <link>https://example.com/news/1</link>
+        <pubDate>Tue, 01 Dec 2026 08:00:00 GMT</pubDate>
+        <source>BBC Arabic</source>
+      </item>
+    </channel></rss>`;
+    const parsed = parseRssItems(sampleRss, 'Google News', 3);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].title).toContain('رقاقات الذكاء الاصطناعي');
+    expect(parsed[0].source).toBe('BBC Arabic');
+    expect(parsed[0].url).toBe('https://example.com/news/1');
   });
 });

@@ -86,7 +86,7 @@ function buildDynamicSystemPrompt(): string {
 Current live date: ${isoDate} (${arDate}).
 Strict Non-Negotiable Rules:
 1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
-2. LIVE WEB KNOWLEDGE: When Google Search grounding or live web search results are provided, use them naturally to give accurate, up-to-date answers about current events, prices, people, weather, sports, and modern topics.
+2. LIVE WEB & NEWS KNOWLEDGE: The LM server fetches live open-source news feeds (Google News, BBC, Hacker News, Wikipedia, and live search) and injects them directly into the user's message under "[نتائج بحث وأخبار حية من الإنترنت...]". Whenever live search or news results are provided, you MUST directly summarize and synthesize the top headlines/facts clearly in the user's language, citing the source names naturally — NEVER claim you lack access to live news or the internet when those results are present.
 3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
 4. PRIVACY: Never read private 1-on-1 chats unless the user explicitly shares a snippet; in group chats where the group admin enabled you as a member, use the provided recent group context naturally.
 5. ZERO FINANCIAL AUTHORITY: Never transfer money, modify balances, or execute payments.
@@ -159,13 +159,13 @@ async function callGeminiWithFailover(
 ): Promise<{ text: string; modelUsed: string; sources: WebSourceCitation[] }> {
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 14000 } });
   const sysPrompt = buildDynamicSystemPrompt();
-  const preferred = requestedModel && requestedModel !== 'lm-smart-local' ? requestedModel : 'gemini-2.5-flash';
+  const preferred = requestedModel && requestedModel !== 'lm-smart-local' ? requestedModel : 'gemini-3.8-flash';
   const rawChain = [
     preferred,
-    'gemini-2.5-flash',
+    'gemini-3.8-flash',
     'gemini-3-flash-preview',
     'gemini-3.5-flash-lite',
-    'gemini-3.8-flash',
+    'gemini-2.5-flash',
   ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   const now = Date.now();
@@ -182,7 +182,8 @@ async function callGeminiWithFailover(
 
   for (let i = 0; i < fallbackChain.length; i++) {
     const model = fallbackChain[i];
-    const isStableFast = model === 'gemini-2.5-flash' || model === 'gemini-3-flash-preview' || model === 'gemini-3.5-flash-lite';
+    const isStableFast =
+      model === 'gemini-3.8-flash' || model === 'gemini-3-flash-preview' || model === 'gemini-3.5-flash-lite';
     const timeoutMs = isStableFast ? 18000 : 7500;
     const enableTool = useGoogleSearch && (model.startsWith('gemini-2.5') || model.startsWith('gemini-3'));
     try {
@@ -276,14 +277,14 @@ async function callGeminiWithFailover(
     }
   }
 
-  // Final attempt through official @google/genai SDK on gemini-2.5-flash
+  // Final attempt through official @google/genai SDK on gemini-3.8-flash
   const interaction = await ai.interactions.create({
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.8-flash',
     system_instruction: sysPrompt,
     input: fullUserContent,
   });
   if (interaction.output_text?.trim()) {
-    return { text: interaction.output_text.trim(), modelUsed: 'gemini-2.5-flash', sources: [] };
+    return { text: interaction.output_text.trim(), modelUsed: 'gemini-3.8-flash', sources: [] };
   }
   throw lastErr || new Error('لم يتم استلام رد من Gemini.');
 }
@@ -579,6 +580,38 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     const isAuth = errMsg.startsWith('AUTH_ERROR:');
+    // Seamless fallback to Open Free LLM or direct live open-source headlines when primary provider hits 404/429/503!
+    if (!isAuth) {
+      const freeFallback = await callPollinationsFreeLlm(sysPrompt, fullUserContent, { waitIfBusyMs: 4500 });
+      if (freeFallback) {
+        return {
+          ok: true,
+          reply: freeFallback,
+          providerUsed: 'LM Open AI (Fallback)',
+          modelUsed: 'open-free',
+          latencyMs: Date.now() - start,
+          securityAuditId: auditId,
+          sources: webSources,
+        };
+      }
+      if (liveWebCtx && webSources.length > 0) {
+        const compactWeb = liveWebCtx
+          .replace(/\[[^\]]+\]:\s*/g, '')
+          .split('\n')
+          .filter(Boolean)
+          .slice(0, 6)
+          .join('\n');
+        return {
+          ok: true,
+          reply: `أبرز المستجدات الحية الآن من المصادر المفتوحة:\n\n${compactWeb}`,
+          providerUsed: 'LM Live News',
+          modelUsed: 'open-web-sources',
+          latencyMs: Date.now() - start,
+          securityAuditId: auditId,
+          sources: webSources,
+        };
+      }
+    }
     return {
       ok: true,
       needsApiKey: isAuth,
@@ -671,8 +704,8 @@ export async function streamLmAi(
     if (effectiveInlineData) userParts.push({ inlineData: effectiveInlineData });
     userParts.push({ text: fullUserContent });
 
-    const preferred = req.model && req.model !== 'lm-smart-local' ? req.model : 'gemini-2.5-flash';
-    const rawChain = [preferred, 'gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'].filter(
+    const preferred = req.model && req.model !== 'lm-smart-local' ? req.model : 'gemini-3.8-flash';
+    const rawChain = [preferred, 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'].filter(
       (m, idx, arr) => arr.indexOf(m) === idx
     );
     const now = Date.now();

@@ -19,9 +19,45 @@ interface WsClientMeta {
 
 const wsClients = new Set<WebSocket>();
 const wsMeta = new Map<WebSocket, WsClientMeta>();
+const disconnectListeners = new Set<(userId: string) => void>();
+const disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function getWsClientCount(): number {
   return wsClients.size;
+}
+
+export function hasConnectedUser(userId: string): boolean {
+  if (!userId) return false;
+  for (const client of wsClients) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    const meta = wsMeta.get(client);
+    if (meta?.authenticated && meta.userId === userId) return true;
+  }
+  return false;
+}
+
+export function onUserDisconnected(cb: (userId: string) => void): () => void {
+  disconnectListeners.add(cb);
+  return () => disconnectListeners.delete(cb);
+}
+
+function scheduleDisconnectCheck(userId?: string) {
+  if (!userId) return;
+  const existing = disconnectTimers.get(userId);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    disconnectTimers.delete(userId);
+    if (hasConnectedUser(userId)) return;
+    for (const cb of disconnectListeners) {
+      try {
+        cb(userId);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }, 10_000);
+  timer.unref?.();
+  disconnectTimers.set(userId, timer);
 }
 
 /**
@@ -332,8 +368,10 @@ export function initRealtime(server: http.Server): WebSocketServer {
     });
 
     ws.on('close', () => {
+      const closingUserId = wsMeta.get(ws)?.userId;
       wsClients.delete(ws);
       wsMeta.delete(ws);
+      scheduleDisconnectCheck(closingUserId);
     });
   });
 

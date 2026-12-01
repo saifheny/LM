@@ -277,10 +277,10 @@ export function createAiProvidersRouter(): Router {
     const low = id.toLowerCase();
     if (providerId === 'gemini') {
       const exactRank: Record<string, number> = {
-        'gemini-2.5-flash': 1010,
+        'gemini-3.8-flash': 1015,
         'gemini-3-flash-preview': 1005,
-        'gemini-3.8-flash': 1000,
         'gemini-3.5-flash-lite': 990,
+        'gemini-2.5-flash': 985,
         'gemini-4-neon': 980,
         'gemini-4-hydrogen': 970,
         'gemini-4-carbon': 960,
@@ -560,7 +560,7 @@ export function createAiProvidersRouter(): Router {
       if (target === 'gemini') {
         if (!cfg.geminiApiKey) return res.json({ ok: false, detail: 'أدخل مفتاح Gemini API أولًا.' });
         const r = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
