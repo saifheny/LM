@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { hashPassword, isHashedPassword } from './authSecurity.ts';
 
 export interface DbMigration {
   version: number;
@@ -274,6 +275,23 @@ export const MIGRATIONS: DbMigration[] = [
         CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at);
         ANALYZE;
       `);
+    },
+  },
+  {
+    version: 7,
+    name: 'hash_plaintext_passwords',
+    up: database => {
+      const cols = getTableColumns(database, 'users');
+      if (!cols.has('password')) return;
+      const rows = database
+        .prepare("SELECT id, password FROM users WHERE password IS NOT NULL AND password != ''")
+        .all() as Array<{ id: string; password: string }>;
+      const upd = database.prepare('UPDATE users SET password = ? WHERE id = ?');
+      for (const r of rows) {
+        if (!isHashedPassword(r.password)) {
+          upd.run(hashPassword(r.password), r.id);
+        }
+      }
     },
   },
 ];

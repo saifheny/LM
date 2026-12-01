@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { UserProfile, ProviderConfig } from './types.ts';
 import { restoreDatabaseSnapshotIfConfigured } from './cloudPersistence.ts';
 import { runMigrations } from './migrations.ts';
+import { hashPassword } from './authSecurity.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = process.env.LM_DATA_DIR
@@ -485,6 +486,7 @@ export function initDatabase() {
 }
 
 function seedInitialData() {
+  const defaultDemoHash = hashPassword('123456');
   const insertUser = db.prepare(`
     INSERT INTO users (
       id, username, password, display_name, display_name_en, bio,
@@ -494,31 +496,31 @@ function seedInitialData() {
   `);
 
   insertUser.run(
-    'u_youssef', 'youssef', '123456', 'يوسف المنصوري', 'Youssef El-Mansoury',
+    'u_youssef', 'youssef', defaultDemoHash, 'يوسف المنصوري', 'Youssef El-Mansoury',
     'مهندس منتجات وأنظمة مفتوحة المصدر • بناء الجيل القادم من المنصات الذكية',
     '#27272A', 'يم', '/uploads/seed/avatar_youssef.jpg', '/uploads/seed/post_cairo.jpg', 'القاهرة، مصر', 'https://lm.app/youssef', 1, 'EG', 48500, 12400, 284900, 310
   );
 
   insertUser.run(
-    'u_mariam', 'mariam', '123456', 'مريم الشريف', 'Mariam El-Sherif',
+    'u_mariam', 'mariam', defaultDemoHash, 'مريم الشريف', 'Mariam El-Sherif',
     'مخرجة بصرية ومقدمة بثوث مباشرة • سينما وإضاءة ليلية في القاهرة',
     '#27272A', 'مش', '/uploads/seed/avatar_mariam.jpg', '/uploads/seed/post_studio.jpg', 'الزمالك، القاهرة', 'https://lm.app/mariam', 1, 'EG', 15200, 34900, 192400, 520
   );
 
   insertUser.run(
-    'u_karim', 'karim', '123456', 'كريم فؤاد', 'Karim Fouad',
+    'u_karim', 'karim', defaultDemoHash, 'كريم فؤاد', 'Karim Fouad',
     'تقنية وإعلام رقمي • بين نيويورك والقاهرة',
     '#27272A', 'كف', '/uploads/seed/avatar_karim.jpg', '/uploads/seed/post_tech1.jpg', 'نيويورك / القاهرة', 'https://lm.app/karim', 1, 'US', 31000, 6200, 94200, 184
   );
 
   insertUser.run(
-    'u_nour', 'nour', '123456', 'نور حسن', 'Nour Hassan',
+    'u_nour', 'nour', defaultDemoHash, 'نور حسن', 'Nour Hassan',
     'مصورة سينمائية وصانعة محتوى • تفاصيل هادئة وإيقاع بصري',
     '#27272A', 'نح', '/uploads/seed/avatar_nour.jpg', '/uploads/seed/post_nile.jpg', 'الإسكندرية، مصر', '', 1, 'EG', 4300, 1850, 67800, 412
   );
 
   insertUser.run(
-    'u_omar', 'omar', '123456', 'عمر طارق', 'Omar Tarek',
+    'u_omar', 'omar', defaultDemoHash, 'عمر طارق', 'Omar Tarek',
     'مهندس صوتيات ومطور مفتوح المصدر',
     '#27272A', 'عط', '/uploads/seed/avatar_omar.jpg', '/uploads/seed/post_studio.jpg', 'المعادي، القاهرة', '', 0, 'EG', 5400, 0, 5420, 290
   );

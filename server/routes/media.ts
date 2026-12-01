@@ -54,61 +54,67 @@ export function createMediaRouter(): Router {
 
       let finalPath = req.file.path;
       try {
-        finalPath = enforceCanonicalExtension(req.file.path, verdict.extension);
-      } catch {
         try {
-          if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+          finalPath = enforceCanonicalExtension(req.file.path, verdict.extension);
         } catch {
-          // ignore
+          if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+          return res.status(500).json({ ok: false, error: 'تعذر حفظ الملف بعد فحصه أمنيًا.' });
         }
-        return res.status(500).json({ ok: false, error: 'تعذر حفظ الملف بعد فحصه أمنيًا.' });
-      }
 
-      const safeFilename = path.basename(finalPath);
+        const safeFilename = path.basename(finalPath);
 
-      // Enforce strict 60-second (1 minute) cap for any audio or video upload!
-      if (
-        verdict.category === 'audio' ||
-        verdict.category === 'video' ||
-        uploadContext === 'voice' ||
-        uploadContext === 'music' ||
-        uploadContext === 'pulse_video'
-      ) {
-        const meta = await parseFile(finalPath, { duration: true }).catch(() => null);
-        const durSec = meta?.format?.duration;
-        if (typeof durSec === 'number' && Number.isFinite(durSec) && durSec > 61.5) {
-          try {
+        // Enforce strict 60-second (1 minute) cap for any audio or video upload!
+        if (
+          verdict.category === 'audio' ||
+          verdict.category === 'video' ||
+          uploadContext === 'voice' ||
+          uploadContext === 'music' ||
+          uploadContext === 'pulse_video'
+        ) {
+          const meta = await parseFile(finalPath, { duration: true }).catch(() => null);
+          const durSec = meta?.format?.duration;
+          if (typeof durSec === 'number' && Number.isFinite(durSec) && durSec > 61.5) {
             if (fs.existsSync(finalPath)) fs.unlinkSync(finalPath);
-          } catch {
-            // ignore
+            return res.status(400).json({
+              ok: false,
+              error: 'الحد الأقصى للملف الصوتي أو الفيديو هو 60 ثانية (دقيقة واحدة) فقط.',
+              code: 'DURATION_EXCEEDED',
+            });
           }
-          return res.status(400).json({
-            ok: false,
-            error: 'الحد الأقصى للملف الصوتي أو الفيديو هو 60 ثانية (دقيقة واحدة) فقط.',
-            code: 'DURATION_EXCEEDED',
-          });
+        }
+
+        const stored = await storeVerifiedMedia({
+          filePath: finalPath,
+          safeFilename,
+          mimeType: verdict.mimeType,
+        });
+        if (verdict.category === 'audio' || uploadContext === 'voice' || uploadContext === 'music') {
+          preTranscribeUploadedAudio(stored.url);
+        }
+        return res.json({
+          ok: true,
+          url: stored.url,
+          storage: stored.storage,
+          originalName: path.basename(req.file.originalname || safeFilename).slice(0, 120),
+          mimeType: verdict.mimeType,
+          category: verdict.category,
+          size: verdict.size,
+          width: verdict.width,
+          height: verdict.height,
+        });
+      } catch (uploadErr) {
+        for (const p of [finalPath, req.file.path]) {
+          try {
+            if (p && fs.existsSync(p)) fs.unlinkSync(p);
+          } catch {
+            // ignore cleanup error
+          }
+        }
+        console.error('[LM Upload Error]', uploadErr instanceof Error ? uploadErr.message : uploadErr);
+        if (!res.headersSent) {
+          return res.status(500).json({ ok: false, error: 'تعذر معالجة الملف المرفوع حاليًا.' });
         }
       }
-
-      const stored = await storeVerifiedMedia({
-        filePath: finalPath,
-        safeFilename,
-        mimeType: verdict.mimeType,
-      });
-      if (verdict.category === 'audio' || uploadContext === 'voice' || uploadContext === 'music') {
-        preTranscribeUploadedAudio(stored.url);
-      }
-      res.json({
-        ok: true,
-        url: stored.url,
-        storage: stored.storage,
-        originalName: path.basename(req.file.originalname || safeFilename).slice(0, 120),
-        mimeType: verdict.mimeType,
-        category: verdict.category,
-        size: verdict.size,
-        width: verdict.width,
-        height: verdict.height,
-      });
     });
   });
 
@@ -231,37 +237,41 @@ export function createMediaRouter(): Router {
   });
 
 
-  router.post('/api/transcribe', async (req, res) => {
-    const { audioUrl, table, recordId } = req.body as {
-      audioUrl?: string;
-      table?: 'messages' | 'post_comments' | 'video_comments' | 'ai_messages';
-      recordId?: string;
-    };
+  router.post('/api/transcribe', async (req, res, next) => {
+    try {
+      const { audioUrl, table, recordId } = req.body as {
+        audioUrl?: string;
+        table?: 'messages' | 'post_comments' | 'video_comments' | 'ai_messages';
+        recordId?: string;
+      };
 
-    if (!isTrustedMediaUrl(audioUrl)) {
-      return res.status(400).json({ ok: false, error: 'رابط الملف الصوتي غير صالح.' });
-    }
-
-    const out = await transcribeAudioFile(audioUrl);
-    if (!out) {
-      return res.status(503).json({
-        ok: false,
-        error: 'تعذر تحويل الصوت إلى نص الآن. تأكد من إضافة مفتاح Gemini أو OpenAI أو Groq في الإعدادات.',
-      });
-    }
-
-    if (
-      recordId &&
-      (table === 'messages' || table === 'post_comments' || table === 'video_comments' || table === 'ai_messages')
-    ) {
-      try {
-        db.prepare(`UPDATE ${table} SET transcript = ? WHERE id = ?`).run(out.transcript, recordId);
-      } catch {
-        // ignore if record not found
+      if (!isTrustedMediaUrl(audioUrl)) {
+        return res.status(400).json({ ok: false, error: 'رابط الملف الصوتي غير صالح.' });
       }
-    }
 
-    return res.json({ ok: true, transcript: out.transcript, modelUsed: out.modelUsed });
+      const out = await transcribeAudioFile(audioUrl);
+      if (!out) {
+        return res.status(503).json({
+          ok: false,
+          error: 'تعذر تحويل الصوت إلى نص الآن. تأكد من إضافة مفتاح Gemini أو OpenAI أو Groq في الإعدادات.',
+        });
+      }
+
+      if (
+        recordId &&
+        (table === 'messages' || table === 'post_comments' || table === 'video_comments' || table === 'ai_messages')
+      ) {
+        try {
+          db.prepare(`UPDATE ${table} SET transcript = ? WHERE id = ?`).run(out.transcript, recordId);
+        } catch {
+          // ignore if record not found
+        }
+      }
+
+      return res.json({ ok: true, transcript: out.transcript, modelUsed: out.modelUsed });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;

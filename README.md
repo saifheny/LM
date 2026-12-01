@@ -10,34 +10,52 @@ pinned: false
 
 # LM — Unified Social, Pulse, Live, Chat & AI Platform
 
-**LM** is an integrated real-time web & PWA super app built with **React 19, Vite 6, Tailwind CSS v4, Three.js WebGL, Express, WebSockets, WebRTC, and native Node 24 SQLite**.
+**LM** is an integrated real-time web & PWA super app built with **React 19, Vite 6, Tailwind CSS v4, Three.js WebGL, Express, WebSockets, WebRTC, and native Node SQLite**.
 
-## Core Features
+## Architecture
 
-- **Interactive 3D Earth Landing Page:** GPU-accelerated Three.js WebGL dotted planet powered by Natural Earth 1:110m geography (`world-atlas`), quick 3-word registration, and instant neutral guest mode.
-- **Community Feed:** Stories, multi-photo posts, polls, licensed background music tracks, horizontally swipeable expressive reactions, reposts & quote reposts, threaded comments with voice notes, inline translation, and proportional anti-brigading reporting.
-- **Pulse Short Videos:** Full-screen vertical swipe feed, long-press `2x` speed, voice & AI comments, unique per-user share & like accounting, and mobile-optimized adaptive HUD.
-- **Live Broadcasts:** Portrait (`9:16`) and rounded Landscape (`16:9`) rooms, WebRTC live camera streaming, full-screen floating TikTok-style Go Live studio, real-time scrollable chat, and tap-to-like energy gauge.
-- **Real-Time Chat & Voice Calls:** Direct messages, groups & communities, circular video notes, instant voice notes with AI transcription, 1-on-1 & room WebRTC voice calls, and `@LM AI` assistant.
-- **LM AI Multi-Provider Hub:** Supports Google Gemini, OpenAI, Anthropic, DeepSeek, Groq, OpenRouter, Ollama, and more via `GEMINI_API_KEY` env secret or the in-app **API Hub**.
+### Backend (`server/`)
+- **Entrypoint (`server/index.ts`)**: Express server with non-blocking async JSON gzip, strict CORS delegate, centralized IDOR identity enforcement, graceful `SIGINT`/`SIGTERM` shutdown, and global error shielding.
+- **Modular Routers (`server/routes/`)**: Split by domain into `authUsers.ts`, `social.ts`, `videos.ts`, `live.ts`, `chat.ts`, `music.ts`, `media.ts`, `aiProviders.ts`, and `seo.ts`.
+- **Core Services (`server/services/`)**:
+  - `realtime.ts`: WebSocket & WebRTC signaling hub with signed session token authentication, CSWSH `Origin` validation, `256 KB` `maxPayload` cap, and per-socket rate limiting.
+  - `corsPolicy.ts`: Strict origin validation (never defaults to `*` in production; permits same-origin proxies/tunnels and explicit `CORS_ORIGIN` allowlists).
+  - `requestSecurity.ts`: Centralized IDOR guard (`enforceSessionIdentity`), route authentication guard, and SSRF endpoint validator.
+  - `aiGuard.ts`: Financial isolation & calibrated no-code-generation policy (allows conceptual tech questions while blocking code synthesis/debugging).
+- **Database & Migrations (`server/db.ts`, `server/migrations.ts`)**: WAL-mode SQLite with transactional incremental migrations (`v1`–`v7`, zero destructive `DROP TABLE`), 41 query indexes, real UTC timestamps, and `scrypt` password hashing.
+- **Cloud Persistence & Seed Media (`server/cloudPersistence.ts`, `server/seedMusic.ts`)**: Non-blocking async `VACUUM INTO` + async gzip snapshots to private Supabase Storage with exponential failure backoff; on-demand PCM WAV studio music generation (`npm run seed:music`) so binary audio assets stay out of Git.
 
-## Run Locally
+### Frontend (`src/components/`)
+- Route-level `React.lazy` code splitting across `SocialView`, `ShortVideosView`, `LiveView`, `ChatView`, `AiView`, `ProfileView`, and `ApiHubView`.
+- Each major view is decomposed into cohesive `React.memo`-isolated sub-components so keystrokes, timers, audio visualizers, and swipe gestures do not re-render parent feeds.
+
+## Commands
 
 ```bash
 npm install
-npm run build
-npm start
+npm run seed:music   # Generates local CC0 studio WAV tracks (also auto-runs on boot)
+npm test             # Runs Vitest unit & integration test suite
+npm run typecheck    # Runs strict TypeScript checks across src, server, and tests
+npm run build        # Builds production Vite bundle into dist/
+npm start            # Starts the Express + WebSocket server on http://localhost:4000
 ```
 
-Open `http://localhost:4000`.
+## Security Model
 
-## 100% Free Multi-Service Cloud Stack ($0 Forever, ZERO Credit Card!)
+- **Authentication**: Per-user random-salt `scrypt` password hashing + `crypto.timingSafeEqual` + HMAC-SHA256 signed session tokens (`HttpOnly` cookie & Bearer token).
+- **WebSockets & WebRTC**: Upgrade `Origin` verification (CSWSH protection), token-verified identity registration, server-enforced `fromUserId` on signaling frames, `256 KB` frame cap, and per-socket rate limiting.
+- **Uploads**: Magic-byte signature sniffing, executable/SVG/HTML XSS rejection, image dimension bomb protection, canonical extension enforcement, and strict 60-second audio/video cap.
+- **CORS & SSRF**: No wildcard `*` default in production; cloud IMDS (`169.254.169.254`, `*.internal`) and non-HTTP schemes blocked on API Hub endpoints.
 
-LM automatically combines multiple free no-card cloud tiers to maximize storage and keep your data permanent across container restarts:
+## Environment Variables (Optional Cloud Stack — $0 Tier)
 
-1. **App Container (Server + WebSockets):** **Back4App Containers** (Free 256 MB RAM / 100 GB bandwidth, no credit card) or **SnapDeploy** (Free 512 MB RAM, no credit card) — deploy directly from `saifheny/LM` using `Dockerfile`.
-2. **Permanent Cloud Database Sync + 1 GB Media Failover:** **Supabase** (Free, no credit card) — add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in container environment variables. LM automatically restores & syncs compressed SQLite snapshots to a private `lm-state` bucket so users, bound devices, posts, and chats survive every restart!
-3. **25 GB/month Cloud Media CDN (Photos, Videos, Voice Notes):** **Cloudinary** (Free, no credit card) — add `CLOUDINARY_URL` in container environment variables so all user uploads go directly to Cloudinary CDN instead of filling container disk.
-4. **AI Assistant (Optional):** Add `GEMINI_API_KEY` in environment variables for LM AI & voice transcription.
+- `PORT`: Server port (default `4000`).
+- `NODE_ENV`: Set to `production` for strict CORS and masked 500 error responses.
+- `CORS_ORIGIN`: Comma-separated list of additional permitted external origins.
+- `PUBLIC_ORIGIN`: Public canonical origin (optional; same-origin requests are auto-permitted).
+- `SESSION_SECRET`: 32+ char HMAC signing secret (auto-generated in `data/.session_secret` if unset).
+- `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY`: Enables async compressed SQLite cloud snapshots & media failover.
+- `CLOUDINARY_URL`: Enables Cloudinary CDN for user uploads.
+- `GEMINI_API_KEY`: Enables Google Gemini AI responses, grounding, and audio transcription.
 
-Verify live cloud integration anytime at `GET /api/health` (`cloud.dbPersistence` & `cloud.mediaProvider`).
+Verify live health, migration version, index count, and cloud status anytime at `GET /api/health`.

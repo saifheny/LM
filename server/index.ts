@@ -14,6 +14,7 @@ import {
 } from './aiAgentEngine.ts';
 import { broadcast, initRealtime } from './services/realtime.ts';
 import { createCorsDelegate } from './services/corsPolicy.ts';
+import { enforceSessionIdentity } from './services/requestSecurity.ts';
 import { ensureSeedMusicTracks } from './seedMusic.ts';
 
 import { createMediaRouter } from './routes/media.ts';
@@ -53,7 +54,7 @@ app.use((req, res, next) => {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   }
 
-  // Lightweight zero-dependency gzip for JSON API responses (> 1 KB)
+  // Lightweight non-blocking async gzip for JSON API responses (> 1 KB)
   const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
   if (acceptsGzip && req.method !== 'HEAD' && req.path.startsWith('/api/') && !req.path.includes('stream')) {
     const origJson = res.json.bind(res);
@@ -62,12 +63,19 @@ app.use((req, res, next) => {
       try {
         const raw = Buffer.from(JSON.stringify(body), 'utf8');
         if (raw.length >= 1024) {
-          const gz = zlib.gzipSync(raw, { level: 6 });
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Content-Encoding', 'gzip');
-          res.setHeader('Vary', 'Accept-Encoding');
-          res.setHeader('Content-Length', String(gz.length));
-          return res.end(gz);
+          zlib.gzip(raw, { level: 6 }, (gzErr, gz) => {
+            if (res.headersSent) return;
+            if (gzErr || !gz) {
+              origJson(body);
+              return;
+            }
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Content-Encoding', 'gzip');
+            res.setHeader('Vary', 'Accept-Encoding');
+            res.setHeader('Content-Length', String(gz.length));
+            res.end(gz);
+          });
+          return res;
         }
       } catch {
         // fallback to normal JSON response
@@ -79,6 +87,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '16mb' }));
+app.use(enforceSessionIdentity);
 
 // Trigger debounced encrypted-in-transit SQLite cloud snapshot on Supabase after any mutating API call
 app.use((req, res, next) => {
@@ -122,9 +131,11 @@ app.use(createSeoRouter());
 
 // Global Express error shield + process crash guards
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const msg = err instanceof Error ? err.message : 'Internal server error';
+  const rawMsg = err instanceof Error ? err.message : 'Internal server error';
+  console.error('[LM Express Error]', rawMsg);
   if (!res.headersSent) {
-    res.status(500).json({ ok: false, error: msg });
+    const safeMsg = process.env.NODE_ENV === 'production' ? 'حدث خطأ داخلي في الخادم.' : rawMsg;
+    res.status(500).json({ ok: false, error: safeMsg });
   }
 });
 
@@ -173,4 +184,5 @@ async function gracefulShutdown(signal: string) {
   setTimeout(() => process.exit(0), 6000).unref();
 }
 process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));

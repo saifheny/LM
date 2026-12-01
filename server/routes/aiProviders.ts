@@ -4,6 +4,11 @@ import { db, loadProviderConfig, saveProviderConfig } from '../db.ts';
 import { buildMentionedPlatformAccountsContext } from '../aiAgentEngine.ts';
 import { runLmAi, streamLmAi } from '../aiGateway.ts';
 import { aiLimiter, transcribeAudioFile } from '../services/common.ts';
+import {
+  AuthenticatedRequest,
+  requireAuthenticatedSession,
+  validateSafeEndpointUrl,
+} from '../services/requestSecurity.ts';
 
 export function createAiProvidersRouter(): Router {
   const router = Router();
@@ -26,12 +31,18 @@ export function createAiProvidersRouter(): Router {
     res.json({ ok: true, messages: rows });
   });
 
-  router.delete('/api/ai/sessions/:id', (req, res) => {
-    db.prepare('DELETE FROM ai_sessions WHERE id = ?').run(req.params.id);
+  router.delete('/api/ai/sessions/:id', (req: AuthenticatedRequest, res) => {
+    const sid = String(req.params.id || '');
+    if (req.authUserId) {
+      db.prepare('DELETE FROM ai_sessions WHERE id = ? AND user_id = ?').run(sid, req.authUserId);
+    } else {
+      db.prepare('DELETE FROM ai_sessions WHERE id = ?').run(sid);
+    }
     res.json({ ok: true });
   });
 
-  router.post('/api/ai/chat', aiLimiter, async (req, res) => {
+  router.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
+    try {
     const { userId, prompt, provider, model, sessionId, audioUrl, transcript } = req.body as {
       userId: string;
       prompt?: string;
@@ -110,9 +121,12 @@ export function createAiProvidersRouter(): Router {
     }
 
     res.json({ ...result, sessionId: activeSessionId, userMsgId, transcribedPrompt: resolvedTranscript });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  router.post('/api/ai/chat/stream', async (req, res) => {
+  router.post('/api/ai/chat/stream', aiLimiter, async (req, res) => {
     const { userId, prompt, provider, model, sessionId, audioUrl, transcript, attachmentUrl, attachmentName } = req.body as {
       userId: string;
       prompt?: string;
@@ -501,8 +515,10 @@ export function createAiProvidersRouter(): Router {
     });
   });
 
-  router.post('/api/providers', (req, res) => {
-    const body = req.body as Record<string, string>;
+  const URL_PROVIDER_KEYS = new Set(['ollamaUrl', 'livekitUrl', 'meilisearchUrl', 'blnkUrl', 'matrixUrl']);
+
+  router.post('/api/providers', requireAuthenticatedSession, (req, res) => {
+    const body = (req.body || {}) as Record<string, string>;
     const patch: Record<string, string> = {};
     const allowed = [
       'geminiApiKey', 'openaiApiKey', 'anthropicApiKey', 'deepseekApiKey', 'xaiApiKey',
@@ -512,7 +528,16 @@ export function createAiProvidersRouter(): Router {
     ];
     for (const key of allowed) {
       if (body[key] !== undefined && !String(body[key]).includes('••••')) {
-        patch[key] = String(body[key]).trim();
+        const val = String(body[key]).trim();
+        if (URL_PROVIDER_KEYS.has(key) && val) {
+          const checked = validateSafeEndpointUrl(val);
+          if (!checked.ok) {
+            return res.status(400).json({ ok: false, error: `${key}: ${checked.error}` });
+          }
+          patch[key] = checked.url;
+        } else {
+          patch[key] = val;
+        }
       }
     }
     saveProviderConfig(patch);
@@ -520,13 +545,15 @@ export function createAiProvidersRouter(): Router {
     res.json({ ok: true, encryptedAtRest: true });
   });
 
-  router.post('/api/providers/test', async (req, res) => {
+  router.post('/api/providers/test', requireAuthenticatedSession, async (req, res) => {
     const { target } = req.body as { target: string };
     const cfg = loadProviderConfig();
     const start = Date.now();
     try {
       if (target === 'ollama') {
-        const r = await fetch(`${cfg.ollamaUrl.replace(/\/$/, '')}/api/tags`, { signal: AbortSignal.timeout(3000) });
+        const checked = validateSafeEndpointUrl(cfg.ollamaUrl);
+        if (!checked.ok || !checked.url) return res.status(400).json({ ok: false, detail: checked.ok ? 'أدخل عنوان Ollama أولًا.' : checked.error });
+        const r = await fetch(`${checked.url}/api/tags`, { signal: AbortSignal.timeout(3000) });
         const data = (await r.json()) as { models?: Array<{ name: string }> };
         return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: `Ollama متصل (${data.models?.length || 0} نماذج)` });
       }
@@ -604,11 +631,15 @@ export function createAiProvidersRouter(): Router {
         return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Hugging Face متصل بنجاح' : `HTTP ${r.status}` });
       }
       if (target === 'meilisearch' && cfg.meilisearchUrl) {
-        const r = await fetch(`${cfg.meilisearchUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(3000) });
+        const checked = validateSafeEndpointUrl(cfg.meilisearchUrl);
+        if (!checked.ok) return res.status(400).json({ ok: false, detail: checked.error });
+        const r = await fetch(`${checked.url}/health`, { signal: AbortSignal.timeout(3000) });
         return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Meilisearch متصل' : `HTTP ${r.status}` });
       }
       if (target === 'matrix' && cfg.matrixUrl) {
-        const r = await fetch(`${cfg.matrixUrl.replace(/\/$/, '')}/_matrix/client/versions`, { signal: AbortSignal.timeout(3000) });
+        const checked = validateSafeEndpointUrl(cfg.matrixUrl);
+        if (!checked.ok) return res.status(400).json({ ok: false, detail: checked.error });
+        const r = await fetch(`${checked.url}/_matrix/client/versions`, { signal: AbortSignal.timeout(3000) });
         return res.json({ ok: r.ok, latencyMs: Date.now() - start, detail: r.ok ? 'Matrix متصل' : `HTTP ${r.status}` });
       }
       return res.json({ ok: false, detail: 'أدخل العنوان أو المفتاح أولًا.' });

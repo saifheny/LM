@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { isHashedPassword, verifyPassword } from '../server/authSecurity.ts';
 import { getMigrationStatus, parseLegacyTimestampToIso, runMigrations } from '../server/migrations.ts';
 
 function createBaselineSchema(db: DatabaseSync) {
@@ -7,6 +8,7 @@ function createBaselineSchema(db: DatabaseSync) {
     CREATE TABLE users (
       id TEXT PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL DEFAULT '123456',
       display_name TEXT NOT NULL,
       created_at TEXT DEFAULT (datetime('now'))
     );
@@ -76,15 +78,19 @@ describe('Incremental Database Migrations & Indexes', () => {
     ).run();
 
     const first = runMigrations(db);
-    expect(first.currentVersion).toBe(6);
-    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(first.currentVersion).toBe(7);
+    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6, 7]);
 
     // Idempotent second run must apply zero new migrations
     const second = runMigrations(db);
     expect(second.newlyApplied).toEqual([]);
 
-    // 1. Zero data loss across all upgrades (including conversations table rebuild in v5)
-    const userRow = db.prepare("SELECT id, username FROM users WHERE id = 'u_alice'").get() as { id: string };
+    // 1. Zero data loss across all upgrades + plaintext passwords upgraded to scrypt (v7)
+    const userRow = db.prepare("SELECT id, username, password FROM users WHERE id = 'u_alice'").get() as {
+      id: string;
+      username: string;
+      password: string;
+    };
     const postRow = db.prepare("SELECT id, created_at FROM posts WHERE id = 'p_1'").get() as { id: string; created_at: string };
     const convRow = db.prepare("SELECT id, creator_id, created_at FROM conversations WHERE id = 'c_1'").get() as {
       id: string;
@@ -94,6 +100,8 @@ describe('Incremental Database Migrations & Indexes', () => {
     const msgRow = db.prepare("SELECT id, created_at FROM messages WHERE id = 'm_1'").get() as { id: string; created_at: string };
 
     expect(userRow.id).toBe('u_alice');
+    expect(isHashedPassword(userRow.password)).toBe(true);
+    expect(verifyPassword('123456', userRow.password)).toBe(true);
     expect(postRow.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(convRow.creator_id).toBe('u_alice');
     expect(convRow.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -116,7 +124,7 @@ describe('Incremental Database Migrations & Indexes', () => {
     expect(idxNames.has('idx_post_comments_post_id')).toBe(true);
 
     const status = getMigrationStatus(db);
-    expect(status.migrationVersion).toBe(6);
+    expect(status.migrationVersion).toBe(7);
     expect(status.indexCount).toBeGreaterThanOrEqual(40);
     db.close();
   });

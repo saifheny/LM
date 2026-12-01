@@ -389,7 +389,8 @@ export function createVideosRouter(): Router {
     res.json({ ok: true, comments });
   });
 
-  router.post('/api/videos/:id/comments', async (req, res) => {
+  router.post('/api/videos/:id/comments', async (req, res, next) => {
+    try {
     const { userId, content, parentId, audioUrl, audioDurationSec, transcript, invokeAi } = req.body as {
       userId: string;
       content?: string;
@@ -607,6 +608,9 @@ export function createVideosRouter(): Router {
     }
 
     res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/api/video-comments/:commentId/like', (req, res) => {

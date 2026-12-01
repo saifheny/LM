@@ -931,7 +931,8 @@ export function createSocialRouter(): Router {
     });
   });
 
-  router.post('/api/posts/:id/comments', async (req, res) => {
+  router.post('/api/posts/:id/comments', async (req, res, next) => {
+    try {
     const { userId, content, parentId, audioUrl, audioDurationSec, transcript, invokeAi } = req.body as {
       userId: string;
       content?: string;
@@ -1100,6 +1101,9 @@ export function createSocialRouter(): Router {
     }
 
     res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
+    } catch (err) {
+      next(err);
+    }
   });
 
   return router;

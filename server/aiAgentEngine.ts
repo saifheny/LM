@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseBuffer } from 'music-metadata';
 import ffmpegPath from 'ffmpeg-static';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
+import { hashPassword, isHashedPassword } from './authSecurity.ts';
 import { isTrustedMediaUrl, loadTrustedMediaBytes } from './cloudStorage.ts';
 import {
   analyzeSemantics,
@@ -613,7 +614,7 @@ export function provisionAiCompanionForUser(
       is_ai_account, owner_user_id, ai_consent_accepted, media_reuse_consent,
       country, demo_balance_egp, followers_count, following_count
     ) VALUES (?, ?, ?, ?, ?, ?, '#1E1F28', ?, ?, 'القاهرة', 0, 1, ?, 1, 1, 'EG', 0, 0, 0)
-  `).run(aiId, username, 'ai_locked_' + randCode(12), chosen.name, chosen.en, chosen.bio, initials, chosen.avatar, humanUserId);
+  `).run(aiId, username, hashPassword('ai_locked_' + randCode(16)), chosen.name, chosen.en, chosen.bio, initials, chosen.avatar, humanUserId);
 
   return { id: aiId, username, displayName: chosen.name, avatarUrl: chosen.avatar };
 }
@@ -621,10 +622,13 @@ export function provisionAiCompanionForUser(
 export function backfillAiCompanionsForHumans(): void {
   // Upgrade any old numbered/icon/verified AI persona rows into clean regular fictional characters starting organically
   const oldAiRows = db
-    .prepare("SELECT id, display_name, avatar_url, verified FROM users WHERE is_ai_account = 1")
-    .all() as Array<{ id: string; display_name: string; avatar_url?: string | null; verified?: number }>;
+    .prepare("SELECT id, display_name, avatar_url, verified, password FROM users WHERE is_ai_account = 1")
+    .all() as Array<{ id: string; display_name: string; avatar_url?: string | null; verified?: number; password?: string | null }>;
 
   oldAiRows.forEach((row, idx) => {
+    if (row.password && !isHashedPassword(row.password)) {
+      db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(row.password), row.id);
+    }
     const needsUpgrade =
       Number(row.verified || 0) === 1 ||
       /-\d+/.test(row.display_name || '') ||

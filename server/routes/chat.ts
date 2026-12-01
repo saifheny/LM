@@ -705,7 +705,8 @@ export function createChatRouter(): Router {
     res.json({ ok: true });
   });
 
-  router.post('/api/conversations/:id/messages', async (req, res) => {
+  router.post('/api/conversations/:id/messages', async (req, res, next) => {
+    try {
     const {
       senderId, content, msgType, mediaUrl, transcript,
       isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet,
@@ -960,6 +961,9 @@ export function createChatRouter(): Router {
     }
 
     res.json({ ok: true, id: msgId, aiReply });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/api/messages/:id/react', (req, res) => {

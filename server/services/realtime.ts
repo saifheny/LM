@@ -3,12 +3,18 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { v4 as uuid } from 'uuid';
 import { liveEngine } from '../liveEngine.ts';
 import { verifySessionToken } from '../authSecurity.ts';
+import { isOriginAllowed } from './corsPolicy.ts';
+
+const WS_MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB max frame size (DoS protection)
+const WS_RATE_WINDOW_MS = 10_000;
+const WS_RATE_MAX_FRAMES = 60;
 
 interface WsClientMeta {
   clientId: string;
   userId?: string;
   authenticated: boolean;
   isAlive: boolean;
+  frameStamps: number[];
 }
 
 const wsClients = new Set<WebSocket>();
@@ -115,7 +121,25 @@ export function relayWsSignal(
 }
 
 export function initRealtime(server: http.Server): WebSocketServer {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: WS_MAX_PAYLOAD_BYTES,
+    verifyClient: (info, done) => {
+      const origin = typeof info.origin === 'string' && info.origin ? info.origin : undefined;
+      const rawHost =
+        typeof info.req.headers['x-forwarded-host'] === 'string'
+          ? info.req.headers['x-forwarded-host']
+          : typeof info.req.headers.host === 'string'
+            ? info.req.headers.host
+            : undefined;
+      if (!isOriginAllowed(origin, rawHost)) {
+        done(false, 403, 'Forbidden WebSocket origin');
+        return;
+      }
+      done(true);
+    },
+  });
 
   wss.on('connection', (ws, req) => {
     const clientId = `ws_${uuid().slice(0, 8)}`;
@@ -128,6 +152,7 @@ export function initRealtime(server: http.Server): WebSocketServer {
       userId: verified?.userId,
       authenticated: Boolean(verified),
       isAlive: true,
+      frameStamps: [],
     });
 
     ws.send(
@@ -154,6 +179,25 @@ export function initRealtime(server: http.Server): WebSocketServer {
     });
 
     ws.on('message', raw => {
+      const rateMeta = wsMeta.get(ws);
+      if (rateMeta) {
+        const now = Date.now();
+        rateMeta.frameStamps = rateMeta.frameStamps.filter(ts => now - ts < WS_RATE_WINDOW_MS);
+        rateMeta.frameStamps.push(now);
+        if (rateMeta.frameStamps.length > WS_RATE_MAX_FRAMES) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                event: 'ws:auth_error',
+                payload: { code: 'RATE_LIMITED', error: 'WebSocket message rate limit exceeded.' },
+                ts: now,
+              })
+            );
+            ws.close(1008, 'Rate limit exceeded');
+          }
+          return;
+        }
+      }
       try {
         const msg = JSON.parse(String(raw)) as {
           type?: string;
