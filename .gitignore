@@ -13,3 +13,4 @@ tools/
 Thumbs.db
 uploads/*
 !uploads/seed/
+*.traineddata

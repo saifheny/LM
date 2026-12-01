@@ -78,8 +78,8 @@ describe('Incremental Database Migrations & Indexes', () => {
     ).run();
 
     const first = runMigrations(db);
-    expect(first.currentVersion).toBe(8);
-    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(first.currentVersion).toBe(9);
+    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
     // Idempotent second run must apply zero new migrations
     const second = runMigrations(db);
@@ -124,8 +124,8 @@ describe('Incremental Database Migrations & Indexes', () => {
     expect(idxNames.has('idx_post_comments_post_id')).toBe(true);
 
     const status = getMigrationStatus(db);
-    expect(status.migrationVersion).toBe(8);
-    expect(status.indexCount).toBeGreaterThanOrEqual(40);
+    expect(status.migrationVersion).toBe(9);
+    expect(status.indexCount).toBeGreaterThanOrEqual(42);
     db.close();
   });
 

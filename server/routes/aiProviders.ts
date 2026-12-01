@@ -3,6 +3,13 @@ import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, saveProviderConfig } from '../db.ts';
 import { buildMentionedPlatformAccountsContext } from '../aiAgentEngine.ts';
 import { runLmAi, streamLmAi } from '../aiGateway.ts';
+import {
+  executeScopedAction,
+  getAiPermissions,
+  runPlatformToolPrepass,
+  updateAiPermissions,
+  type PendingAiAction,
+} from '../aiTools.ts';
 import { aiLimiter, transcribeAudioFile } from '../services/common.ts';
 import {
   AuthenticatedRequest,
@@ -41,7 +48,7 @@ export function createAiProvidersRouter(): Router {
     res.json({ ok: true });
   });
 
-  router.post('/api/ai/chat', aiLimiter, async (req, res, next) => {
+  router.post('/api/ai/chat', aiLimiter, async (req: AuthenticatedRequest, res, next) => {
     try {
     const { userId, prompt, provider, model, sessionId, audioUrl, transcript } = req.body as {
       userId: string;
@@ -75,8 +82,17 @@ export function createAiProvidersRouter(): Router {
       }
     }
 
+    const actorUserId = req.authUserId || '';
+    const prepass =
+      actorUserId && actorUserId !== 'lm_ai'
+        ? runPlatformToolPrepass(actorUserId, effectivePrompt)
+        : null;
+
     const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
-    const combinedAiCtx = [mentionedAccounts, sessionHistoryContext || req.body.sharedContext].filter(Boolean).join('\n\n') || undefined;
+    const combinedAiCtx =
+      [prepass?.toolContextText, mentionedAccounts, sessionHistoryContext || req.body.sharedContext]
+        .filter(Boolean)
+        .join('\n\n') || undefined;
 
     const result = await runLmAi({
       ...req.body,
@@ -120,13 +136,20 @@ export function createAiProvidersRouter(): Router {
       ).run(`aim_${uuid().slice(0, 8)}`, activeSessionId, 'assistant', result.reply, provider || 'gemini', result.modelUsed || model || '');
     }
 
-    res.json({ ...result, sessionId: activeSessionId, userMsgId, transcribedPrompt: resolvedTranscript });
+    res.json({
+      ...result,
+      sessionId: activeSessionId,
+      userMsgId,
+      transcribedPrompt: resolvedTranscript,
+      pendingActions: prepass?.preparedActions || [],
+      executedActions: prepass?.autoExecutedSummaries || [],
+    });
     } catch (err) {
       next(err);
     }
   });
 
-  router.post('/api/ai/chat/stream', aiLimiter, async (req, res) => {
+  router.post('/api/ai/chat/stream', aiLimiter, async (req: AuthenticatedRequest, res) => {
     const { userId, prompt, provider, model, sessionId, audioUrl, transcript, attachmentUrl, attachmentName } = req.body as {
       userId: string;
       prompt?: string;
@@ -172,8 +195,17 @@ export function createAiProvidersRouter(): Router {
         }
       }
 
+      const actorUserId = req.authUserId || '';
+      const prepass =
+        actorUserId && actorUserId !== 'lm_ai'
+          ? runPlatformToolPrepass(actorUserId, effectivePrompt)
+          : null;
+
       const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
-      const combinedStreamCtx = [mentionedAccounts, sessionHistoryContext || req.body.sharedContext].filter(Boolean).join('\n\n') || undefined;
+      const combinedStreamCtx =
+        [prepass?.toolContextText, mentionedAccounts, sessionHistoryContext || req.body.sharedContext]
+          .filter(Boolean)
+          .join('\n\n') || undefined;
 
       const result = await streamLmAi(
         {
@@ -239,6 +271,8 @@ export function createAiProvidersRouter(): Router {
         sessionId: activeSessionId,
         userMsgId,
         transcribedPrompt: resolvedTranscript,
+        pendingActions: prepass?.preparedActions || [],
+        executedActions: prepass?.autoExecutedSummaries || [],
       });
     } catch (err) {
       sendEvent({
@@ -646,6 +680,57 @@ export function createAiProvidersRouter(): Router {
     } catch (e) {
       return res.json({ ok: false, latencyMs: Date.now() - start, detail: `غير متصل: ${e instanceof Error ? e.message : String(e)}` });
     }
+  });
+
+  router.get('/api/ai/permissions', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const row = getAiPermissions(uid);
+    res.json({
+      ok: true,
+      permissions: {
+        autoExecuteActions: Boolean(row.auto_execute_actions),
+        allowChatSearch: Boolean(row.allow_chat_search),
+        allowSendMessages: Boolean(row.allow_send_messages),
+        allowPostSocial: Boolean(row.allow_post_social),
+        allowComment: Boolean(row.allow_comment),
+        allowAgentControl: Boolean(row.allow_agent_control),
+      },
+    });
+  });
+
+  router.post('/api/ai/permissions', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const b = (req.body || {}) as Record<string, unknown>;
+    const row = updateAiPermissions(uid, {
+      autoExecuteActions: typeof b.autoExecuteActions === 'boolean' ? b.autoExecuteActions : undefined,
+      allowChatSearch: typeof b.allowChatSearch === 'boolean' ? b.allowChatSearch : undefined,
+      allowSendMessages: typeof b.allowSendMessages === 'boolean' ? b.allowSendMessages : undefined,
+      allowPostSocial: typeof b.allowPostSocial === 'boolean' ? b.allowPostSocial : undefined,
+      allowComment: typeof b.allowComment === 'boolean' ? b.allowComment : undefined,
+      allowAgentControl: typeof b.allowAgentControl === 'boolean' ? b.allowAgentControl : undefined,
+    });
+    res.json({
+      ok: true,
+      permissions: {
+        autoExecuteActions: Boolean(row.auto_execute_actions),
+        allowChatSearch: Boolean(row.allow_chat_search),
+        allowSendMessages: Boolean(row.allow_send_messages),
+        allowPostSocial: Boolean(row.allow_post_social),
+        allowComment: Boolean(row.allow_comment),
+        allowAgentControl: Boolean(row.allow_agent_control),
+      },
+    });
+  });
+
+  router.post('/api/ai/execute-action', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const action = (req.body?.action || req.body) as PendingAiAction | undefined;
+    if (!action || !action.tool) {
+      return res.status(400).json({ ok: false, error: 'تفاصيل الإجراء مطلوبة.' });
+    }
+    const out = executeScopedAction(uid, action);
+    if (!out.ok) return res.status(403).json({ ok: false, error: out.message });
+    res.json({ ok: true, message: out.message, refId: out.refId });
   });
 
   return router;

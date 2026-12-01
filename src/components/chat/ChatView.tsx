@@ -596,8 +596,8 @@ export function ChatView({
       const shouldInvokeAi =
         invokeAiMode ||
         replyingToAi ||
-        /^(\/ai|-ai|@lm\s*ai|\/)/i.test(raw) ||
-        /@(lm\s*ai|ai)\b/i.test(raw) ||
+        /^(\/ai|-ai|@lm(?:\s*ai)?|\/)/i.test(raw) ||
+        /@(?:lm(?:\s*ai)?|ai)\b/i.test(raw) ||
         Boolean(explicitShared);
 
       setReplyTarget(null);
@@ -649,7 +649,8 @@ export function ChatView({
         });
         await loadMessages(convTargetId);
         loadConversations();
-      } catch {
+      } catch (err) {
+        showChatToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة');
         await loadMessages(convTargetId);
       } finally {
         setAiTypingConvId(cur => (cur === convTargetId ? null : cur));
@@ -665,42 +666,50 @@ export function ChatView({
       user,
       loadMessages,
       loadConversations,
+      showChatToast,
     ]
   );
 
   const handleAttachFiles = useCallback(
     async (picked: File[], caption: string, clearDraft: () => void) => {
       if (!activeConvId) return;
-      const imageFiles = picked.filter(f => f.type.startsWith('image/')).slice(0, 6);
-      if (imageFiles.length > 1) {
-        const uploaded = await Promise.all(imageFiles.map(f => apiUploadFile(f, 'chat_media')));
-        const urls = uploaded.map(u => u.url);
-        if (caption) clearDraft();
+      try {
+        const invokeFromCaption = invokeAiMode || /@(?:lm(?:\s*ai)?|ai)\b/i.test(caption || '');
+        const imageFiles = picked.filter(f => f.type.startsWith('image/')).slice(0, 6);
+        if (imageFiles.length > 1) {
+          const uploaded = await Promise.all(imageFiles.map(f => apiUploadFile(f, 'chat_media')));
+          const urls = uploaded.map(u => u.url);
+          if (caption) clearDraft();
+          await apiPost(`/api/conversations/${activeConvId}/messages`, {
+            senderId: user.id,
+            content: caption,
+            msgType: 'image',
+            mediaUrl: JSON.stringify(urls),
+            invokeAi: invokeFromCaption,
+          });
+          loadMessages(activeConvId);
+          return;
+        }
+
+        const f = picked[0];
+        const up = await apiUploadFile(f, 'chat_media');
+        const isVideo = up.category === 'video' || f.type.startsWith('video/');
+        const isImage = up.category === 'image' || f.type.startsWith('image/');
+        const isAudio = up.category === 'audio' || f.type.startsWith('audio/');
+        if ((isImage || isVideo) && caption) clearDraft();
         await apiPost(`/api/conversations/${activeConvId}/messages`, {
           senderId: user.id,
-          content: caption,
-          msgType: 'image',
-          mediaUrl: JSON.stringify(urls),
+          content: isImage || isVideo ? caption : isAudio ? 'ملف صوتي' : f.name,
+          msgType: isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : 'file',
+          mediaUrl: up.url,
+          invokeAi: invokeFromCaption,
         });
         loadMessages(activeConvId);
-        return;
+      } catch (err) {
+        showChatToast(err instanceof Error ? err.message : 'تعذر إرسال المرفق');
       }
-
-      const f = picked[0];
-      const up = await apiUploadFile(f, 'chat_media');
-      const isVideo = up.category === 'video' || f.type.startsWith('video/');
-      const isImage = up.category === 'image' || f.type.startsWith('image/');
-      const isAudio = up.category === 'audio' || f.type.startsWith('audio/');
-      if ((isImage || isVideo) && caption) clearDraft();
-      await apiPost(`/api/conversations/${activeConvId}/messages`, {
-        senderId: user.id,
-        content: isImage || isVideo ? caption : isAudio ? 'ملف صوتي' : f.name,
-        msgType: isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : 'file',
-        mediaUrl: up.url,
-      });
-      loadMessages(activeConvId);
     },
-    [activeConvId, user.id, loadMessages]
+    [activeConvId, user.id, invokeAiMode, loadMessages, showChatToast]
   );
 
   const handleSendVoice = useCallback(
@@ -767,7 +776,8 @@ export function ChatView({
         });
         await loadMessages(convTargetId);
         loadConversations();
-      } catch {
+      } catch (err) {
+        showChatToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة الصوتية');
         await loadMessages(convTargetId);
       } finally {
         try {
@@ -778,7 +788,7 @@ export function ChatView({
         setAiTypingConvId(cur => (cur === convTargetId ? null : cur));
       }
     },
-    [activeConvId, replyTarget, sharedForAi, invokeAiMode, user, loadMessages, loadConversations]
+    [activeConvId, replyTarget, sharedForAi, invokeAiMode, user, loadMessages, loadConversations, showChatToast]
   );
 
   const toggleReaction = useCallback(

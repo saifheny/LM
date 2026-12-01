@@ -315,6 +315,53 @@ export const MIGRATIONS: DbMigration[] = [
       }
     },
   },
+  {
+    version: 9,
+    name: 'autonomous_agents_and_ai_permissions',
+    up: database => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS agent_profiles (
+          user_id TEXT PRIMARY KEY,
+          temperament TEXT NOT NULL DEFAULT 'warm',
+          morality TEXT NOT NULL DEFAULT 'balanced',
+          education_level TEXT NOT NULL DEFAULT 'everyday',
+          current_mood TEXT NOT NULL DEFAULT 'رايق',
+          interests_json TEXT DEFAULT '[]',
+          memory_notes TEXT DEFAULT '',
+          freedom_directive TEXT DEFAULT '',
+          proactive_score INTEGER DEFAULT 55,
+          last_proactive_at TEXT,
+          created_by TEXT DEFAULT 'system_director',
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_relationships (
+          agent_id TEXT NOT NULL,
+          target_user_id TEXT NOT NULL,
+          affinity INTEGER DEFAULT 50,
+          offense_count INTEGER DEFAULT 0,
+          relation_status TEXT DEFAULT 'neutral',
+          relationship_note TEXT DEFAULT '',
+          last_interaction_at TEXT DEFAULT (datetime('now')),
+          PRIMARY KEY (agent_id, target_user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_permissions (
+          user_id TEXT PRIMARY KEY,
+          auto_execute_actions INTEGER DEFAULT 0,
+          allow_chat_search INTEGER DEFAULT 1,
+          allow_send_messages INTEGER DEFAULT 1,
+          allow_post_social INTEGER DEFAULT 1,
+          allow_comment INTEGER DEFAULT 1,
+          allow_agent_control INTEGER DEFAULT 1,
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_agent_rel_agent ON agent_relationships(agent_id, relation_status);
+        CREATE INDEX IF NOT EXISTS idx_agent_prof_mood ON agent_profiles(temperament);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

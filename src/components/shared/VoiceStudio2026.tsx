@@ -95,16 +95,7 @@ export function SmartVoicePill({
     if (clean) setResolvedTranscript(clean);
   }, [transcript]);
 
-  useEffect(() => {
-    setPlaying(false);
-    setLoadingAudio(false);
-    setCurSec(0);
-    pendingSeekSecRef.current = null;
-    probedUrlRef.current = null;
-    setTotalSec(durationSec && durationSec > 0 ? durationSec : 0);
-  }, [url, durationSec]);
-
-  function probeRealAudioDuration(targetUrl: string) {
+  const probeRealAudioDuration = React.useCallback((targetUrl: string) => {
     if (!targetUrl || probedUrlRef.current === targetUrl) return;
     probedUrlRef.current = targetUrl;
     try {
@@ -141,7 +132,19 @@ export function SmartVoicePill({
     } catch {
       // ignore probe errors
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    setPlaying(false);
+    setLoadingAudio(false);
+    setCurSec(0);
+    pendingSeekSecRef.current = null;
+    probedUrlRef.current = null;
+    setTotalSec(durationSec && durationSec > 0 ? durationSec : 0);
+    if ((!durationSec || durationSec <= 0) && url) {
+      probeRealAudioDuration(url);
+    }
+  }, [url, durationSec, probeRealAudioDuration]);
 
   function togglePlay(e: React.MouseEvent) {
     e.stopPropagation();
@@ -352,8 +355,8 @@ export function SmartVoicePill({
       )}
 
       <div className="space-y-1">
-        {/* Centered Play Button Aligned Directly With Interactive Waveform Bar */}
-        <div className="flex items-center gap-2.5">
+        {/* Centered Play Button Aligned Directly With Interactive Waveform Bar (LTR-locked so Play & Scrubber never invert in RTL) */}
+        <div dir="ltr" className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={togglePlay}

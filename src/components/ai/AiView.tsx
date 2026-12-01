@@ -18,6 +18,7 @@ import {
   Pin,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   Volume2,
   VolumeX,
@@ -34,7 +35,7 @@ import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { AI_COMPANIES, AiCompanyDef, AiCompanyModel, shortenModelLabel } from './AiProvidersCatalog';
-import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
+import { api, apiGet, apiPost, apiUploadFile, getAuthToken } from '../../lib/api';
 import { t } from '../../lib/i18n';
 
 interface AiViewProps {
@@ -46,6 +47,27 @@ interface AiSourceCitation {
   title: string;
   url: string;
   host: string;
+}
+
+interface PendingAiAction {
+  id: string;
+  tool: 'send_dm' | 'comment_post' | 'publish_post' | 'control_agents';
+  title: string;
+  description: string;
+  targetLabel: string;
+  previewText: string;
+  params: Record<string, unknown>;
+  executed?: boolean;
+  resultMessage?: string;
+}
+
+interface AiPermissionState {
+  autoExecuteActions: boolean;
+  allowChatSearch: boolean;
+  allowSendMessages: boolean;
+  allowPostSocial: boolean;
+  allowComment: boolean;
+  allowAgentControl: boolean;
 }
 
 interface AiTurn {
@@ -64,6 +86,8 @@ interface AiTurn {
   feedback?: 'up' | 'down' | null;
   needsApiKey?: boolean;
   missingProvider?: string;
+  pendingActions?: PendingAiAction[];
+  executedActions?: string[];
 }
 
 const SMART_WELCOME_PROMPTS_AR = [
@@ -184,9 +208,9 @@ export function AiView({ user, lang }: AiViewProps) {
   });
   const [selectedModelId, setSelectedModelIdState] = useState<string>(() => {
     try {
-      return localStorage.getItem('lm_ai_model_id') || 'gemini-2.5-flash';
+      return localStorage.getItem('lm_ai_model_id') || 'gemini-3.8-flash';
     } catch {
-      return 'gemini-2.5-flash';
+      return 'gemini-3.8-flash';
     }
   });
 
@@ -249,8 +273,81 @@ export function AiView({ user, lang }: AiViewProps) {
   const [setupCompany, setSetupCompany] = useState<AiCompanyDef | null>(null);
   useBackLayer(Boolean(setupCompany), 'ai_setup', () => setSetupCompany(null));
   useBackLayer(historyOpen, 'ai_history', () => setHistoryOpen(false));
+  const [permsOpen, setPermsOpen] = useState(false);
+  useBackLayer(permsOpen, 'ai_perms', () => setPermsOpen(false));
+  const [aiPerms, setAiPerms] = useState<AiPermissionState>({
+    autoExecuteActions: false,
+    allowChatSearch: true,
+    allowSendMessages: true,
+    allowPostSocial: true,
+    allowComment: true,
+    allowAgentControl: true,
+  });
+  const [executingActionId, setExecutingActionId] = useState<string | null>(null);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [setupFeedback, setSetupFeedback] = useState('');
+
+  const loadAiPermissions = useCallback(async () => {
+    try {
+      const res = await apiGet<{ ok: boolean; permissions?: AiPermissionState }>('/api/ai/permissions');
+      if (res.ok && res.permissions) setAiPerms(res.permissions);
+    } catch {
+      // ignore unauthenticated read
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAiPermissions();
+  }, [loadAiPermissions]);
+
+  async function toggleAiPerm(key: keyof AiPermissionState) {
+    const nextVal = !aiPerms[key];
+    setAiPerms(prev => ({ ...prev, [key]: nextVal }));
+    try {
+      const res = await apiPost<{ ok: boolean; permissions?: AiPermissionState }>('/api/ai/permissions', {
+        [key]: nextVal,
+      });
+      if (res.ok && res.permissions) setAiPerms(res.permissions);
+    } catch {
+      setAiPerms(prev => ({ ...prev, [key]: !nextVal }));
+    }
+  }
+
+  async function handleExecutePendingAction(turnId: string, act: PendingAiAction) {
+    if (executingActionId || act.executed) return;
+    setExecutingActionId(act.id);
+    try {
+      const res = await apiPost<{ ok: boolean; message: string }>('/api/ai/execute-action', { action: act });
+      setTurns(prev =>
+        prev.map(t =>
+          t.id !== turnId
+            ? t
+            : {
+                ...t,
+                pendingActions: (t.pendingActions || []).map(a =>
+                  a.id === act.id ? { ...a, executed: true, resultMessage: res.message } : a
+                ),
+              }
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'تعذر التنفيذ';
+      setTurns(prev =>
+        prev.map(t =>
+          t.id !== turnId
+            ? t
+            : {
+                ...t,
+                pendingActions: (t.pendingActions || []).map(a =>
+                  a.id === act.id ? { ...a, resultMessage: msg } : a
+                ),
+              }
+        )
+      );
+    } finally {
+      setExecutingActionId(null);
+    }
+  }
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -460,11 +557,18 @@ export function AiView({ user, lang }: AiViewProps) {
       needsApiKey?: boolean;
       missingProvider?: string;
       reply?: string;
+      pendingActions?: PendingAiAction[];
+      executedActions?: string[];
     }) => void
   ) {
+    const token = getAuthToken();
     const resp = await fetch('/api/ai/chat/stream', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(payload),
     });
     if (!resp.ok || !resp.body) {
@@ -499,6 +603,8 @@ export function AiView({ user, lang }: AiViewProps) {
             transcribedPrompt?: string | null;
             needsApiKey?: boolean;
             missingProvider?: string;
+            pendingActions?: PendingAiAction[];
+            executedActions?: string[];
           };
           if (ev.type === 'status' && ev.text) {
             setTurns(prev =>
@@ -521,6 +627,8 @@ export function AiView({ user, lang }: AiViewProps) {
                       modelLabel: shortenModelLabel(ev.modelUsed || activeModel.label),
                       needsApiKey: ev.needsApiKey,
                       missingProvider: ev.missingProvider,
+                      pendingActions: Array.isArray(ev.pendingActions) ? ev.pendingActions : undefined,
+                      executedActions: Array.isArray(ev.executedActions) ? ev.executedActions : undefined,
                     }
                   : t
               )
@@ -773,6 +881,7 @@ export function AiView({ user, lang }: AiViewProps) {
         setPickerOpen(false);
         setBrowsingCompany(null);
         setHistoryOpen(false);
+        setPermsOpen(false);
         setComposerFocused(false);
         setMobileNavExpanded(false);
       }}
@@ -791,6 +900,7 @@ export function AiView({ user, lang }: AiViewProps) {
               setPickerOpen(v => !v);
               setBrowsingCompany(null);
               setHistoryOpen(false);
+              setPermsOpen(false);
             }}
             className="h-10 px-3.5 rounded-full bg-[#181922]/78 hover:bg-[#222430]/90 backdrop-blur-xl text-xs font-medium text-[#F2F2F5] flex items-center gap-2 cursor-pointer transition-colors"
           >
@@ -956,12 +1066,32 @@ export function AiView({ user, lang }: AiViewProps) {
           )}
         </div>
 
-        {/* Floating History & New Chat Triggers */}
+        {/* Floating Permissions, History & New Chat Triggers */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
+              setPermsOpen(v => !v);
+              setHistoryOpen(false);
+              setPickerOpen(false);
+              void loadAiPermissions();
+            }}
+            title="صلاحيات التنفيذ التلقائي"
+            className={`h-9 px-3 rounded-full bg-[#181922]/78 hover:bg-[#222430]/90 backdrop-blur-xl text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
+              permsOpen || aiPerms.autoExecuteActions
+                ? 'text-[#25F4EE] bg-[#25F4EE]/12'
+                : 'text-[#D4D4D8] hover:text-white'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">الصلاحيات</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setHistoryOpen(v => !v);
+              setPermsOpen(false);
               setPickerOpen(false);
               loadSessions();
             }}
@@ -989,6 +1119,55 @@ export function AiView({ user, lang }: AiViewProps) {
           )}
         </div>
       </div>
+
+      {/* FLOATING LM AI DELEGATION PERMISSIONS POPOVER */}
+      {permsOpen && (
+        <div
+          onClick={e => e.stopPropagation()}
+          className="absolute top-16 end-4 z-40 w-[290px] rounded-2xl bg-[#131319]/96 backdrop-blur-2xl border border-white/[0.13] p-3 shadow-2xl space-y-2.5"
+        >
+          <div className="flex items-center justify-between text-xs pb-1.5 border-b border-white/[0.08]">
+            <span className="font-semibold text-white flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#25F4EE]" />
+              <span>صلاحيات LM AI</span>
+            </span>
+            <span className="text-[10.5px] text-[#8E8E93]">بحسابك فقط</span>
+          </div>
+          {(
+            [
+              ['autoExecuteActions', 'تنفيذ الأوامر فورًا بدون زر تأكيد'],
+              ['allowChatSearch', 'البحث داخل دردشاتك الخاصة'],
+              ['allowSendMessages', 'إرسال رسائل الدردشة باسمك'],
+              ['allowComment', 'التعليق على المنشورات باسمك'],
+              ['allowPostSocial', 'نشر منشورات المجتمع باسمك'],
+              ['allowAgentControl', 'إدارة وتوليد الوكلاء المستقلين'],
+            ] as Array<[keyof AiPermissionState, string]>
+          ).map(([k, label]) => {
+            const on = aiPerms[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => void toggleAiPerm(k)}
+                className="w-full flex items-center justify-between gap-2 text-start text-[12px] py-1 px-1.5 rounded-xl hover:bg-white/[0.05] cursor-pointer transition-colors"
+              >
+                <span className={on ? 'text-white' : 'text-[#8E8E93]'}>{label}</span>
+                <span
+                  className={`w-8 h-4.5 rounded-full relative transition-colors shrink-0 ${
+                    on ? 'bg-[#25F4EE]/85' : 'bg-white/[0.14]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-[#121216] transition-all ${
+                      on ? 'start-4' : 'start-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* FLOATING SAVED CONVERSATIONS HISTORY DRAWER (Tap Anywhere Outside to Close — ZERO X Button!) */}
       {historyOpen && (
@@ -1355,6 +1534,43 @@ export function AiView({ user, lang }: AiViewProps) {
                               </a>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {!t.streaming && t.pendingActions && t.pendingActions.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {t.pendingActions.map(act => (
+                            <div
+                              key={act.id}
+                              className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="font-semibold text-white truncate">
+                                  {act.title} — {act.targetLabel}
+                                </div>
+                                <div className="text-[11px] text-[#A1A1AA] truncate">
+                                  {act.resultMessage || act.previewText}
+                                </div>
+                              </div>
+                              {act.executed ? (
+                                <span className="shrink-0 px-2.5 py-1 rounded-full bg-[#22C55E]/15 text-[#4ADE80] text-[11px] font-medium">
+                                  تم التنفيذ ✓
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={executingActionId === act.id}
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    void handleExecutePendingAction(t.id, act);
+                                  }}
+                                  className="shrink-0 px-3 py-1 rounded-full bg-white text-black hover:bg-[#E4E4E7] disabled:opacity-50 text-[11px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  {executingActionId === act.id ? 'جارٍ التنفيذ...' : '✓ تنفيذ باسمي'}
+                                </button>
+                              )}
+                            </div>
+                          ))}
                         </div>
                       )}
 

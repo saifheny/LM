@@ -81,7 +81,7 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
     const found = [...messages]
       .reverse()
       .find(m => `${m.transcript || m.content || ''}`.includes(snip.slice(0, 32)));
-    return found?.id || null;
+    return found?.id || messages[messages.length - 1]?.id || null;
   }, [activeConv.pinnedMessageId, activeConv.pinnedMessage, messages]);
 
   const searchMatches = useMemo(() => {

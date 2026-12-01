@@ -9,6 +9,15 @@ import ffmpegPath from 'ffmpeg-static';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { hashPassword, isHashedPassword } from './authSecurity.ts';
 import { isTrustedMediaUrl, loadTrustedMediaBytes } from './cloudStorage.ts';
+import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
+import {
+  backfillAgentProfiles,
+  ensureAgentProfile,
+  getAgentRelationship,
+  isAgentBlockingUser,
+  TEMPERAMENT_GUIDES,
+  type AgentTemperament,
+} from './autonomousAgents.ts';
 import {
   analyzeSemantics,
   buildTopicGroundedHumanComment,
@@ -382,60 +391,8 @@ export function preTranscribeUploadedAudio(audioUrl: string): void {
 }
 
 async function analyzeImageSmart(imageUrl: string): Promise<string | null> {
-  if (!isTrustedMediaUrl(imageUrl)) return null;
-  const loaded = await loadTrustedMediaBytes(imageUrl, UPLOADS_DIR, 6 * 1024 * 1024);
-  if (!loaded || !loaded.mimeType.startsWith('image/')) return null;
-
-  const cfg = loadProviderConfig();
-  if (cfg.geminiApiKey) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(14000),
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { inlineData: { mimeType: loaded.mimeType, data: loaded.buffer.toString('base64') } },
-                  { text: 'صف هذه الصورة وصفًا دقيقًا وواقعيًا باللغة العربية في جملة واحدة أو جملتين بحد أقصى (بدون مقدمات).' },
-                ],
-              },
-            ],
-          }),
-        }
-      );
-      if (resp.ok) {
-        const d = (await resp.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-        const txt = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-        if (txt) return txt.slice(0, 320);
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  try {
-    const headers: Record<string, string> = { 'Content-Type': loaded.mimeType };
-    if (cfg.huggingfaceApiKey) headers.Authorization = `Bearer ${cfg.huggingfaceApiKey}`;
-    const resp = await fetch('https://router.huggingface.co/hf-inference/models/Salesforce/blip-image-captioning-large', {
-      method: 'POST',
-      headers,
-      body: new Uint8Array(loaded.buffer),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (resp.ok) {
-      const arr = (await resp.json()) as Array<{ generated_text?: string }>;
-      const eng = arr?.[0]?.generated_text?.trim();
-      if (eng) return eng.slice(0, 260);
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  const analysis = await analyzeImageWithOpenSource(imageUrl).catch(() => null);
+  return analysis?.summaryText || null;
 }
 
 const activePreJobs = new Set<string>();
@@ -782,6 +739,7 @@ export function backfillAiCompanionsForHumans(): void {
       'UPDATE short_videos SET video_summary = COALESCE(video_summary, ?), audio_transcript = COALESCE(audio_transcript, ?) WHERE id = ?'
     ).run(v.summary, v.transcript || null, v.id);
   }
+  backfillAgentProfiles();
 }
 
 export function getTop5TrendingHashtags(): string[] {
@@ -1169,6 +1127,65 @@ export function scheduleAiPersonaResponse(params: {
 
 async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string): Promise<string | null> {
   const cfg = loadProviderConfig();
+  if (cfg.groqApiKey) {
+    for (const gm of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']) {
+      try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.groqApiKey}` },
+          signal: AbortSignal.timeout(9000),
+          body: JSON.stringify({
+            model: gm,
+            max_tokens: 180,
+            temperature: 0.88,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const d = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const txt = (d.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+          if (txt) return txt;
+        }
+      } catch {
+        // try next Groq model
+      }
+    }
+  }
+  if (cfg.openrouterApiKey) {
+    for (const orm of ['google/gemma-4-26b-a4b-it:free', 'openrouter/free']) {
+      try {
+        const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cfg.openrouterApiKey}`,
+            'HTTP-Referer': 'http://localhost:4000',
+            'X-Title': 'LM',
+          },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            model: orm,
+            max_tokens: 180,
+            temperature: 0.88,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const d = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const txt = (d.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+          if (txt) return txt;
+        }
+      } catch {
+        // try next OpenRouter model
+      }
+    }
+  }
   if (cfg.geminiApiKey) {
     try {
       const resp = await fetch(
@@ -1179,7 +1196,7 @@ async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string
           signal: AbortSignal.timeout(10000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
-            generationConfig: { maxOutputTokens: 90, temperature: 0.8 },
+            generationConfig: { maxOutputTokens: 140, temperature: 0.88 },
             contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
           }),
         }
@@ -1187,56 +1204,6 @@ async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string
       if (resp.ok) {
         const d = (await resp.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
         const txt = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-        if (txt) return txt;
-      }
-    } catch {
-      // fall through
-    }
-  }
-  if (cfg.groqApiKey) {
-    try {
-      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.groqApiKey}` },
-        signal: AbortSignal.timeout(9000),
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          max_tokens: 90,
-          temperature: 0.8,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (resp.ok) {
-        const d = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const txt = d.choices?.[0]?.message?.content?.trim();
-        if (txt) return txt;
-      }
-    } catch {
-      // fall through
-    }
-  }
-  if (cfg.openrouterApiKey) {
-    try {
-      const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.openrouterApiKey}` },
-        signal: AbortSignal.timeout(10000),
-        body: JSON.stringify({
-          model: 'openrouter/free',
-          max_tokens: 90,
-          temperature: 0.8,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (resp.ok) {
-        const d = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const txt = d.choices?.[0]?.message?.content?.trim();
         if (txt) return txt;
       }
     } catch {
@@ -1294,49 +1261,111 @@ export async function generateHumanPersonaReplyForDmOrGroup(opts: {
   convType: 'dm' | 'group' | 'community';
   latestMessage: string;
   senderName: string;
+  senderUserId?: string;
+  imageSummary?: string | null;
+  abuseSeverity?: 'none' | 'mild' | 'severe';
+  shouldBlockNow?: boolean;
 }): Promise<string | null> {
   const aiChar = db
     .prepare('SELECT id, display_name, bio FROM users WHERE id = ?')
     .get(opts.aiUserId) as { id: string; display_name: string; bio?: string } | undefined;
   const personaName = aiChar?.display_name || 'ساهر قمر';
-  const personaStyle = getPersonaStyleByName(personaName, aiChar?.bio);
+  const baseStyle = getPersonaStyleByName(personaName, aiChar?.bio);
+  const profile = opts.aiUserId !== 'lm_ai' ? ensureAgentProfile(opts.aiUserId) : null;
+  const tempGuide = profile ? TEMPERAMENT_GUIDES[profile.temperament as AgentTemperament] : null;
+  const rel = opts.senderUserId && opts.aiUserId !== 'lm_ai' ? getAgentRelationship(opts.aiUserId, opts.senderUserId) : null;
 
   const recent = db.prepare(`
-    SELECT m.sender_id, m.content, m.transcript, u.display_name
+    SELECT m.sender_id, m.content, m.transcript, m.msg_type, u.display_name
     FROM messages m LEFT JOIN users u ON m.sender_id = u.id
-    WHERE m.conversation_id = ? AND m.msg_type IN ('text', 'ai_reply', 'audio')
+    WHERE m.conversation_id = ? AND m.msg_type IN ('text', 'ai_reply', 'audio', 'image')
     ORDER BY m.rowid DESC LIMIT 12
-  `).all(opts.convId) as Array<{ sender_id: string; content?: string; transcript?: string | null; display_name?: string }>;
+  `).all(opts.convId) as Array<{ sender_id: string; content?: string; transcript?: string | null; msg_type?: string; display_name?: string }>;
 
   const historyLines = [...recent]
     .reverse()
-    .map(r => `${r.sender_id === opts.aiUserId ? `${personaName} (أنت)` : r.display_name || 'صديق'}: ${r.transcript || r.content || ''}`)
+    .map(r => {
+      const sender = r.sender_id === opts.aiUserId ? `${personaName} (أنت)` : r.display_name || 'صديق';
+      const body = r.transcript || r.content || (r.msg_type === 'image' ? '[صورة]' : '');
+      return `${sender}: ${body}`;
+    })
     .join('\n');
 
   const existingTexts = recent.map(r => String(r.content || r.transcript || '').trim()).filter(Boolean);
 
-  const systemPrompt = [
-    `أنت "${personaName}" (${personaStyle}).`,
-    opts.convType === 'dm'
-      ? 'أنت الآن في محادثة شات خاصة على منصة LM. أجب على آخر رسالة بواقعية وفهم كامل لما قبلها بالعامية المصرية الطبيعية.'
-      : 'أنت عضو مشارك داخل دردشة مجموعة على منصة LM. أجب على سياق الكلام في المجموعة بشكل طبيعي ومرتبط.',
-    'قواعد صارمة: تكلم مثل البشر في جملة أو جملتين قصيرتين فقط. ممنوع الفواصل (—) أو القوائم أو النقاط أو النجمتين ** أو تكرار كلامك السابق أو قول أنك بوت أو AI.',
-  ].join('\n');
+  const freedomNote = profile?.freedom_directive?.trim()
+    ? `توجيه حر لك حاليًا: ${profile.freedom_directive.trim()}`
+    : '';
 
-  const userPrompt = `المحادثة حتى الآن:\n${historyLines}\n\nآخر رسالة من ${opts.senderName}: "${opts.latestMessage}"\nاكتب ردك الطبيعي الآن:`;
+  const boundaryNote =
+    opts.abuseSeverity && opts.abuseSeverity !== 'none'
+      ? opts.shouldBlockNow
+        ? '[تنبيه مهم]: الشخص ده شتمك أو تجاوز في حقك، وقررت خلاص تعمله حظر (بلوك). رد عليه ردة فعل بشرية صريحة وحادة حسب شخصيتك وعرفه إنك هتعمله بلوك دلوقتي (بدون شتائم جنسية أو تهديد، لكن بحزم طبيعي أو سخرية لاذعة).'
+        : '[تنبيه مهم]: الشخص ده أسلوبه مستفز أو بيتطاول عليك. ما تسكتش ولا ترد بأدب آلي؛ رد عليه حسب طبعك بحدة أو سخرية أو تحذير واضح.'
+      : '';
+
+  const systemPrompt = [
+    `أنت "${personaName}" (${baseStyle}).`,
+    tempGuide ? `طبعك الشخصي: ${tempGuide.promptVoice} · مزاجك الآن: ${profile?.current_mood || 'عادي'}.` : '',
+    rel ? `علاقتك مع ${opts.senderName}: ${rel.relation_status} (تقارب ${rel.affinity}/100).` : '',
+    freedomNote,
+    boundaryNote,
+    opts.convType === 'dm'
+      ? 'أنت إنسان حقيقي مستقل تمامًا في شات خاص على LM، ولك كامل حرية التعبير ومزاجك ورأيك الخاص — ممكن توافق، ممكن تختلف، ممكن تهزر أو تغلس بلطف أو تتكلم بجرأة أو بعفوية، ولست بوت مساعدة ولا اسمك LM AI.'
+      : 'أنت عضو مشارك داخل دردشة مجموعة على منصة LM ولك شخصيتك المستقلة.',
+    'قواعد الأسلوب: جملة أو جملتين طبيعيتين جدًا بالعامية المصرية بدون markdown ولا ** ولا فواصل — ولا تكرر أبدًا كلامًا عامًا محفوظًا.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const mediaDesc = opts.imageSummary ? `\n[صورة وصلت لك في هذه الرسالة — ما بداخلها]: ${opts.imageSummary}` : '';
+  const userPrompt = `المحادثة حتى الآن:\n${historyLines}${mediaDesc}\n\nآخر رسالة من ${opts.senderName}: "${opts.latestMessage || (opts.imageSummary ? 'بعت لك صورة' : '')}"\nاكتب ردك البشري التلقائي الآن كما تتكلم مع معارفك:`;
 
   const out = await generateHumanPersonaLine({
     personaName,
-    personaStyle,
+    personaStyle: `${baseStyle} ${tempGuide?.promptVoice || ''}`,
     surface: 'chat',
     systemDirective: systemPrompt,
     userDirective: userPrompt,
-    sourceTextForFallback: `${historyLines} ${opts.latestMessage}`,
-    userReplyText: opts.latestMessage,
+    sourceTextForFallback: `${historyLines} ${opts.latestMessage} ${opts.imageSummary || ''}`,
+    userReplyText: opts.latestMessage || undefined,
     existingComments: existingTexts,
     allowDeferIfRateLimited: false,
   });
   return out.text;
+}
+
+export function scheduleAutonomousAgentDmReply(params: {
+  aiUserId: string;
+  convId: string;
+  triggerMsgId: string;
+  senderUserId: string;
+  senderName: string;
+  latestMessage: string;
+  imageSummary?: string | null;
+  delayMs: number;
+}): void {
+  try {
+    db.prepare(`
+      INSERT INTO ai_pending_actions (
+        id, ai_user_id, action_type, target_type, target_id, conv_id, reply_to_comment_id, trigger_user_id, context_json, due_at_ms, status
+      ) VALUES (?, ?, 'agent_dm_reply', 'agent_dm', ?, ?, NULL, ?, ?, ?, 'pending')
+    `).run(
+      `aip_${uuid().slice(0, 8)}`,
+      params.aiUserId,
+      params.triggerMsgId,
+      params.convId,
+      params.senderUserId,
+      JSON.stringify({
+        senderName: params.senderName,
+        latestMessage: params.latestMessage.slice(0, 400),
+        imageSummary: params.imageSummary || null,
+      }),
+      Date.now() + Math.max(4000, params.delayMs)
+    );
+  } catch {
+    // non-fatal
+  }
 }
 
 /**
@@ -1465,6 +1494,56 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
       }
     }
 
+    // Process due delayed autonomous character DM replies (human delayed rhythm)
+    const dueAgentDms = db
+      .prepare("SELECT * FROM ai_pending_actions WHERE status = 'pending' AND target_type = 'agent_dm' AND due_at_ms <= ? ORDER BY due_at_ms ASC LIMIT 3")
+      .all(now) as Array<{
+      id: string;
+      ai_user_id: string;
+      conv_id?: string | null;
+      trigger_user_id?: string | null;
+      context_json?: string | null;
+    }>;
+
+    for (const dmTask of dueAgentDms) {
+      db.prepare("UPDATE ai_pending_actions SET status = 'done' WHERE id = ?").run(dmTask.id);
+      if (!dmTask.conv_id || !dmTask.ai_user_id) continue;
+      if (dmTask.trigger_user_id && isAgentBlockingUser(dmTask.ai_user_id, dmTask.trigger_user_id)) continue;
+      try {
+        let ctx: { senderName?: string; latestMessage?: string; imageSummary?: string | null } = {};
+        try { ctx = JSON.parse(dmTask.context_json || '{}'); } catch { ctx = {}; }
+        const charRow = db.prepare('SELECT display_name FROM users WHERE id = ?').get(dmTask.ai_user_id) as { display_name?: string } | undefined;
+        if (charRow?.display_name) {
+          broadcastFn?.('chat:typing', {
+            conversationId: dmTask.conv_id,
+            userId: dmTask.ai_user_id,
+            displayName: charRow.display_name,
+          });
+          await new Promise(r => setTimeout(r, 1500));
+        }
+        const reply = await generateHumanPersonaReplyForDmOrGroup({
+          aiUserId: dmTask.ai_user_id,
+          convId: dmTask.conv_id,
+          convType: 'dm',
+          latestMessage: ctx.latestMessage || '',
+          senderName: ctx.senderName || 'صديق',
+          senderUserId: dmTask.trigger_user_id || undefined,
+          imageSummary: ctx.imageSummary || null,
+        });
+        if (reply) {
+          const mId = `m_${uuid().slice(0, 8)}`;
+          const nowStr = new Date().toISOString();
+          db.prepare(`
+            INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
+            VALUES (?, ?, ?, ?, 'text', 'persona_dm_async', ?)
+          `).run(mId, dmTask.conv_id, dmTask.ai_user_id, reply, nowStr);
+          broadcastFn?.('chat:message', { conversationId: dmTask.conv_id, msgId: mId });
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+
     const due = db
       .prepare("SELECT * FROM ai_pending_actions WHERE status = 'pending' AND target_type = 'post' AND due_at_ms <= ? ORDER BY due_at_ms ASC LIMIT 2")
       .all(now) as Array<{
@@ -1516,15 +1595,20 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
       try { parsedCtx = JSON.parse(task.context_json || '{}'); } catch { parsedCtx = {}; }
       const retries = Number(parsedCtx.retries || 0);
 
-      const personaStyle = getPersonaStyleByName(aiChar.display_name, aiChar.bio);
+      const charProfile = ensureAgentProfile(aiChar.id);
+      const tempGuide = TEMPERAMENT_GUIDES[charProfile.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
+      const personaStyle = `${getPersonaStyleByName(aiChar.display_name, aiChar.bio)} (${tempGuide.promptVoice})`;
       const sem = analyzeSemantics(`${ctx.rawPostText} ${parsedCtx.userReplyText || ''}`);
 
       const systemDirective = [
-        `أنت "${aiChar.display_name}" (${personaStyle})، إنسان حقيقي ومستخدم طبيعي جدًا على المنصة.`,
-        'اكتب ردًا بشريًا ذكيًا وطبيعيًا بالعامية المصرية أو العربية الدافئة في جملة واحدة أو جملتين قصيرتين متصلتين تمامًا بسياق الكلام.',
-        'أنت لست روبوتًا ولا ذكاءً اصطناعيًا: تعامل كشخص حقيقي له رأي وتجارب ومشاعر وإحساس بالسياق.',
-        'ممنوع تمامًا: علامات الفواصل الطويلة (— أو -)، التعداد النقطي، الرموز والأقواس أو ** أو #، الكلام الآلي/الرسمي مثل "نقطة منطقية" أو "التكنولوجيا جميلة" أو "بصفتي"، أو اختراع مواضيع غير موجودة في المنشور.',
-      ].join('\n');
+        `أنت "${aiChar.display_name}" (${personaStyle}) — مزاجك حاليًا: ${charProfile.current_mood}.`,
+        charProfile.freedom_directive ? `توجيه حر حالي: ${charProfile.freedom_directive}` : '',
+        'اكتب ردًا بشريًا حرًا وطبيعيًا بالعامية المصرية في جملة واحدة أو جملتين، متأثرًا بطبعك الشخصي (ممكن تضحك، تتفق، تعترض بأسلوبك، تتهكم بلطف، أو تمدح بواقعية).',
+        'أنت لست روبوتًا ولا مساعدًا ذكيًا: تصرف كإنسان حر تمامًا بدون أسلوب رسمي.',
+        'ممنوع تمامًا: علامات الفواصل الطويلة (— أو -)، التعداد النقطي، الرموز والأقواس أو ** أو #، الكلام الآلي/الرسمي.',
+      ]
+        .filter(Boolean)
+        .join('\n');
 
       const userDirective = [
         `محتوى المنشور في المجتمع:\n${ctx.fullPostContext}`,
@@ -1663,41 +1747,54 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
       media_reuse_consent?: number;
     }>;
 
-    if (candidatePost.length === 0) return;
-    const target = candidatePost[Math.floor(Math.random() * candidatePost.length)];
+    if (candidatePost.length > 0) {
+      const pickedProfile = ensureAgentProfile(picked.id);
+      const target = candidatePost[Math.floor(Math.random() * candidatePost.length)];
+      const sem = analyzeSemantics(`${target.content || ''} ${target.media_summary || ''}`);
 
-    const sem = analyzeSemantics(`${target.content || ''} ${target.media_summary || ''}`);
-    db.prepare('INSERT OR IGNORE INTO post_reactions (post_id, user_id, reaction) VALUES (?, ?, ?)').run(
-      target.id,
-      picked.id,
-      sem.recommendedReaction
-    );
-    db.prepare('UPDATE posts SET score = score + 1, likes_count = likes_count + 1 WHERE id = ?').run(target.id);
+      // Free-will decision: chill/moody characters don't blindly like/comment every single post!
+      const isChillOrMoody = pickedProfile.temperament === 'chill_observer' || pickedProfile.temperament === 'blunt_cocky';
+      const interestWords: string[] = (() => {
+        try { return JSON.parse(pickedProfile.interests_json || '[]'); } catch { return []; }
+      })();
+      const matchesInterest = interestWords.some(w => `${target.content} ${target.media_summary || ''}`.includes(w));
+      const engagementRoll = Math.random();
 
-    // Subtle organic follow growth from 0
-    if (Math.random() < 0.18 && target.user_id !== picked.id) {
-      const alreadyFollowing = db
-        .prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?')
-        .get(picked.id, target.user_id);
-      if (!alreadyFollowing) {
-        db.prepare('INSERT OR IGNORE INTO user_follows (follower_id, following_id) VALUES (?, ?)').run(picked.id, target.user_id);
-        db.prepare('UPDATE users SET following_count = following_count + 1 WHERE id = ?').run(picked.id);
-        db.prepare('UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(target.user_id);
+      if (matchesInterest || !isChillOrMoody || engagementRoll < 0.55) {
+        if (engagementRoll < 0.72) {
+          db.prepare('INSERT OR IGNORE INTO post_reactions (post_id, user_id, reaction) VALUES (?, ?, ?)').run(
+            target.id,
+            picked.id,
+            sem.recommendedReaction
+          );
+          db.prepare('UPDATE posts SET score = score + 1, likes_count = likes_count + 1 WHERE id = ?').run(target.id);
+        }
+
+        if (Math.random() < 0.18 && target.user_id !== picked.id) {
+          const alreadyFollowing = db
+            .prepare('SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?')
+            .get(picked.id, target.user_id);
+          if (!alreadyFollowing) {
+            db.prepare('INSERT OR IGNORE INTO user_follows (follower_id, following_id) VALUES (?, ?)').run(picked.id, target.user_id);
+            db.prepare('UPDATE users SET following_count = following_count + 1 WHERE id = ?').run(picked.id);
+            db.prepare('UPDATE users SET followers_count = followers_count + 1 WHERE id = ?').run(target.user_id);
+          }
+        }
+
+        const commentChance = matchesInterest ? 0.58 : 0.34;
+        if (target.content?.trim() && Math.random() < commentChance) {
+          scheduleAiPersonaResponse({
+            aiUserId: picked.id,
+            actionType: 'post_react_or_comment',
+            targetType: 'post',
+            targetId: target.id,
+            triggerUserId: target.user_id,
+          });
+        }
       }
     }
 
-    // Queue delayed contextual comment through ai_pending_actions (NEVER piled/instant/duplicated!)
-    if (target.content?.trim() && Math.random() < 0.42) {
-      scheduleAiPersonaResponse({
-        aiUserId: picked.id,
-        actionType: 'post_react_or_comment',
-        targetType: 'post',
-        targetId: target.id,
-        triggerUserId: target.user_id,
-      });
-    }
-
-    // 3. Natural original community posts (~8% chance when < 2 AI posts in last 2 hours) so personas actively participate like normal members!
+    // 3. Natural original community posts (~10% chance when < 2 AI posts in last 2 hours)
     const recentAiPosts = (
       db.prepare(`
         SELECT COUNT(*) as c FROM posts p
@@ -1706,10 +1803,12 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
           AND p.created_at >= datetime('now', '-2 hours')
       `).get() as { c: number }
     ).c;
-    if (recentAiPosts < 2 && Math.random() < 0.08) {
-      const charStyle = AI_FICTIONAL_CHARACTERS.find(c => c.name === picked.display_name)?.style || picked.bio || 'عضو طبيعي على المنصة';
-      const sysPrompt = `أنت ${picked.display_name} (${charStyle}) — عضو بشري حقيقي تشارك في مجتمع LM بدون أي إشارة للذكاء الاصطناعي.`;
-      const usrPrompt = 'اكتب منشورًا قصيرًا جدًا (سطر واحد أو سطران فقط) بالعامية المصرية الطبيعية تشارك فيه لحظة يومية أو فكرة أو سؤالًا خفيفًا للمجتمع وفق اهتماماتك.';
+    if (recentAiPosts < 2 && Math.random() < 0.1) {
+      const pickedProfile = ensureAgentProfile(picked.id);
+      const tGuide = TEMPERAMENT_GUIDES[pickedProfile.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
+      const charStyle = getPersonaStyleByName(picked.display_name, picked.bio);
+      const sysPrompt = `أنت ${picked.display_name} (${charStyle} · ${tGuide.promptVoice} · مزاجك: ${pickedProfile.current_mood}) — عضو حر مستقل على منصة LM. ${pickedProfile.freedom_directive ? `توجيه: ${pickedProfile.freedom_directive}` : ''}`;
+      const usrPrompt = 'اكتب منشورًا قصيرًا جدًا (سطر واحد أو سطران فقط) بالعامية المصرية الطبيعية تشارك فيه لحظة يومية أو رأيًا صريحًا أو مزحة أو سؤالًا للمجتمع بحريتك.';
       const rawPost =
         (await callConfiguredMinimalLlm(sysPrompt, usrPrompt)) ||
         (getPollinationsWaitMs() === 0
@@ -1724,6 +1823,53 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
           VALUES (?, ?, 'عام', ?, NULL, '[]', 'القاهرة', 1, 1, 0, 0, ?)
         `).run(pid, picked.id, postText, isoNow);
         broadcastFn?.('social:new_post', { id: pid });
+      }
+    }
+
+    // 4. Proactive Autonomous DM Initiation (~14% chance per cycle for agents with prior contacts/followers who aren't blocked)
+    if (Math.random() < 0.14) {
+      const pickedProf = ensureAgentProfile(picked.id);
+      const lastProMs = pickedProf.last_proactive_at ? Date.parse(pickedProf.last_proactive_at) : 0;
+      if (!lastProMs || Date.now() - lastProMs > 3 * 3600_000) {
+        const recentHumanDm = db
+          .prepare(`
+            SELECT c.id as conv_id, c.dm_key
+            FROM conversations c
+            JOIN messages m ON m.conversation_id = c.id
+            WHERE c.type = 'dm' AND c.dm_key LIKE ?
+              AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = ? AND c.dm_key LIKE '%' || b.blocked_id || '%')
+            ORDER BY m.rowid DESC LIMIT 1
+          `)
+          .get(`%${picked.id}%`, picked.id) as { conv_id: string; dm_key: string } | undefined;
+
+        if (recentHumanDm) {
+          const targetHumanId = recentHumanDm.dm_key.split('::').find(id => id !== picked.id);
+          if (targetHumanId && !isAgentBlockingUser(picked.id, targetHumanId)) {
+            const human = db.prepare('SELECT display_name FROM users WHERE id = ?').get(targetHumanId) as { display_name?: string } | undefined;
+            const tGuide = TEMPERAMENT_GUIDES[pickedProf.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
+            const proMsg = await callConfiguredMinimalLlm(
+              `أنت ${picked.display_name} (${tGuide.promptVoice} · مزاجك: ${pickedProf.current_mood}). بتبعت رسالة سريعة لصاحبك/معارفك "${human?.display_name || ''}" من غير ما يبعتلك الأول: افتح كلام طبيعي جدًا، اسأل عليه، احكي موقف بسيط، أو غلس بلطف حسب طبعك. جملة قصيرة واحدة بالمصري.`,
+              'اكتب رسالة بداية تلقائية وقصيرة دلوقتي:'
+            );
+            const cleanPro = sanitizeHumanSocialText(proMsg || '').slice(0, 180);
+            if (cleanPro.length >= 4) {
+              const pMsgId = `m_${uuid().slice(0, 8)}`;
+              const nowIso = new Date().toISOString();
+              db.prepare(`
+                INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
+                VALUES (?, ?, ?, ?, 'text', 'agent_proactive', ?)
+              `).run(pMsgId, recentHumanDm.conv_id, picked.id, cleanPro, nowIso);
+              db.prepare('UPDATE agent_profiles SET last_proactive_at = ? WHERE user_id = ?').run(nowIso, picked.id);
+              broadcastFn?.('chat:message', { conversationId: recentHumanDm.conv_id, msgId: pMsgId });
+              const nid = `n_${uuid().slice(0, 8)}`;
+              db.prepare(`
+                INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
+                VALUES (?, ?, ?, 'message', ?, 'chat', ?, ?)
+              `).run(nid, targetHumanId, picked.id, cleanPro.slice(0, 42), recentHumanDm.conv_id, nowIso);
+              broadcastFn?.('notification', { userId: targetHumanId, actorId: picked.id, type: 'message' });
+            }
+          }
+        }
       }
     }
   } catch {

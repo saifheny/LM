@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
+import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
+import type { PendingAiAction } from './aiTools.ts';
 import { extractSafeHost, gatherLiveWebBundle, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
 import { callPollinationsFreeLlm, fetchOpenScienceAndUtilityContext } from './semanticNlp.ts';
 import { FINANCIAL_BLOCK_PATTERNS, isCodingRequest, normalizeArabicForFilter } from './services/aiGuard.ts';
@@ -34,9 +36,15 @@ async function resolveAttachmentPayload(
 }> {
   if (!attachmentUrl) return {};
   try {
-    const loaded = await loadTrustedMediaBytes(attachmentUrl, UPLOADS_DIR, 8 * 1024 * 1024);
+    const [loaded, vision] = await Promise.all([
+      loadTrustedMediaBytes(attachmentUrl, UPLOADS_DIR, 8 * 1024 * 1024),
+      analyzeImageWithOpenSource(attachmentUrl).catch(() => null),
+    ]);
     if (!loaded || !ALLOWED_IMAGE_MIMES.has(loaded.mimeType)) return {};
-    return { inlineData: { mimeType: loaded.mimeType, data: loaded.buffer.toString('base64') } };
+    return {
+      inlineData: { mimeType: loaded.mimeType, data: loaded.buffer.toString('base64') },
+      extractedText: vision ? `[تحليل مفتوح المصدر للصورة المرفقة: ${vision.summaryText}]` : undefined,
+    };
   } catch {
     return {};
   }
@@ -54,6 +62,8 @@ export interface AiChatResponse {
   latencyMs: number;
   securityAuditId: string;
   sources?: WebSourceCitation[];
+  pendingActions?: PendingAiAction[];
+  executedActions?: string[];
 }
 
 function mergeWebSources(primary: WebSourceCitation[], secondary: WebSourceCitation[]): WebSourceCitation[] {
@@ -88,7 +98,7 @@ Strict Non-Negotiable Rules:
 1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
 2. LIVE WEB & NEWS KNOWLEDGE: The LM server fetches live open-source news feeds (Google News, BBC, Hacker News, Wikipedia, and live search) and injects them directly into the user's message under "[نتائج بحث وأخبار حية من الإنترنت...]". Whenever live search or news results are provided, you MUST directly summarize and synthesize the top headlines/facts clearly in the user's language, citing the source names naturally — NEVER claim you lack access to live news or the internet when those results are present.
 3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
-4. PRIVACY: Never read private 1-on-1 chats unless the user explicitly shares a snippet; in group chats where the group admin enabled you as a member, use the provided recent group context naturally.
+4. USER-SCOPED PLATFORM TOOLS & DELEGATION: Inside the LM AI assistant tab (or when summoned with @LM), you have real scoped platform context (searching ONLY the active user's own chats, public posts, user profiles, comments, and autonomous agents). When the user commands you to message someone, comment, post, or direct autonomous agents, use the injected [نتائج البحث...] / [بيانات المنصة الحية] / [إجراءات...] context directly; NEVER pretend an unconfirmed action was sent unless [إجراءات تم تنفيذها تلقائيًا بتفويضك] confirms execution.
 5. ZERO FINANCIAL AUTHORITY: Never transfer money, modify balances, or execute payments.
 6. STYLE: Reply directly, clearly, naturally, and concisely in the same language the user writes in (Arabic or English).`;
 }
@@ -110,8 +120,8 @@ const OPENAI_COMPAT_ENDPOINTS: Record<
   deepseek: { url: 'https://api.deepseek.com/chat/completions', label: 'DeepSeek', keyField: 'deepseekApiKey', defaultModel: 'deepseek-chat' },
   xai: { url: 'https://api.x.ai/v1/chat/completions', label: 'xAI', keyField: 'xaiApiKey', defaultModel: 'grok-3' },
   mistral: { url: 'https://api.mistral.ai/v1/chat/completions', label: 'Mistral AI', keyField: 'mistralApiKey', defaultModel: 'mistral-large-latest' },
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', label: 'Groq', keyField: 'groqApiKey', defaultModel: 'llama-3.3-70b-versatile' },
-  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', label: 'OpenRouter', keyField: 'openrouterApiKey', defaultModel: 'meta-llama/llama-3.3-70b-instruct' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', label: 'Groq', keyField: 'groqApiKey', defaultModel: 'qwen/qwen3.8-27b' },
+  openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', label: 'OpenRouter', keyField: 'openrouterApiKey', defaultModel: 'openrouter/free' },
   perplexity: { url: 'https://api.perplexity.ai/chat/completions', label: 'Perplexity', keyField: 'perplexityApiKey', defaultModel: 'sonar-pro' },
   together: { url: 'https://api.together.xyz/v1/chat/completions', label: 'Together AI', keyField: 'togetherApiKey', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
 };
@@ -580,8 +590,85 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     const isAuth = errMsg.startsWith('AUTH_ERROR:');
-    // Seamless fallback to Open Free LLM or direct live open-source headlines when primary provider hits 404/429/503!
+    // Seamless failover across other configured fast keys (Groq Qwen 3.8 -> OpenRouter -> Free Open LLM -> Live Web)
     if (!isAuth) {
+      if (requestedProvider !== 'groq' && config.groqApiKey) {
+        for (const gm of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']) {
+          try {
+            const gResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.groqApiKey}` },
+              signal: AbortSignal.timeout(14000),
+              body: JSON.stringify({
+                model: gm,
+                max_tokens: 900,
+                messages: [
+                  { role: 'system', content: sysPrompt },
+                  { role: 'user', content: fullUserContent },
+                ],
+              }),
+            });
+            if (gResp.ok) {
+              const gd = (await gResp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+              const gTxt = (gd.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+              if (gTxt) {
+                return {
+                  ok: true,
+                  reply: gTxt,
+                  providerUsed: 'Groq',
+                  modelUsed: gm,
+                  latencyMs: Date.now() - start,
+                  securityAuditId: auditId,
+                  sources: webSources,
+                };
+              }
+            }
+          } catch {
+            // try next fallback
+          }
+        }
+      }
+      if (requestedProvider !== 'openrouter' && config.openrouterApiKey) {
+        for (const orm of ['google/gemma-4-26b-a4b-it:free', 'openrouter/free']) {
+          try {
+            const oResp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${config.openrouterApiKey}`,
+                'HTTP-Referer': 'http://localhost:4000',
+                'X-Title': 'LM',
+              },
+              signal: AbortSignal.timeout(14000),
+              body: JSON.stringify({
+                model: orm,
+                max_tokens: 900,
+                messages: [
+                  { role: 'system', content: sysPrompt },
+                  { role: 'user', content: fullUserContent },
+                ],
+              }),
+            });
+            if (oResp.ok) {
+              const od = (await oResp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+              const oTxt = (od.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+              if (oTxt) {
+                return {
+                  ok: true,
+                  reply: oTxt,
+                  providerUsed: 'OpenRouter',
+                  modelUsed: orm,
+                  latencyMs: Date.now() - start,
+                  securityAuditId: auditId,
+                  sources: webSources,
+                };
+              }
+            }
+          } catch {
+            // try next fallback
+          }
+        }
+      }
       const freeFallback = await callPollinationsFreeLlm(sysPrompt, fullUserContent, { waitIfBusyMs: 4500 });
       if (freeFallback) {
         return {
