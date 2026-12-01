@@ -18,7 +18,11 @@ function normalizeStoredTranscript(t?: string | null): string | null {
 
 function fmtAudioSec(sec: number): string {
   const s = Math.max(0, Math.floor(sec || 0));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 function buildDeterministicBars(seedStr: string, count = 28): number[] {
@@ -69,6 +73,8 @@ export function SmartVoicePill({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const waveformRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
+  const pendingSeekSecRef = useRef<number | null>(null);
+  const probedUrlRef = useRef<string | null>(null);
   const bars = useMemo(() => buildDeterministicBars(url || 'lm-voice', compact ? 22 : 28), [url, compact]);
 
   const [playing, setPlaying] = useState(false);
@@ -93,8 +99,49 @@ export function SmartVoicePill({
     setPlaying(false);
     setLoadingAudio(false);
     setCurSec(0);
+    pendingSeekSecRef.current = null;
+    probedUrlRef.current = null;
     setTotalSec(durationSec && durationSec > 0 ? durationSec : 0);
   }, [url, durationSec]);
+
+  function probeRealAudioDuration(targetUrl: string) {
+    if (!targetUrl || probedUrlRef.current === targetUrl) return;
+    probedUrlRef.current = targetUrl;
+    try {
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      probe.muted = true;
+      probe.src = targetUrl;
+      const cleanup = () => {
+        probe.removeEventListener('loadedmetadata', onMeta);
+        probe.removeEventListener('timeupdate', onProbeTime);
+        probe.removeEventListener('durationchange', onProbeDur);
+        probe.removeEventListener('error', cleanup);
+        probe.src = '';
+      };
+      const acceptDur = (d: number) => {
+        if (Number.isFinite(d) && d > 0) {
+          setTotalSec(prev => (prev <= 0 || Math.abs(prev - d) > 0.5 ? d : prev));
+          cleanup();
+          return true;
+        }
+        return false;
+      };
+      const onProbeDur = () => { acceptDur(probe.duration); };
+      const onProbeTime = () => { acceptDur(probe.duration); };
+      const onMeta = () => {
+        if (acceptDur(probe.duration)) return;
+        probe.currentTime = 1e101;
+      };
+      probe.addEventListener('loadedmetadata', onMeta);
+      probe.addEventListener('durationchange', onProbeDur);
+      probe.addEventListener('timeupdate', onProbeTime);
+      probe.addEventListener('error', cleanup);
+      probe.load();
+    } catch {
+      // ignore probe errors
+    }
+  }
 
   function togglePlay(e: React.MouseEvent) {
     e.stopPropagation();
@@ -102,6 +149,10 @@ export function SmartVoicePill({
     if (!audio) return;
     if (audio.paused) {
       audio.playbackRate = speed;
+      if (pendingSeekSecRef.current !== null && Number.isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = Math.min(audio.duration, Math.max(0, pendingSeekSecRef.current));
+        pendingSeekSecRef.current = null;
+      }
       setLoadingAudio(true);
       const p = audio.play();
       if (p && typeof p.catch === 'function') {
@@ -123,10 +174,24 @@ export function SmartVoicePill({
     if (!audio || !box) return;
     const rect = box.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(rect.width, 1)));
-    const targetDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalSec;
+    const nativeDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    const targetDur = nativeDur > 0 ? nativeDur : totalSec;
     if (targetDur > 0) {
-      audio.currentTime = ratio * targetDur;
-      setCurSec(ratio * targetDur);
+      const nextTime = ratio * targetDur;
+      setCurSec(nextTime);
+      if (nativeDur > 0 && audio.readyState >= 1) {
+        try {
+          audio.currentTime = nextTime;
+          pendingSeekSecRef.current = null;
+        } catch {
+          pendingSeekSecRef.current = nextTime;
+        }
+      } else {
+        pendingSeekSecRef.current = nextTime;
+        probeRealAudioDuration(url);
+      }
+    } else {
+      probeRealAudioDuration(url);
     }
   }
 
@@ -223,6 +288,10 @@ export function SmartVoicePill({
         onPlaying={e => {
           setLoadingAudio(false);
           setPlaying(true);
+          if (pendingSeekSecRef.current !== null && Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+            e.currentTarget.currentTime = Math.min(e.currentTarget.duration, Math.max(0, pendingSeekSecRef.current));
+            pendingSeekSecRef.current = null;
+          }
           onPlayActive?.(e.currentTarget);
         }}
         onPause={() => {
@@ -233,24 +302,35 @@ export function SmartVoicePill({
           setLoadingAudio(false);
           setPlaying(false);
           setCurSec(0);
+          pendingSeekSecRef.current = null;
         }}
         onLoadedMetadata={e => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) {
             setTotalSec(d);
-          } else if (durationSec && durationSec > 0) {
-            setTotalSec(durationSec);
+            if (pendingSeekSecRef.current !== null) {
+              e.currentTarget.currentTime = Math.min(d, Math.max(0, pendingSeekSecRef.current));
+              pendingSeekSecRef.current = null;
+            }
+          } else {
+            if (durationSec && durationSec > 0) setTotalSec(durationSec);
+            probeRealAudioDuration(url);
           }
         }}
         onDurationChange={e => {
           const d = e.currentTarget.duration;
           if (Number.isFinite(d) && d > 0) {
             setTotalSec(d);
+            if (pendingSeekSecRef.current !== null) {
+              e.currentTarget.currentTime = Math.min(d, Math.max(0, pendingSeekSecRef.current));
+              pendingSeekSecRef.current = null;
+            }
           }
         }}
         onTimeUpdate={e => {
+          if (draggingRef.current) return;
           const el = e.currentTarget;
-          setCurSec(el.currentTime);
+          if (pendingSeekSecRef.current === null) setCurSec(el.currentTime);
           if (Number.isFinite(el.duration) && el.duration > 0) {
             setTotalSec(prev => (prev <= 0 || Math.abs(prev - el.duration) > 0.8 ? el.duration : prev));
           } else if (durationSec && durationSec > 0 && totalSec === 0) {
@@ -271,22 +351,24 @@ export function SmartVoicePill({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={togglePlay}
-          className={`${compact ? 'w-7 h-7' : 'w-8 h-8'} flex items-center justify-center shrink-0 cursor-pointer text-[#F5F5F7] hover:text-white transition-transform active:scale-90`}
-        >
-          {loadingAudio ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : playing ? (
-            <Pause className="w-4 h-4 fill-current" />
-          ) : (
-            <Play className="w-4 h-4 fill-current ms-0.5" />
-          )}
-        </button>
+      <div className="space-y-1">
+        {/* Centered Play Button Aligned Directly With Interactive Waveform Bar */}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={playing ? 'إيقاف مؤقت' : 'تشغيل'}
+            className={`${compact ? 'w-8 h-8' : 'w-9 h-9'} rounded-full hover:bg-white/[0.08] flex items-center justify-center shrink-0 cursor-pointer text-[#F5F5F7] hover:text-white transition-all active:scale-90`}
+          >
+            {loadingAudio ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : playing ? (
+              <Pause className="w-4 h-4 fill-current" />
+            ) : (
+              <Play className="w-4 h-4 fill-current translate-x-[0.5px]" />
+            )}
+          </button>
 
-        <div className="flex-1 min-w-0">
           {/* Interactive Smooth Scrubber Track with Visible Playhead Knob (Isolated from Parent Message Long-Press!) */}
           <div
             ref={waveformRef}
@@ -301,7 +383,7 @@ export function SmartVoicePill({
             onPointerUp={handleWavePointerUp}
             onPointerCancel={handleWavePointerUp}
             style={{ touchAction: 'none' }}
-            className={`relative ${compact ? 'h-6' : 'h-7'} flex items-center gap-[2px] cursor-pointer select-none group`}
+            className={`relative flex-1 min-w-0 ${compact ? 'h-7' : 'h-8'} flex items-center gap-[2px] cursor-pointer select-none group`}
           >
             {bars.map((pct, i) => {
               const barRatio = (i + 1) / bars.length;
@@ -320,12 +402,13 @@ export function SmartVoicePill({
             <span
               style={{ left: `${progressRatio * 100}%` }}
               className={`pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white shadow-md transition-transform ${
-                dragging ? 'w-3.5 h-3.5 scale-110' : 'w-2.5 h-2.5 group-hover:scale-110'
+                dragging ? 'w-3.5 h-3.5 scale-110' : 'w-2.5 h-2.5 group-hover:scale-125'
               }`}
             />
           </div>
+        </div>
 
-          <div className="flex items-center justify-between text-[10.5px] font-mono-num text-[#9E9EA8] mt-1 gap-2">
+        <div className="flex items-center justify-between text-[10.5px] font-mono-num text-[#9E9EA8] ps-10 gap-2">
             <span>
               {playing || curSec > 0
                 ? `${fmtAudioSec(curSec)}${totalSec > 0 ? ` / ${fmtAudioSec(totalSec)}` : ''}`
@@ -358,7 +441,6 @@ export function SmartVoicePill({
                 )}
               </button>
             </div>
-          </div>
         </div>
       </div>
 
@@ -683,7 +765,7 @@ export function LiveVoiceRecorder({
           <div className="flex items-center gap-1.5 text-xs font-mono-num text-[#EF4444] shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#EF4444] animate-pulse" />
             {accent === 'ai' ? <Sparkles className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            <span>{secStr}s / 60s</span>
+            <span>{fmtAudioSec(Math.floor(elapsedMs / 1000))}</span>
           </div>
 
           <div className="flex-1 flex items-center justify-end gap-[2.5px] h-7 overflow-hidden px-1">

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pin, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { ChatMessageItem, ConversationItem, Lang, UserProfile, VoiceCallLogItem } from '../../types';
 import { LmBrandMark, UserAvatar } from '../shared/LmBrandMark';
 import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
@@ -704,7 +704,7 @@ export function ChatView({
   );
 
   const handleSendVoice = useCallback(
-    async (file: File, _durationSec: number, liveTranscript?: string | null) => {
+    async (file: File, durationSec: number, liveTranscript?: string | null) => {
       if (!activeConvId) return;
       const convTargetId = activeConvId;
       const activeReply = replyTarget;
@@ -730,6 +730,7 @@ export function ChatView({
         content: 'رسالة صوتية',
         msgType: 'audio',
         mediaUrl: localAudioUrl,
+        audioDurationSec: Math.max(1, Math.round(durationSec || 1)),
         transcript: liveTranscript || null,
         isSpoiler: false,
         aiSummoned: shouldInvokeAi,
@@ -756,6 +757,7 @@ export function ChatView({
           content: 'رسالة صوتية',
           msgType: 'audio',
           mediaUrl: up.url,
+          audioDurationSec: Math.max(1, Math.round(durationSec || 1)),
           transcript: liveTranscript || null,
           replyToId: activeReply?.id || null,
           replySender: activeReply?.displayName || null,
@@ -819,13 +821,19 @@ export function ChatView({
   );
 
   const handlePinMessage = useCallback(
-    async (convId: string, msgId: string) => {
+    async (convId: string, msgId: string | null) => {
       try {
-        const res = await apiPost<{ ok: boolean; pinnedMessage: string | null }>(
+        const res = await apiPost<{ ok: boolean; pinnedMessage: string | null; pinnedMessageId: string | null }>(
           `/api/conversations/${convId}/pin-message`,
           { userId: user.id, messageId: msgId }
         );
-        setConversations(prev => prev.map(c => (c.id === convId ? { ...c, pinnedMessage: res.pinnedMessage } : c)));
+        setConversations(prev =>
+          prev.map(c =>
+            c.id === convId
+              ? { ...c, pinnedMessage: res.pinnedMessage, pinnedMessageId: res.pinnedMessageId }
+              : c
+          )
+        );
         showChatToast(res.pinnedMessage ? 'تم تثبيت الرسالة في المحادثة' : 'تم إلغاء تثبيت الرسالة');
       } catch {
         // ignore
@@ -926,6 +934,7 @@ export function ChatView({
             }}
             onCloseSearch={() => setMsgSearchOpen(false)}
             onJumpToMessage={jumpToMessage}
+            onUnpinMessage={() => void handlePinMessage(activeConv.id, null)}
             onUpdateFloatingVoice={setFloatingVoice}
           />
         )}
@@ -939,14 +948,14 @@ export function ChatView({
             setMobileNavExpanded(false);
             if (msgSearchOpen) setMsgSearchOpen(false);
           }}
-          className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-4 pt-20 pb-28 space-y-2"
+          className={`relative z-10 flex-1 overflow-y-auto px-3 sm:px-4 pb-28 space-y-2 ${
+            activeConv?.pinnedMessage && floatingVoice
+              ? 'pt-[176px]'
+              : activeConv?.pinnedMessage || floatingVoice
+                ? 'pt-[122px]'
+                : 'pt-20'
+          }`}
         >
-          {activeConv?.pinnedMessage && (
-            <div className="mx-auto w-fit max-w-full px-3.5 py-1.5 rounded-full bg-[#1C1D24]/88 backdrop-blur-md border border-[#F1F1F2]/[0.15] flex items-center gap-2 text-[11.5px] text-[#B8CAE0] mb-2 shadow-md">
-              <Pin className="w-3 h-3 text-[#FE2C55] shrink-0" />
-              <span className="truncate">{activeConv.pinnedMessage}</span>
-            </div>
-          )}
 
           {loadingMessages && <MessageListSkeleton />}
 

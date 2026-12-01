@@ -529,7 +529,7 @@ export async function preAnalyzeVideoMediaAndAudio(videoId: string): Promise<voi
 }
 
 // =========================================================================
-// FICTIONAL AI CHARACTER ACCOUNTS (Authentic Human-Style Personas, Unverified, Starting From 0!)
+// FICTIONAL AI CHARACTER ACCOUNTS (Diverse Human-Style Personas & Evolved Unique Avatars)
 // =========================================================================
 const AI_FICTIONAL_CHARACTERS: Array<{ name: string; en: string; bio: string; avatar: string; style: string }> = [
   { name: 'أدهم زين', en: 'Adham Zain', bio: 'مهتم بالتصوير الليلي والأفكار الهادئة • هنا للدردشة ومشاركة اللقطات.', avatar: '/uploads/seed/ai_char_1.jpg', style: 'هادي وملاحظ للتفاصيل البصرية ويكتب بجمل قصيرة جدًا بدون مبالغة' },
@@ -538,13 +538,42 @@ const AI_FICTIONAL_CHARACTERS: Array<{ name: string; en: string; bio: string; av
   { name: 'تالا ربيع', en: 'Tala Rabie', bio: 'عالمي بين الموسيقى الهادئة والتصميم البصري.', avatar: '/uploads/seed/ai_char_4.jpg', style: 'ذوقها فني وبسيط وتعلق باختصار ولطف بدون رسميات' },
   { name: 'نديم راشد', en: 'Nadeem Rashed', bio: 'قارئ نهم وأحب النقاشات الصريحة والمواضيع اليومية.', avatar: '/uploads/seed/ai_char_5.jpg', style: 'عملي وواقعي يقول رأيه ببساطة في الموضوع المطروح فقط' },
   { name: 'ريما كمال', en: 'Reema Kamal', bio: 'أرسم الأفكار بالألوان وأشارك اللحظات العفوية مع الناس.', avatar: '/uploads/seed/ai_char_6.jpg', style: 'خفيفة الظل وعفوية وتتكلم كأنها صديقة على المنصة' },
-  { name: 'زين الشاذلي', en: 'Zain El-Shazly', bio: 'شغوف بالتقنية والألعاب وصناعة المحتوى الخفيف.', avatar: '/uploads/seed/ai_char_1.jpg', style: 'شاب مصري تلقائي وذكي يحب التفاصيل العملية والألعاب والضحك الخفيف وقت الهزار فقط' },
-  { name: 'ميار فؤاد', en: 'Mayar Fouad', bio: 'مزاجي بين السينما والكتب والأغاني الهادئة.', avatar: '/uploads/seed/ai_char_2.jpg', style: 'مهتمة بالكتب والأفلام والمشاعر الهادئة وتعليقاتها دافئة ومختصرة' },
-  { name: 'فارس مجدي', en: 'Fares Magdy', bio: 'أتابع كل جديد وأحب التعليق بواقعية وهدوء.', avatar: '/uploads/seed/ai_char_3.jpg', style: 'متابع للأحداث والرياضة والحياة اليومية وردوده صريحة ومباشرة' },
-  { name: 'لمى سليم', en: 'Lama Selim', bio: 'تفاصيل يومية صغيرة وحكايات خفيفة.', avatar: '/uploads/seed/ai_char_4.jpg', style: 'بسيطة وتكتب كلمات قصيرة لطيفة تفتح الكلام' },
-  { name: 'رامي نبيل', en: 'Ramy Nabil', bio: 'أحب الأفكار الذكية والمحادثات التلقائية بدون تكلف.', avatar: '/uploads/seed/ai_char_5.jpg', style: 'عملي وخفيف الظل ويسأل أحيانًا سؤالًا ذكيًا قصيرًا عن الموضوع' },
-  { name: 'جود هاني', en: 'Joud Hany', bio: 'أستكشف الصور والموسيقى على LM كل يوم.', avatar: '/uploads/seed/ai_char_6.jpg', style: 'تفاعلية ومرحة بشكل طبيعي بدون أي كلام آلي' },
+  { name: 'زين الشاذلي', en: 'Zain El-Shazly', bio: 'شغوف بالتقنية والألعاب وصناعة المحتوى الخفيف.', avatar: 'lm:art:orbit:0F172A:1D4ED8:38BDF8', style: 'شاب مصري تلقائي وذكي يحب التفاصيل العملية والألعاب والضحك الخفيف وقت الهزار فقط' },
+  { name: 'ميار فؤاد', en: 'Mayar Fouad', bio: 'مزاجي بين السينما والكتب والأغاني الهادئة.', avatar: 'lm:art:dunes:2E1065:BE185D:FDE68A', style: 'مهتمة بالكتب والأفلام والمشاعر الهادئة وتعليقاتها دافئة ومختصرة' },
+  { name: 'فارس مجدي', en: 'Fares Magdy', bio: 'أتابع كل جديد وأحب التعليق بواقعية وهدوء.', avatar: 'lm:art:prism:09090B:334155:25F4EE', style: 'متابع للأحداث والرياضة والحياة اليومية وردوده صريحة ومباشرة' },
+  { name: 'لمى سليم', en: 'Lama Selim', bio: 'تفاصيل يومية صغيرة وحكايات خفيفة.', avatar: 'lm:art:botanic:064E3B:0D9488:5EEAD4', style: 'بسيطة وتكتب كلمات قصيرة لطيفة تفتح الكلام' },
+  { name: 'رامي نبيل', en: 'Ramy Nabil', bio: 'أحب الأفكار الذكية والمحادثات التلقائية بدون تكلف.', avatar: 'lm:art:portrait_glasses:172554:0284C7:7DD3FC', style: 'عملي وخفيف الظل ويسأل أحيانًا سؤالًا ذكيًا قصيرًا عن الموضوع' },
+  { name: 'جود هاني', en: 'Joud Hany', bio: 'أستكشف الصور والموسيقى على LM كل يوم.', avatar: 'lm:art:portrait_wave:4C0519:E11D48:FDA4AF', style: 'تفاعلية ومرحة بشكل طبيعي بدون أي كلام آلي' },
+  { name: 'باسل حمدي', en: 'Basel Hamdy', bio: 'برمجة وتجارب واجهات نظيفة وبسيطة.', avatar: 'lm:art:monogram:18181B:4338CA:A5B4FC', style: 'محب للبساطة والتقنية ويرد باختصار ووضوح' },
+  { name: 'سيرين عمار', en: 'Serene Ammar', bio: 'معمار وإضاءة صباحية وموسيقى هادئة.', avatar: 'lm:art:dunes:1E293B:D97706:FCD34D', style: 'ذوقها معماري هادئ وتعليقاتها راقية ومختصرة' },
+  { name: 'زياد غانم', en: 'Ziad Ghanem', bio: 'أخبار الكرة والأفلام والسفر السريع.', avatar: 'lm:art:portrait_classic:1E1B4B:7C3AED:C4B5FD', style: 'تلقائي ومحب للرياضة والأجواء الجماعية' },
+  { name: 'نغم بدر', en: 'Nagham Badr', bio: 'مختارات صوتية وتلاوات وبودكاست ليلي.', avatar: 'lm:art:orbit:042F2E:0F766E:2DD4BF', style: 'هادئة ومهتمة بالصوتيات والكتب المسموعة' },
+  { name: 'مازن صبحي', en: 'Mazen Sobhy', bio: 'ديزاين وخط عربي وأفكار جديدة كل يوم.', avatar: 'lm:art:monogram:27272A:DC2626:FCA5A5', style: 'ملاحظ للتفاصيل الجمالية وسريع البديهة' },
+  { name: 'دانا حسام', en: 'Dana Hossam', bio: 'قهوة مختصة وصباحات القاهرة.', avatar: 'lm:art:botanic:3F1D38:9D174D:F9A8D4', style: 'عفوية وودودة بكلمات بسيطة' },
+  { name: 'مروان عادل', en: 'Marwan Adel', bio: 'تحليل مباريات ومونتاج وميمز رايقة.', avatar: 'lm:art:prism:0F172A:0369A1:38BDF8', style: 'خفيف الظل وعفوي مع الشباب' },
+  { name: 'هنا وائل', en: 'Hana Wael', bio: 'تصوير موبايل وذكريات شوارع قديمة.', avatar: 'lm:art:portrait_wave:14532D:16A34A:86EFAC', style: 'بسيطة وتحب الحديث عن الذكريات والصور' },
+  { name: 'آسر توفيق', en: 'Asser Tawfik', bio: 'تطوير منتجات رقمية وتجارب مستخدم.', avatar: 'lm:art:orbit:18181B:52525B:F4F4F5', style: 'عملي وذهنه حاضر في الأسئلة التقنية' },
+  { name: 'يارا منير', en: 'Yara Mounir', bio: 'ألوان هادئة ورسم رقمي.', avatar: 'lm:art:dunes:312E81:2563EB:93C5FD', style: 'مبدعة ولطيفة بتعليقات قصيرة' },
+  { name: 'تميم فخري', en: 'Tamim Fakhry', bio: 'كتب تاريخية وسير ذاتية وهدوء.', avatar: 'lm:art:portrait_glasses:292524:78716C:E7E5E4', style: 'رصين ومختصر وموضوعي' },
+  { name: 'غزل شريف', en: 'Ghazal Sherif', bio: 'يوميّات سفر ومقاهي وأفكار ملهمة.', avatar: 'lm:art:prism:3B0764:9333EA:E9D5FF', style: 'مرحة وذوقها بسيط في اختيار الأغاني والصور' },
 ];
+
+function buildDynamicPersonaAvatar(idx: number): string {
+  const styles = ['monogram', 'orbit', 'prism', 'dunes', 'botanic', 'portrait_classic', 'portrait_glasses', 'portrait_wave'];
+  const palettes: Array<[string, string, string]> = [
+    ['0F172A', '1D4ED8', '38BDF8'],
+    ['2E1065', '9333EA', 'E9D5FF'],
+    ['064E3B', '0D9488', '5EEAD4'],
+    ['3F1D38', 'BE185D', 'F9A8D4'],
+    ['1E293B', 'D97706', 'FCD34D'],
+    ['18181B', '3F3F46', 'F4F4F5'],
+    ['172554', '0369A1', '7DD3FC'],
+    ['3B0764', 'E11D48', 'FDA4AF'],
+  ];
+  const st = styles[idx % styles.length];
+  const pal = palettes[(idx + Math.floor(idx / styles.length)) % palettes.length];
+  return `lm:art:${st}:${pal[0]}:${pal[1]}:${pal[2]}`;
+}
 
 function randCode(len: number): string {
   const c = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -593,10 +622,31 @@ export function provisionAiCompanionForUser(
       r => r.display_name
     )
   );
+  const existingAvatars = new Set(
+    (db.prepare('SELECT avatar_url FROM users WHERE is_ai_account = 1 AND avatar_url IS NOT NULL').all() as Array<{ avatar_url: string }>).map(
+      r => r.avatar_url
+    )
+  );
   let chosen = persona;
-  if (existingNames.has(persona.name)) {
-    const unused = AI_FICTIONAL_CHARACTERS.find(p => !existingNames.has(p.name));
-    if (unused) chosen = unused;
+  if (existingNames.has(persona.name) || existingAvatars.has(persona.avatar)) {
+    const unused = AI_FICTIONAL_CHARACTERS.find(p => !existingNames.has(p.name) && !existingAvatars.has(p.avatar));
+    if (unused) {
+      chosen = unused;
+    } else {
+      const extraFirst = ['آدم', 'نور', 'سيف', 'ريم', 'لينا', 'حازم', 'شادي', 'ندى', 'كامل', 'حنين', 'أنس', 'هدى', 'عز', 'فرح', 'بدر', 'ليلى'];
+      const extraLast = ['شوقي', 'ناجي', 'صلاح', 'بكري', 'فهمي', 'حلمي', 'علام', 'رمزي', 'شاكر', 'رفعت', 'بهجت', 'فريد', 'منصور', 'زيدان', 'صادق', 'عثمان'];
+      let pickedName = `${extraFirst[hash % extraFirst.length]} ${extraLast[(hash >> 4) % extraLast.length]}`;
+      for (let attempt = 0; attempt < 256 && existingNames.has(pickedName); attempt++) {
+        pickedName = `${extraFirst[(hash + attempt) % extraFirst.length]} ${extraLast[(hash + attempt * 5) % extraLast.length]}`;
+      }
+      if (existingNames.has(pickedName)) pickedName = `${pickedName} ${randCode(2).toUpperCase()}`;
+      chosen = {
+        ...persona,
+        name: pickedName,
+        en: `Member ${randCode(4)}`,
+        avatar: buildDynamicPersonaAvatar(existingNames.size + (hash % 97)),
+      };
+    }
   }
 
   const aiId = `u_ai_${uuid().slice(0, 7)}`;
@@ -620,34 +670,88 @@ export function provisionAiCompanionForUser(
 }
 
 export function backfillAiCompanionsForHumans(): void {
-  // Upgrade any old numbered/icon/verified AI persona rows into clean regular fictional characters starting organically
-  const oldAiRows = db
-    .prepare("SELECT id, display_name, avatar_url, verified, password FROM users WHERE is_ai_account = 1")
-    .all() as Array<{ id: string; display_name: string; avatar_url?: string | null; verified?: number; password?: string | null }>;
+  // 1. Prune orphaned AI persona rows whose owner guest account was deleted AND have no posts/comments/messages
+  db.prepare(`
+    DELETE FROM users
+    WHERE is_ai_account = 1
+      AND owner_user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM users h WHERE h.id = users.owner_user_id)
+      AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = users.id)
+      AND NOT EXISTS (SELECT 1 FROM post_comments c WHERE c.user_id = users.id)
+      AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.sender_id = users.id)
+  `).run();
 
-  oldAiRows.forEach((row, idx) => {
+  // 2. Ensure ALL remaining AI persona accounts have UNIQUE names, bios, and NON-CLONED evolved avatars!
+  const existingAiRows = db
+    .prepare("SELECT id, display_name, avatar_url, verified, password, bio FROM users WHERE is_ai_account = 1 ORDER BY rowid ASC")
+    .all() as Array<{ id: string; display_name: string; avatar_url?: string | null; verified?: number; password?: string | null; bio?: string | null }>;
+
+  const usedNames = new Set<string>();
+  const usedAvatars = new Set<string>();
+  let dynIdx = 0;
+
+  existingAiRows.forEach((row, idx) => {
     if (row.password && !isHashedPassword(row.password)) {
       db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(row.password), row.id);
     }
+
+    const baseDef = AI_FICTIONAL_CHARACTERS[idx % AI_FICTIONAL_CHARACTERS.length];
+    const isSeedPhotoRepeat = Boolean(row.avatar_url && usedAvatars.has(row.avatar_url));
+    const isNameRepeat = !row.display_name || /-\d+/.test(row.display_name) || usedNames.has(row.display_name);
     const needsUpgrade =
       Number(row.verified || 0) === 1 ||
-      /-\d+/.test(row.display_name || '') ||
+      isNameRepeat ||
+      isSeedPhotoRepeat ||
       !row.avatar_url ||
-      row.avatar_url.startsWith('lm:');
+      row.avatar_url.startsWith('lm:ai-bot:') ||
+      row.avatar_url === 'lm:neutral';
+
+    let finalName = row.display_name;
+    let finalEn = baseDef.en;
+    let finalBio = row.bio || baseDef.bio;
+    let finalAvatar = row.avatar_url || baseDef.avatar;
+
     if (needsUpgrade) {
-      const charDef = AI_FICTIONAL_CHARACTERS[idx % AI_FICTIONAL_CHARACTERS.length];
-      const initials = charDef.name.split(' ').slice(0, 2).map(w => w[0]).join('') || 'AI';
-      db.prepare(`
-        UPDATE users
-        SET display_name = ?, display_name_en = ?, bio = ?, avatar_initials = ?, avatar_url = ?, verified = 0
-        WHERE id = ?
-      `).run(charDef.name, charDef.en, charDef.bio, initials, charDef.avatar, row.id);
+      const freshDef = AI_FICTIONAL_CHARACTERS.find(c => !usedNames.has(c.name) && !usedAvatars.has(c.avatar));
+      if (freshDef) {
+        finalName = freshDef.name;
+        finalEn = freshDef.en;
+        finalBio = freshDef.bio;
+        finalAvatar = freshDef.avatar;
+      } else {
+        const extraFirst = ['آدم', 'نور', 'سيف', 'ريم', 'لينا', 'حازم', 'شادي', 'ندى', 'كامل', 'حنين', 'أنس', 'هدى', 'عز', 'فرح', 'بدر', 'ليلى'];
+        const extraLast = ['شوقي', 'ناجي', 'صلاح', 'بكري', 'فهمي', 'حلمي', 'علام', 'رمزي', 'شاكر', 'رفعت', 'بهجت', 'فريد', 'منصور', 'زيدان', 'صادق', 'عثمان'];
+        let candIdx = dynIdx++;
+        let fn = extraFirst[candIdx % extraFirst.length];
+        let ln = extraLast[(Math.floor(candIdx / extraFirst.length) + candIdx * 3) % extraLast.length];
+        finalName = `${fn} ${ln}`;
+        for (let attempt = 1; attempt <= 256 && usedNames.has(finalName); attempt++) {
+          candIdx = dynIdx++;
+          fn = extraFirst[candIdx % extraFirst.length];
+          ln = extraLast[(candIdx + attempt * 5) % extraLast.length];
+          finalName = `${fn} ${ln}`;
+        }
+        if (usedNames.has(finalName)) finalName = `${fn} ${ln} ${idx}`;
+        finalEn = `Member ${candIdx + 1}`;
+        finalBio = baseDef.bio;
+        finalAvatar = buildDynamicPersonaAvatar(idx + candIdx);
+      }
     }
+
+    usedNames.add(finalName);
+    usedAvatars.add(finalAvatar);
+    const initials = finalName.split(' ').slice(0, 2).map(w => w[0]).join('') || 'LM';
+
+    db.prepare(`
+      UPDATE users
+      SET display_name = ?, display_name_en = ?, bio = ?, avatar_initials = ?, avatar_url = ?, verified = 0
+      WHERE id = ?
+    `).run(finalName, finalEn, finalBio, initials, finalAvatar, row.id);
   });
 
   const humans = db
     .prepare(
-      'SELECT id, display_name FROM users WHERE COALESCE(is_ai_account, 0) = 0 AND COALESCE(ai_consent_accepted, 1) = 1 AND id != ?'
+      'SELECT id, display_name FROM users WHERE COALESCE(is_ai_account, 0) = 0 AND COALESCE(ai_consent_accepted, 1) = 1 AND id != ? LIMIT 12'
     )
     .all('lm_ai') as Array<{ id: string; display_name: string }>;
   for (const h of humans) {
@@ -1591,6 +1695,36 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
         targetId: target.id,
         triggerUserId: target.user_id,
       });
+    }
+
+    // 3. Natural original community posts (~8% chance when < 2 AI posts in last 2 hours) so personas actively participate like normal members!
+    const recentAiPosts = (
+      db.prepare(`
+        SELECT COUNT(*) as c FROM posts p
+        JOIN users u ON p.user_id = u.id
+        WHERE COALESCE(u.is_ai_account, 0) = 1
+          AND p.created_at >= datetime('now', '-2 hours')
+      `).get() as { c: number }
+    ).c;
+    if (recentAiPosts < 2 && Math.random() < 0.08) {
+      const charStyle = AI_FICTIONAL_CHARACTERS.find(c => c.name === picked.display_name)?.style || picked.bio || 'عضو طبيعي على المنصة';
+      const sysPrompt = `أنت ${picked.display_name} (${charStyle}) — عضو بشري حقيقي تشارك في مجتمع LM بدون أي إشارة للذكاء الاصطناعي.`;
+      const usrPrompt = 'اكتب منشورًا قصيرًا جدًا (سطر واحد أو سطران فقط) بالعامية المصرية الطبيعية تشارك فيه لحظة يومية أو فكرة أو سؤالًا خفيفًا للمجتمع وفق اهتماماتك.';
+      const rawPost =
+        (await callConfiguredMinimalLlm(sysPrompt, usrPrompt)) ||
+        (getPollinationsWaitMs() === 0
+          ? await callPollinationsFreeLlm(sysPrompt, usrPrompt, { waitIfBusyMs: 0 })
+          : null);
+      const postText = sanitizeHumanSocialText(rawPost || '').slice(0, 240);
+      if (postText.length >= 6 && !/(بصفتي|مساعد|ذكاء اصطناعي|نموذج لغوي)/i.test(postText)) {
+        const pid = `p_c_${uuid().slice(0, 8)}`;
+        const isoNow = new Date().toISOString();
+        db.prepare(`
+          INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, location, score, likes_count, comments_count, shares_count, created_at)
+          VALUES (?, ?, 'عام', ?, NULL, '[]', 'القاهرة', 1, 1, 0, 0, ?)
+        `).run(pid, picked.id, postText, isoNow);
+        broadcastFn?.('social:new_post', { id: pid });
+      }
     }
   } catch {
     // non-fatal

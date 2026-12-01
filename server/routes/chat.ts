@@ -196,6 +196,7 @@ export function createChatRouter(): Router {
         avatarUrl,
         onlineText: c.online_text || 'متصل الآن',
         pinnedMessage: c.pinned_message,
+        pinnedMessageId: c.pinned_message_id ? String(c.pinned_message_id) : null,
         isPinned: Boolean(c.is_pinned),
         unreadCount: Number(c.unread_count || 0),
         isEncrypted: Boolean(c.is_encrypted),
@@ -362,12 +363,13 @@ export function createChatRouter(): Router {
 
   router.post('/api/conversations/:id/pin-message', (req, res) => {
     const { messageId } = req.body as { messageId?: string | null };
-    const conv = db.prepare('SELECT id, pinned_message FROM conversations WHERE id = ?').get(req.params.id) as
-      | { id: string; pinned_message?: string | null }
+    const conv = db.prepare('SELECT id, pinned_message, pinned_message_id FROM conversations WHERE id = ?').get(req.params.id) as
+      | { id: string; pinned_message?: string | null; pinned_message_id?: string | null }
       | undefined;
     if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
 
     let nextPinned: string | null = null;
+    let nextPinnedId: string | null = null;
     if (messageId) {
       const msg = db
         .prepare('SELECT content, transcript, msg_type FROM messages WHERE id = ? AND conversation_id = ?')
@@ -377,12 +379,20 @@ export function createChatRouter(): Router {
         (msg.transcript || msg.content || '').trim() ||
         (msg.msg_type === 'audio' ? 'رسالة صوتية' : msg.msg_type === 'video' || msg.msg_type === 'video_note' ? 'فيديو' : msg.msg_type === 'image' ? 'صورة' : 'رسالة مثبتة');
       const snippet = label.slice(0, 120);
-      nextPinned = conv.pinned_message === snippet ? null : snippet;
+      const isAlreadySame = conv.pinned_message_id ? conv.pinned_message_id === messageId : conv.pinned_message === snippet;
+      if (!isAlreadySame) {
+        nextPinned = snippet;
+        nextPinnedId = messageId;
+      }
     }
 
-    db.prepare('UPDATE conversations SET pinned_message = ? WHERE id = ?').run(nextPinned, req.params.id);
-    broadcast('chat:message', { conversationId: req.params.id, pinnedMessage: nextPinned });
-    res.json({ ok: true, pinnedMessage: nextPinned });
+    db.prepare('UPDATE conversations SET pinned_message = ?, pinned_message_id = ? WHERE id = ?').run(
+      nextPinned,
+      nextPinnedId,
+      req.params.id
+    );
+    broadcast('chat:message', { conversationId: req.params.id, pinnedMessage: nextPinned, pinnedMessageId: nextPinnedId });
+    res.json({ ok: true, pinnedMessage: nextPinned, pinnedMessageId: nextPinnedId });
   });
 
   router.patch('/api/conversations/:id', (req, res) => {
@@ -679,6 +689,7 @@ export function createChatRouter(): Router {
           content: r.content,
           msgType: r.msg_type,
           mediaUrl: r.media_url,
+          audioDurationSec: Number(r.audio_duration_sec || 0),
           transcript: r.transcript ? String(r.transcript) : null,
           isSpoiler: Boolean(r.is_spoiler),
           isEdited: Boolean(r.is_edited),
@@ -708,13 +719,14 @@ export function createChatRouter(): Router {
   router.post('/api/conversations/:id/messages', async (req, res, next) => {
     try {
     const {
-      senderId, content, msgType, mediaUrl, transcript,
+      senderId, content, msgType, mediaUrl, audioDurationSec, transcript,
       isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet,
     } = req.body as {
       senderId: string;
       content: string;
       msgType?: string;
       mediaUrl?: string;
+      audioDurationSec?: number;
       transcript?: string;
       isSpoiler?: boolean;
       replyToId?: string;
@@ -760,11 +772,12 @@ export function createChatRouter(): Router {
       });
     }
 
+    const cleanAudioDur = Math.max(0, Math.round(Number(audioDurationSec || 0)));
     db.prepare(`
       INSERT INTO messages (
-        id, conversation_id, sender_id, content, msg_type, media_url, transcript,
+        id, conversation_id, sender_id, content, msg_type, media_url, audio_duration_sec, transcript,
         is_spoiler, ai_summoned, reply_to_id, reply_sender, reply_text, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       msgId,
       req.params.id,
@@ -772,6 +785,7 @@ export function createChatRouter(): Router {
       (content || '').trim(),
       msgType || 'text',
       mediaUrl || null,
+      cleanAudioDur,
       cleanTranscript,
       isSpoiler ? 1 : 0,
       shouldInvokeAi ? 1 : 0,

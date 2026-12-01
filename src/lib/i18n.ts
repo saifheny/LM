@@ -43,7 +43,7 @@ const DICT = {
   share_moment: { ar: 'شارك لحظة أو فكرة...', en: 'Share a moment or thought...' },
   reposted_by: { ar: 'أعاد النشر', en: 'Reposted' },
   audio_library: { ar: 'استوديو الصوت والموسيقى', en: 'Audio & Music Studio' },
-  record_voice_1m: { ar: 'تسجيل صوتي (حتى دقيقة)', en: 'Record Voice (max 1 min)' },
+  record_voice_1m: { ar: 'تسجيل صوتي', en: 'Record Voice' },
   upload_audio: { ar: 'رفع ملف صوتي', en: 'Upload Audio' },
   my_uploads: { ar: 'مرفوعاتي', en: 'My Audio' },
   add_comment: { ar: 'أضف تعليقًا...', en: 'Add a comment...' },

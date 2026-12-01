@@ -228,6 +228,7 @@ export interface ConversationItem {
   avatarUrl: string | null;
   onlineText: string;
   pinnedMessage: string | null;
+  pinnedMessageId?: string | null;
   isPinned: boolean;
   unreadCount: number;
   isEncrypted: boolean;
@@ -280,6 +281,7 @@ export interface ChatMessageItem {
   content: string;
   msgType: 'text' | 'image' | 'audio' | 'video' | 'video_note' | 'file' | 'ai_reply';
   mediaUrl: string | null;
+  audioDurationSec?: number;
   transcript: string | null;
   isSpoiler: boolean;
   isEdited?: boolean;

@@ -294,6 +294,27 @@ export const MIGRATIONS: DbMigration[] = [
       }
     },
   },
+  {
+    version: 8,
+    name: 'chat_pin_id_and_audio_duration',
+    up: database => {
+      addColumnIfMissing(database, 'conversations', 'pinned_message_id', 'TEXT');
+      addColumnIfMissing(database, 'messages', 'audio_duration_sec', 'INTEGER DEFAULT 0');
+      const convs = database
+        .prepare("SELECT id, pinned_message FROM conversations WHERE pinned_message IS NOT NULL AND pinned_message != '' AND (pinned_message_id IS NULL OR pinned_message_id = '')")
+        .all() as Array<{ id: string; pinned_message: string }>;
+      for (const cv of convs) {
+        const snippet = String(cv.pinned_message || '').trim().slice(0, 40);
+        if (!snippet) continue;
+        const hit = database
+          .prepare('SELECT id FROM messages WHERE conversation_id = ? AND (content LIKE ? OR transcript LIKE ?) ORDER BY rowid DESC LIMIT 1')
+          .get(cv.id, `%${snippet}%`, `%${snippet}%`) as { id?: string } | undefined;
+        if (hit?.id) {
+          database.prepare('UPDATE conversations SET pinned_message_id = ? WHERE id = ?').run(hit.id, cv.id);
+        }
+      }
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

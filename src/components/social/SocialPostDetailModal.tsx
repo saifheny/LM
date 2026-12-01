@@ -605,6 +605,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
               <div className="mt-1.5 max-w-[300px]">
                 <SmartVoicePill
                   url={c.audioUrl}
+                  durationSec={c.audioDurationSec}
                   transcript={c.transcript}
                   recordId={c.id}
                   table="post_comments"

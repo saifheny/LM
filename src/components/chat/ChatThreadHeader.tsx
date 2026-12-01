@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Pause,
   Phone,
+  Pin,
   Play,
   Sparkles,
   UserPlus,
@@ -45,6 +46,7 @@ interface ChatThreadHeaderProps {
   onStartVoiceCall: () => void;
   onCloseSearch: () => void;
   onJumpToMessage: (msgId: string) => void;
+  onUnpinMessage: () => void;
   onUpdateFloatingVoice: (updater: (prev: FloatingVoiceState | null) => FloatingVoiceState | null) => void;
 }
 
@@ -66,10 +68,21 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
   onStartVoiceCall,
   onCloseSearch,
   onJumpToMessage,
+  onUnpinMessage,
   onUpdateFloatingVoice,
 }: ChatThreadHeaderProps) {
   const [msgSearchQ, setMsgSearchQ] = useState('');
   const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+
+  const pinnedTargetMsgId = useMemo(() => {
+    if (activeConv.pinnedMessageId) return activeConv.pinnedMessageId;
+    const snip = (activeConv.pinnedMessage || '').trim();
+    if (!snip) return null;
+    const found = [...messages]
+      .reverse()
+      .find(m => `${m.transcript || m.content || ''}`.includes(snip.slice(0, 32)));
+    return found?.id || null;
+  }, [activeConv.pinnedMessageId, activeConv.pinnedMessage, messages]);
 
   const searchMatches = useMemo(() => {
     const q = msgSearchQ.trim().toLowerCase();
@@ -283,65 +296,118 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
         </header>
       )}
 
-      {/* Persistent Top Floating Audio Bar */}
-      {floatingVoice && !msgSearchOpen && (
-        <div className="pointer-events-none absolute top-[62px] inset-x-3 md:inset-x-5 z-20 flex justify-center">
-          <div className="pointer-events-auto relative w-full max-w-[540px] rounded-full bg-[#1A1B22]/92 backdrop-blur-xl px-3 py-1.5 flex items-center gap-2.5 overflow-hidden shadow-lg">
-            <button
-              type="button"
-              onClick={() => {
-                const el = floatingAudioElRef.current;
-                if (!el) return;
-                if (el.paused) el.play().catch(() => {});
-                else el.pause();
-              }}
-              className="w-7 h-7 rounded-full bg-[#38BDF8]/20 text-[#38BDF8] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              {floatingVoice.playing ? (
-                <Pause className="w-3.5 h-3.5 fill-current" />
-              ) : (
-                <Play className="w-3.5 h-3.5 fill-current ms-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onJumpToMessage(floatingVoice.msgId)}
-              className="flex-1 min-w-0 text-start cursor-pointer"
-            >
-              <div className="text-xs font-semibold text-white truncate">
-                {floatingVoice.senderLabel}{' '}
-                <span className="font-normal text-[#9CA3AF] font-mono-num">{floatingVoice.timeLabel}</span>
+      {/* Floating Pinned Message + Top Audio Bar (always visible in front of user in center!) */}
+      {(activeConv.pinnedMessage || floatingVoice) && !msgSearchOpen && (
+        <div className="pointer-events-none absolute top-[62px] inset-x-3 md:inset-x-5 z-20 flex flex-col items-center gap-1.5">
+          {activeConv.pinnedMessage && (
+            <div className="pointer-events-auto max-w-[min(92%,460px)] rounded-2xl bg-[#181B24]/88 backdrop-blur-xl border border-[#38BDF8]/25 ps-3 pe-1.5 py-1.5 flex items-center gap-2 shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  if (pinnedTargetMsgId) onJumpToMessage(pinnedTargetMsgId);
+                }}
+                title={lang === 'en' ? 'Jump to pinned message' : 'الانتقال إلى الرسالة المثبتة'}
+                className="flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer group"
+              >
+                <span className="w-6 h-6 rounded-full bg-[#38BDF8]/15 text-[#38BDF8] flex items-center justify-center shrink-0">
+                  <Pin className="w-3.5 h-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold text-[#38BDF8] leading-tight">
+                    {lang === 'en' ? 'Pinned message' : 'رسالة مثبتة'}
+                  </div>
+                  <div className="text-[11.5px] text-white/92 group-hover:underline truncate leading-tight">
+                    {activeConv.pinnedMessage}
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  onUnpinMessage();
+                }}
+                title={lang === 'en' ? 'Unpin' : 'إلغاء التثبيت'}
+                aria-label={lang === 'en' ? 'Unpin' : 'إلغاء التثبيت'}
+                className="w-6 h-6 rounded-full hover:bg-white/[0.1] text-[#8E8E93] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {floatingVoice && (
+            <div className="pointer-events-auto relative w-full max-w-[540px] rounded-full bg-[#1A1B22]/92 backdrop-blur-xl px-3 py-1.5 flex items-center gap-2.5 overflow-hidden shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  const el = floatingAudioElRef.current;
+                  if (!el) return;
+                  if (el.paused) el.play().catch(() => {});
+                  else el.pause();
+                }}
+                className="w-7 h-7 rounded-full bg-[#38BDF8]/20 text-[#38BDF8] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                {floatingVoice.playing ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ms-0.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpToMessage(floatingVoice.msgId)}
+                className="flex-1 min-w-0 text-start cursor-pointer"
+              >
+                <div className="text-xs font-semibold text-white truncate">
+                  {floatingVoice.senderLabel}{' '}
+                  <span className="font-normal text-[#9CA3AF] font-mono-num">{floatingVoice.timeLabel}</span>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = floatingAudioElRef.current;
+                  if (!el) return;
+                  const next = floatingVoice.speed === 1 ? 1.5 : floatingVoice.speed === 1.5 ? 2 : 1;
+                  el.playbackRate = next;
+                  onUpdateFloatingVoice(prev => (prev ? { ...prev, speed: next } : null));
+                }}
+                className="px-2 py-0.5 rounded-full bg-white/[0.1] text-[10.5px] font-mono-num font-bold text-white cursor-pointer shrink-0"
+              >
+                {floatingVoice.speed}X
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  floatingAudioElRef.current?.pause();
+                  floatingAudioElRef.current = null;
+                  onUpdateFloatingVoice(() => null);
+                }}
+                className="w-6 h-6 rounded-full hover:bg-white/[0.1] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+              <div
+                dir="ltr"
+                onClick={e => {
+                  e.stopPropagation();
+                  const el = floatingAudioElRef.current;
+                  if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+                  el.currentTime = ratio * el.duration;
+                  onUpdateFloatingVoice(prev => (prev ? { ...prev, progressPct: ratio * 100 } : null));
+                }}
+                className="absolute bottom-0 inset-x-0 h-[5px] cursor-pointer flex items-end"
+              >
+                <span
+                  style={{ width: `${floatingVoice.progressPct}%` }}
+                  className="pointer-events-none block h-[2.5px] bg-[#38BDF8] transition-[width] duration-150"
+                />
               </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const el = floatingAudioElRef.current;
-                if (!el) return;
-                const next = floatingVoice.speed === 1 ? 1.5 : floatingVoice.speed === 1.5 ? 2 : 1;
-                el.playbackRate = next;
-                onUpdateFloatingVoice(prev => (prev ? { ...prev, speed: next } : null));
-              }}
-              className="px-2 py-0.5 rounded-full bg-white/[0.1] text-[10.5px] font-mono-num font-bold text-white cursor-pointer shrink-0"
-            >
-              {floatingVoice.speed}X
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                floatingAudioElRef.current?.pause();
-                floatingAudioElRef.current = null;
-                onUpdateFloatingVoice(() => null);
-              }}
-              className="w-6 h-6 rounded-full hover:bg-white/[0.1] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-            <span
-              style={{ width: `${floatingVoice.progressPct}%` }}
-              className="pointer-events-none absolute bottom-0 start-0 h-[2px] bg-[#38BDF8] transition-[width] duration-150"
-            />
-          </div>
+            </div>
+          )}
         </div>
       )}
     </>

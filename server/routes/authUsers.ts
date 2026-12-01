@@ -392,7 +392,8 @@ export function createAuthUsersRouter(): Router {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(id, guestHandle, hashedPw, guestHandle, guestHandle, 'حساب تجريبي على منصة LM', '#27272A', 'LM', 'lm:neutral', 'EG', 10000, aiConsentFlag, mediaReuseFlag);
 
-    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, guestHandle) : null;
+    const existingPersonaCount = (db.prepare('SELECT COUNT(*) as c FROM users WHERE is_ai_account = 1').get() as { c: number }).c;
+    const aiCompanion = aiConsentFlag && existingPersonaCount < 16 ? provisionAiCompanionForUser(id, guestHandle) : null;
     const user = getUserOrNull(id);
     const token = bindDeviceToUser(req, res, id);
     res.json({ ok: true, user, token, isGuest: true, aiCompanion });

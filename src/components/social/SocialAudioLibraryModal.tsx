@@ -370,11 +370,6 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
             </span>
             <div>
               <div className="text-sm font-bold text-white">{t(lang, 'audio_library')}</div>
-              <div className="text-[10.5px] text-[#8E8E93]">
-                {lang === 'en'
-                  ? 'Record voice up to 1:00, upload audio, or pick studio melodies'
-                  : 'سجّل صوتك حتى دقيقة أو ارفع مقطعًا أو اختر من ألحان الاستوديو'}
-              </div>
             </div>
           </div>
           <CloseOrbButton onClick={handleClose} />
@@ -389,7 +384,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white truncate">{user.displayName} · LM</div>
                     <div className="text-[11px] font-mono-num text-[#25F4EE]">
-                      {formatDurationMMSS(libRecordSec)} / 1:00
+                      {formatDurationMMSS(libRecordSec)}
                     </div>
                   </div>
                 </div>

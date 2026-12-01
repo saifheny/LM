@@ -130,6 +130,36 @@ select {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+@keyframes lmMsgBlueBorderPulse {
+  0% {
+    border-color: rgba(56, 189, 248, 0.85);
+    box-shadow:
+      inset 2.5px 0 0 rgba(56, 189, 248, 0.9),
+      inset -2.5px 0 0 rgba(56, 189, 248, 0.9),
+      0 0 0 1px rgba(56, 189, 248, 0.55),
+      0 0 12px rgba(56, 189, 248, 0.22);
+  }
+  65% {
+    border-color: rgba(56, 189, 248, 0.52);
+    box-shadow:
+      inset 2px 0 0 rgba(56, 189, 248, 0.55),
+      inset -2px 0 0 rgba(56, 189, 248, 0.55),
+      0 0 0 1px rgba(56, 189, 248, 0.3),
+      0 0 8px rgba(56, 189, 248, 0.12);
+  }
+  100% {
+    border-color: rgba(56, 189, 248, 0.18);
+    box-shadow:
+      inset 1px 0 0 rgba(56, 189, 248, 0.18),
+      inset -1px 0 0 rgba(56, 189, 248, 0.18),
+      0 0 0 0 transparent;
+  }
+}
+
+.lm-msg-jump-highlight {
+  animation: lmMsgBlueBorderPulse 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Frameless Telegram-Style Media Rim (ZERO outer chat bubble — subtle softly gleaming thin edges directly on wallpaper!) */
 .lm-media-rim {
   box-shadow:
@@ -311,12 +341,12 @@ html[data-theme='oled'] .lm-wp-lunar {
 
 html[data-theme='oled'] .lm-msg-in {
   background: #0D0E12 !important;
-  border-color: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.07);
 }
 
 html[data-theme='oled'] .lm-msg-out {
   background: linear-gradient(135deg, #1E151B 0%, #161116 100%) !important;
-  border-color: rgba(254, 44, 85, 0.28) !important;
+  border-color: rgba(254, 44, 85, 0.28);
 }
 
 /* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */

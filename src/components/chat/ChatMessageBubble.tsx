@@ -216,11 +216,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
         className={`relative flex flex-col rounded-2xl transition-colors duration-200 select-none ${
           isGroupedWithPrev ? 'mt-0.5' : 'mt-2'
         } ${isMine ? 'items-end' : 'items-start'} ${
-          isHighlighted
-            ? 'bg-[#25F4EE]/15 ring-1 ring-[#25F4EE]/55 p-1.5 -mx-1.5'
-            : isBeingEdited
-              ? 'bg-[#FE2C55]/14 ring-1 ring-[#FE2C55]/45 p-1.5 -mx-1.5'
-              : ''
+          isBeingEdited ? 'ring-1 ring-[#FE2C55]/50 rounded-[18px]' : ''
         }`}
       >
         {swipePct > 0.08 && (
@@ -294,7 +290,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   }}
                   className={`rounded-full overflow-hidden lm-media-rim cursor-pointer transition-all duration-200 ${
                     isExpandedVideoNote ? 'w-60 h-60' : 'w-44 h-44'
-                  }`}
+                  } ${isHighlighted ? 'lm-msg-jump-highlight' : ''}`}
                 >
                   <video
                     src={msg.mediaUrl!}
@@ -313,7 +309,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       e.stopPropagation();
                       onOpenVideo?.(richEmbed.id);
                     }}
-                    className="relative w-[245px] sm:w-[280px] aspect-[10/13] max-h-[340px] rounded-[20px] overflow-hidden lm-media-rim bg-[#181920] cursor-pointer group block text-start"
+                    className={`relative w-[245px] sm:w-[280px] aspect-[10/13] max-h-[340px] rounded-[20px] overflow-hidden lm-media-rim bg-[#181920] cursor-pointer group block text-start ${
+                      isHighlighted ? 'lm-msg-jump-highlight' : ''
+                    }`}
                   >
                     {richEmbed.thumbUrl ? (
                       thumbIsVideo ? (
@@ -363,7 +361,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1.5`}>
                   <div
                     onClick={e => e.stopPropagation()}
-                    className="relative w-[255px] sm:w-[305px] rounded-[20px] overflow-hidden lm-media-rim bg-black"
+                    className={`relative w-[255px] sm:w-[305px] rounded-[20px] overflow-hidden lm-media-rim bg-black ${
+                      isHighlighted ? 'lm-msg-jump-highlight' : ''
+                    }`}
                   >
                     <video
                       src={msg.mediaUrl}
@@ -408,7 +408,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   )}
                   <div
                     onClick={e => e.stopPropagation()}
-                    className="w-[260px] sm:w-[310px] rounded-[20px] overflow-hidden lm-media-rim"
+                    className={`w-[260px] sm:w-[310px] rounded-[20px] overflow-hidden lm-media-rim ${
+                      isHighlighted ? 'lm-msg-jump-highlight' : ''
+                    }`}
                   >
                     <MediaCollageGrid
                       urls={imgUrls}
@@ -441,7 +443,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                 <div
                   onClick={handleBubbleClick}
                   style={{ WebkitTouchCallout: 'none' }}
-                  className="cursor-pointer py-1 px-0.5 max-w-[300px] sm:max-w-[330px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                  className={`cursor-pointer py-1.5 px-2 max-w-[300px] sm:max-w-[330px] rounded-[16px] border border-transparent drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] ${
+                    isHighlighted ? 'lm-msg-jump-highlight' : ''
+                  }`}
                 >
                   {(isAi || msg.aiSummoned) && (
                     <div className={`mb-1 flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>
@@ -463,6 +467,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   <SmartVoicePill
                     compact
                     url={msg.mediaUrl}
+                    durationSec={msg.audioDurationSec}
                     transcript={msg.transcript}
                     recordId={msg.id}
                     table="messages"
@@ -498,7 +503,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   style={{ WebkitTouchCallout: 'none' }}
                   className={`cursor-pointer px-2.5 py-1.5 text-[13.5px] leading-[1.48] break-words ${
                     isMine ? 'rounded-[16px] rounded-ee-[5px] lm-msg-out' : 'rounded-[16px] rounded-es-[5px] lm-msg-in'
-                  }`}
+                  } ${isHighlighted ? 'lm-msg-jump-highlight' : ''}`}
                 >
                   {(isAi || msg.aiSummoned) && (
                     <div className={`mb-1 flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>

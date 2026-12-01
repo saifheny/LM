@@ -451,6 +451,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                             <div className="mt-1.5 max-w-[300px]">
                               <SmartVoicePill
                                 url={c.audioUrl}
+                                durationSec={c.audioDurationSec}
                                 transcript={c.transcript}
                                 recordId={c.id}
                                 table="video_comments"
@@ -666,6 +667,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                       <div className="mt-1 max-w-[280px]">
                                         <SmartVoicePill
                                           url={rep.audioUrl}
+                                          durationSec={rep.audioDurationSec}
                                           transcript={rep.transcript}
                                           recordId={rep.id}
                                           table="video_comments"

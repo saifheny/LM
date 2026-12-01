@@ -49,11 +49,94 @@ export function UserAvatar({
 
   const isNeutralAvatar = avatarUrl === 'lm:neutral';
   const isAiBotAvatar = typeof avatarUrl === 'string' && avatarUrl.startsWith('lm:ai-bot:');
+  const isArtAvatar = typeof avatarUrl === 'string' && avatarUrl.startsWith('lm:art:');
   const aiAccent = isAiBotAvatar ? (avatarUrl.split(':')[3] || '#25F4EE') : '#25F4EE';
+  const artParts = isArtAvatar ? avatarUrl.split(':') : [];
+  const artStyle = artParts[2] || 'monogram';
+  const artBg1 = artParts[3] ? `#${artParts[3].replace(/^#/, '')}` : '#1E1B4B';
+  const artBg2 = artParts[4] ? `#${artParts[4].replace(/^#/, '')}` : '#0F766E';
+  const artAccent = artParts[5] ? `#${artParts[5].replace(/^#/, '')}` : '#38BDF8';
+  const artUid = isArtAvatar ? avatarUrl.replace(/[^a-zA-Z0-9]/g, '') : '';
 
   return (
     <div style={{ width: size, height: size }} className="relative shrink-0 select-none">
-      {isAiBotAvatar ? (
+      {isArtAvatar ? (
+        <div
+          style={{
+            width: size,
+            height: size,
+            background: `linear-gradient(135deg, ${artBg1} 0%, ${artBg2} 100%)`,
+          }}
+          className="rounded-full border border-white/[0.14] flex items-center justify-center overflow-hidden shadow-inner relative"
+        >
+          {artStyle === 'portrait_classic' || artStyle === 'portrait_glasses' || artStyle === 'portrait_wave' ? (
+            <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+              <circle cx="50" cy="14" r="14" fill={artAccent} fillOpacity="0.18" />
+              <path
+                d="M14 58C15.8 45.5 22.8 40 32 40C41.2 40 48.2 45.5 50 58"
+                fill="#FFFFFF"
+                fillOpacity="0.9"
+              />
+              <circle cx="32" cy="24" r="10.5" fill="#FFFFFF" fillOpacity="0.95" />
+              {artStyle === 'portrait_wave' && (
+                <path
+                  d="M21.5 22C23.5 14 39 12 42.5 22C42 15.5 37 11 31.5 11C25 11 21 16 21.5 22Z"
+                  fill={artBg1}
+                  fillOpacity="0.72"
+                />
+              )}
+              {artStyle === 'portrait_glasses' && (
+                <g stroke={artBg1} strokeWidth="1.9" fill="none">
+                  <rect x="23" y="21.5" width="7.2" height="4.8" rx="2" />
+                  <rect x="33.8" y="21.5" width="7.2" height="4.8" rx="2" />
+                  <path d="M30.2 23.8H33.8" />
+                </g>
+              )}
+            </svg>
+          ) : artStyle === 'dunes' ? (
+            <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+              <circle cx="44" cy="20" r="8" fill={artAccent} fillOpacity="0.9" />
+              <path d="M0 44C14 34 26 36 38 43C48 49 56 42 64 39V64H0V44Z" fill="#0B0F17" fillOpacity="0.45" />
+              <path d="M0 50C18 42 32 48 48 43C55 41 60 44 64 46V64H0V50Z" fill="#0B0F17" fillOpacity="0.65" />
+            </svg>
+          ) : artStyle === 'orbit' ? (
+            <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="20" stroke={artAccent} strokeOpacity="0.45" strokeWidth="1.6" strokeDasharray="4 4" />
+              <ellipse cx="32" cy="32" rx="24" ry="9" transform="rotate(-24 32 32)" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="1.6" />
+              <circle cx="32" cy="32" r="8.5" fill={artAccent} />
+              <circle cx="51" cy="23" r="3" fill="#FFFFFF" />
+            </svg>
+          ) : artStyle === 'prism' ? (
+            <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+              <defs>
+                <linearGradient id={`p_${artUid}`} x1="8" y1="8" x2="56" y2="56">
+                  <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.88" />
+                  <stop offset="100%" stopColor={artAccent} stopOpacity="0.45" />
+                </linearGradient>
+              </defs>
+              <polygon points="32,12 52,32 32,52 12,32" fill={`url(#p_${artUid})`} />
+              <polygon points="32,12 52,32 32,34" fill="#FFFFFF" fillOpacity="0.28" />
+            </svg>
+          ) : artStyle === 'botanic' ? (
+            <svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+              <path d="M18 46C18 28 32 16 48 16C48 34 36 46 18 46Z" fill={artAccent} fillOpacity="0.82" />
+              <path d="M22 42L44 20" stroke={artBg1} strokeWidth="2.2" strokeLinecap="round" />
+              <circle cx="20" cy="20" r="4.5" fill="#FFFFFF" fillOpacity="0.55" />
+            </svg>
+          ) : (
+            <span
+              style={{
+                color: '#FFFFFF',
+                fontSize: Math.max(11, Math.round(size * 0.36)),
+                textShadow: `0 2px 10px ${artAccent}66`,
+              }}
+              className="font-bold tracking-tight relative z-10"
+            >
+              {initials}
+            </span>
+          )}
+        </div>
+      ) : isAiBotAvatar ? (
         <div
           style={{
             width: size,
