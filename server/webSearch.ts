@@ -47,11 +47,27 @@ const TECH_TOPIC_RX =
 const BROAD_WORLD_NEWS_RX =
   /(اخبار\s*(العالم|اليوم|النهارده|النهاردة)|ايه\s*(اخبار|أخبار|الجديد)|ما\s*(اخبار|أخبار|جديد)|world\s*news|top\s*news|latest\s*news|news\s*today)/i;
 
+const EXPLICIT_EXTERNAL_PLATFORM_RX =
+  /(واتساب|واتس\s*اب|تليجرام|انستغرام|إنستغرام|انستقرام|سناب|تيك\s*توك|فيسبوك|\bwhatsapp\b|\btelegram\b|\binstagram\b|\btiktok\b|\bfacebook\b)/i;
+
+const INTERNAL_LM_PLATFORM_RX =
+  /(في الدردش|في الخاص|دردشتي|دردشات[ي]?|محادثاتي|رسايلي|رسائلي|حسابي|منشوراتي|تعليقاتي|اشعاراتي|إشعاراتي|عملي حظر|عمل لي حظر|عملولي حظر|عملي بلوك|عمل لي بلوك|حظرني|مين حظر|مين عملي|فك البلوك|فك الحظر|الغي الحظر|ألغي الحظر|شيل الحظر|ارفع الحظر|احظر |اعمل حظر|الوكلاء|الشخصيات|في المنصة|على المنصة|في التطبيق|\bLM\b|باسمي|نيابة عني|اعمل فولو|اعمل لايك|ابعت ل|ابعث ل|أرسل ل|راسل |كلم |انشر |علق على|علق ل|امسح منشور|احذف منشور|متابعين|متابعون|ساهر|ميار|زين الشاذلي|سيرين|مريم الشريف|يوسف المنصوري|كريم فؤاد|نور حسن|عمر طارق|تالا|أدهم|ليان|نديم)/i;
+
+export function isInternalPlatformQuery(prompt: string): boolean {
+  const clean = (prompt || '').trim();
+  if (!clean) return false;
+  if (EXPLICIT_EXTERNAL_PLATFORM_RX.test(clean) && !/(في الدردشة عندي|على\s*LM|في المنصة|حسابي)/i.test(clean)) {
+    return false;
+  }
+  return INTERNAL_LM_PLATFORM_RX.test(clean);
+}
+
 export function shouldFetchLiveWeb(prompt: string, source?: string): boolean {
   const clean = (prompt || '').trim();
   if (clean.length < 4) return false;
   if (source === 'video_summary' || source === 'post_summary') return false;
   if (SKIP_SEARCH_RX.test(clean)) return false;
+  if (isInternalPlatformQuery(clean)) return false;
   if (LIVE_INFO_TRIGGERS.some(rx => rx.test(clean))) return true;
   if (clean.length >= 14 && /[?؟]$/.test(clean)) return true;
   return false;

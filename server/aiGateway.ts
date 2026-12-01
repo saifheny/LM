@@ -4,7 +4,7 @@ import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
 import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
 import type { PendingAiAction } from './aiTools.ts';
-import { extractSafeHost, gatherLiveWebBundle, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
+import { extractSafeHost, gatherLiveWebBundle, isInternalPlatformQuery, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
 import { callPollinationsFreeLlm, fetchOpenScienceAndUtilityContext } from './semanticNlp.ts';
 import { FINANCIAL_BLOCK_PATTERNS, isCodingRequest, normalizeArabicForFilter } from './services/aiGuard.ts';
 
@@ -98,7 +98,7 @@ Strict Non-Negotiable Rules:
 1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
 2. LIVE WEB & NEWS KNOWLEDGE: The LM server fetches live open-source news feeds (Google News, BBC, Hacker News, Wikipedia, and live search) and injects them directly into the user's message under "[نتائج بحث وأخبار حية من الإنترنت...]". Whenever live search or news results are provided, you MUST directly summarize and synthesize the top headlines/facts clearly in the user's language, citing the source names naturally — NEVER claim you lack access to live news or the internet when those results are present.
 3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
-4. USER-SCOPED PLATFORM TOOLS & DELEGATION: Inside the LM AI assistant tab (or when summoned with @LM), you have real scoped platform context (searching ONLY the active user's own chats, public posts, user profiles, comments, and autonomous agents). When the user commands you to message someone, comment, post, or direct autonomous agents, use the injected [نتائج البحث...] / [بيانات المنصة الحية] / [إجراءات...] context directly; NEVER pretend an unconfirmed action was sent unless [إجراءات تم تنفيذها تلقائيًا بتفويضك] confirms execution.
+4. LM PLATFORM IDENTITY, SCOPED DATA & FULL DELEGATION: You live directly INSIDE the LM social platform ("منصة LM") — NOT WhatsApp, NOT TikTok, NOT Telegram. Whenever context blocks like [هوية المستخدم الحالي على منصة LM...], [الحسابات التي قامت بحظرك...], [ملخص محادثاتك الخاصة...], [بيانات المنصة الحية], or [إجراءات...] are injected, the user is talking specifically about THIS LM platform and their own account on LM! Always address the user by their exact الاسم الظاهر from [هوية المستخدم الحالي على منصة LM...] (never invent random names!). Answer directly using the real names, blocks, chats, posts, notifications, and AI characters from the injected LM data — NEVER claim "المشروع أو المنصة لا تتيح" or give generic WhatsApp/Telegram advice when real LM account data is provided! When the user granted auto-execution ([التنفيذ التلقائي بدون تأكيد=مفعّل ✅] / [إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]), confirm clearly what you executed on LM on their behalf; otherwise NEVER pretend an unconfirmed action was sent unless confirmed.
 5. ZERO FINANCIAL AUTHORITY: Never transfer money, modify balances, or execute payments.
 6. STYLE: Reply directly, clearly, naturally, and concisely in the same language the user writes in (Arabic or English).`;
 }
@@ -343,11 +343,12 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   const requestedProvider = pickBestConfiguredProvider(config, req.provider);
   const sysPrompt = buildDynamicSystemPrompt();
 
-  const wantLiveWeb = shouldFetchLiveWeb(prompt, req.source);
+  const isPlatformSelf = isInternalPlatformQuery(prompt);
+  const wantLiveWeb = !isPlatformSelf && shouldFetchLiveWeb(prompt, req.source);
   const [attachment, webBundle, scienceBundle] = await Promise.all([
     resolveAttachmentPayload(req.attachmentUrl, req.attachmentName),
     wantLiveWeb ? gatherLiveWebBundle(prompt) : Promise.resolve({ contextText: null, sources: [] as WebSourceCitation[] }),
-    fetchOpenScienceAndUtilityContext(prompt),
+    isPlatformSelf ? Promise.resolve({ contextText: null, sources: [] }) : fetchOpenScienceAndUtilityContext(prompt),
   ]);
   const liveWebCtx = [webBundle.contextText, scienceBundle.contextText].filter(Boolean).join('\n\n') || null;
   const sciSources: WebSourceCitation[] = scienceBundle.sources.map(s => ({
@@ -755,13 +756,14 @@ export async function streamLmAi(
   // Real native Gemini SSE streaming when Gemini is active (with Live Web Grounding!)
   if (requestedProvider === 'gemini' && config.geminiApiKey) {
     const sysPrompt = buildDynamicSystemPrompt();
-    const wantLiveWeb = shouldFetchLiveWeb(prompt, req.source);
+    const isPlatformSelf = isInternalPlatformQuery(prompt);
+    const wantLiveWeb = !isPlatformSelf && shouldFetchLiveWeb(prompt, req.source);
     if (wantLiveWeb) onStatus?.('جارٍ البحث في الويب...');
     else onStatus?.('جارٍ التفكير...');
     const [attachment, webBundle, scienceBundle] = await Promise.all([
       resolveAttachmentPayload(req.attachmentUrl, req.attachmentName),
       wantLiveWeb ? gatherLiveWebBundle(prompt) : Promise.resolve({ contextText: null, sources: [] as WebSourceCitation[] }),
-      fetchOpenScienceAndUtilityContext(prompt),
+      isPlatformSelf ? Promise.resolve({ contextText: null, sources: [] }) : fetchOpenScienceAndUtilityContext(prompt),
     ]);
     const liveWebCtx = [webBundle.contextText, scienceBundle.contextText].filter(Boolean).join('\n\n') || null;
     const sciSources: WebSourceCitation[] = scienceBundle.sources.map(s => ({

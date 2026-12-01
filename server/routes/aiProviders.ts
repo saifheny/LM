@@ -6,7 +6,7 @@ import { runLmAi, streamLmAi } from '../aiGateway.ts';
 import {
   executeScopedAction,
   getAiPermissions,
-  runPlatformToolPrepass,
+  runSmartPlatformPrepassAsync,
   updateAiPermissions,
   type PendingAiAction,
 } from '../aiTools.ts';
@@ -85,7 +85,7 @@ export function createAiProvidersRouter(): Router {
     const actorUserId = req.authUserId || '';
     const prepass =
       actorUserId && actorUserId !== 'lm_ai'
-        ? runPlatformToolPrepass(actorUserId, effectivePrompt)
+        ? await runSmartPlatformPrepassAsync(actorUserId, effectivePrompt)
         : null;
 
     const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
@@ -198,7 +198,7 @@ export function createAiProvidersRouter(): Router {
       const actorUserId = req.authUserId || '';
       const prepass =
         actorUserId && actorUserId !== 'lm_ai'
-          ? runPlatformToolPrepass(actorUserId, effectivePrompt)
+          ? await runSmartPlatformPrepassAsync(actorUserId, effectivePrompt)
           : null;
 
       const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);

@@ -51,7 +51,17 @@ interface AiSourceCitation {
 
 interface PendingAiAction {
   id: string;
-  tool: 'send_dm' | 'comment_post' | 'publish_post' | 'control_agents';
+  tool:
+    | 'send_dm'
+    | 'comment_post'
+    | 'publish_post'
+    | 'react_post'
+    | 'follow_user'
+    | 'unfollow_user'
+    | 'block_user'
+    | 'unblock_user'
+    | 'delete_post'
+    | 'control_agents';
   title: string;
   description: string;
   targetLabel: string;
@@ -1263,7 +1273,7 @@ export function AiView({ user, lang }: AiViewProps) {
       )}
 
       {/* Main ChatGPT / Gemini Open Conversation Stage */}
-      <div className="flex-1 overflow-y-auto px-4 pt-20 pb-36 md:pb-40 relative z-10">
+      <div className="flex-1 overflow-y-auto px-4 pt-20 pb-44 md:pb-52 relative z-10">
         <div className="max-w-[740px] mx-auto min-h-full flex flex-col">
           {turns.length === 0 ? (
             <div className="my-auto flex flex-col items-center text-center space-y-5 px-2 sm:px-4 w-full">

@@ -17,7 +17,7 @@ import {
   isAgentBlockingUser,
   recordAgentInteractionOutcome,
 } from '../autonomousAgents.ts';
-import { runPlatformToolPrepass } from '../aiTools.ts';
+import { runSmartPlatformPrepassAsync } from '../aiTools.ts';
 import { analyzeSemantics } from '../semanticNlp.ts';
 import { broadcast } from '../services/realtime.ts';
 import { extractRequestToken, verifySessionToken } from '../authSecurity.ts';
@@ -917,7 +917,7 @@ export function createChatRouter(): Router {
       const authedActor = (req as { authUserId?: string }).authUserId;
       const prepass =
         !isClosingChat && authedActor
-          ? runPlatformToolPrepass(authedActor, cleanPrompt)
+          ? await runSmartPlatformPrepassAsync(authedActor, cleanPrompt)
           : null;
       const chatSharedCtx = isClosingChat
         ? '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف في جملة واحدة فقط ولا تكرر ردودًا سابقة.'

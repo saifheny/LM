@@ -20,11 +20,14 @@ const {
   spawnAutonomousAgent,
 } = await import('../server/autonomousAgents.ts');
 const {
+  buildFullUserPlatformSnapshot,
   executeScopedAction,
   runPlatformToolPrepass,
+  toolGetUserBlocksAndRelations,
   toolSearchMyChats,
   updateAiPermissions,
 } = await import('../server/aiTools.ts');
+const { isInternalPlatformQuery, shouldFetchLiveWeb } = await import('../server/webSearch.ts');
 
 describe('Autonomous Agents, Blocking, and Scoped AI Tools', () => {
   beforeAll(() => {
@@ -133,5 +136,56 @@ describe('Autonomous Agents, Blocking, and Scoped AI Tools', () => {
     updateAiPermissions('u_test_a', { autoExecuteActions: true });
     const autoPre = runPlatformToolPrepass('u_test_a', 'أنشئ 1 شخصية ذكية تهتم بالموسيقى');
     expect(autoPre.autoExecutedSummaries.length).toBeGreaterThan(0);
+  });
+
+  it('exposes real user_blocks & account snapshot, skips external web search, and respects human block boundaries', () => {
+    const q = 'ممكن تقولي مين اللي عملي حظر في الدردشة عندي في الخاص؟';
+    expect(isInternalPlatformQuery(q)).toBe(true);
+    expect(shouldFetchLiveWeb(q, 'ai_tab')).toBe(false);
+
+    // Human user u_test_c blocks u_test_a
+    db.prepare('INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)').run('u_test_c', 'u_test_a');
+    // AI character spawned & blocks u_test_a
+    const aiAgent = spawnAutonomousAgent({ temperament: 'sarcastic' });
+    recordAgentInteractionOutcome({
+      agentId: aiAgent.id,
+      targetUserId: 'u_test_a',
+      abuse: 'severe',
+      temperament: 'sarcastic',
+    });
+
+    const blocks = toolGetUserBlocksAndRelations('u_test_a');
+    expect(blocks.blockedByList.length).toBeGreaterThanOrEqual(2);
+    expect(blocks.summaryText).toContain('سارة تست');
+    expect(blocks.summaryText).toContain(aiAgent.displayName);
+
+    const snapshot = buildFullUserPlatformSnapshot('u_test_a');
+    expect(snapshot).toContain('أحمد تست');
+    expect(snapshot).toContain(aiAgent.displayName);
+
+    // Cannot bypass human blocker u_test_c, CAN mediate AI character block when allowAgentControl=1
+    updateAiPermissions('u_test_a', { allowAgentControl: true });
+    const humanUnblock = executeScopedAction('u_test_a', {
+      id: 'act_h',
+      tool: 'unblock_user',
+      title: 'فك الحظر',
+      description: 'unblock human',
+      targetLabel: 'سارة تست',
+      previewText: 'فك',
+      params: { targetUserId: 'u_test_c' },
+    });
+    expect(humanUnblock.ok).toBe(false);
+
+    const aiUnblock = executeScopedAction('u_test_a', {
+      id: 'act_ai',
+      tool: 'unblock_user',
+      title: 'فك الحظر',
+      description: 'unblock ai',
+      targetLabel: aiAgent.displayName,
+      previewText: 'فك',
+      params: { targetUserId: aiAgent.id },
+    });
+    expect(aiUnblock.ok).toBe(true);
+    expect(isAgentBlockingUser(aiAgent.id, 'u_test_a')).toBe(false);
   });
 });

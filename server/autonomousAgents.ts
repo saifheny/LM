@@ -101,10 +101,10 @@ export function ensureAgentProfile(userId: string): AgentProfileRow {
 
   let hash = 0;
   for (let i = 0; i < userId.length; i++) hash = (hash * 31 + userId.charCodeAt(i)) >>> 0;
-  const temp = TEMPERAMENT_KEYS[hash % TEMPERAMENT_KEYS.length];
+  const temp = TEMPERAMENT_KEYS[Math.abs(hash) % TEMPERAMENT_KEYS.length] || 'warm';
   const spec = TEMPERAMENT_GUIDES[temp];
   const moods = ['رايق', 'مشغول شوية', 'زهقان', 'مبسوط', 'متحمس', 'هادئ', 'مقريف شوية'];
-  const mood = moods[(hash >> 3) % moods.length];
+  const mood = moods[(hash >>> 3) % moods.length] || 'رايق';
 
   db.prepare(`
     INSERT OR IGNORE INTO agent_profiles (
