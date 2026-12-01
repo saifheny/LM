@@ -43,6 +43,7 @@ import {
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 
 interface AppShellProps {
   user: UserProfile;
@@ -470,6 +471,7 @@ export function AppShell({
   useBackLayer(accountOpen, 'shell_account', () => setAccountOpen(false));
   useBackLayer(searchOpen, 'shell_search', () => setSearchOpen(false));
   useBackLayer(notifsOpen, 'shell_notifs', () => setNotifsOpen(false));
+  useRelativeTimeTick(30_000);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1640,7 +1642,7 @@ export function AppShell({
                         </button>
                         <span className="text-[#C4C4CC]">{n.text}</span>
                       </div>
-                      <div className="mt-1 text-[10.5px] text-[#7A7A85]">{n.createdAt}</div>
+                      <div className="mt-1 text-[10.5px] text-[#7A7A85]">{formatRelativeTime(n.createdAt, lang)}</div>
                     </div>
                     {!n.isRead && <span className="mt-1.5 w-2 h-2 rounded-full bg-gradient-to-tr from-[#EF4444] to-[#F97316] shrink-0" />}
                   </div>

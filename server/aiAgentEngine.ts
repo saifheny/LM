@@ -1322,7 +1322,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
         try {
           const { runLmAi } = await import('./aiGateway.ts');
           const resAi = await runLmAi({
-            userId: chatTask.trigger_user_id || 'u_youssef',
+            userId: chatTask.trigger_user_id || 'lm_ai',
             prompt: companionPrompt,
             source: 'chat',
             explicitUserConsent: true,
@@ -1345,7 +1345,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
         }
         if (aiOut) {
           const aiMsgId = `m_${uuid().slice(0, 8)}`;
-          const aiNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+          const aiNow = new Date().toISOString();
           db.prepare(`
             INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
             VALUES (?, ?, 'lm_ai', ?, 'ai_reply', 'companion_delayed', ?)
@@ -1472,10 +1472,11 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
         if (pChk?.parent_id) effectiveParentId = pChk.parent_id;
       }
 
+      const commentIso = new Date().toISOString();
       db.prepare(`
         INSERT INTO post_comments (id, post_id, user_id, parent_id, content, ai_summoned, created_at)
-        VALUES (?, ?, ?, ?, ?, 0, 'الآن')
-      `).run(cid, task.target_id, aiChar.id, effectiveParentId, gen.text);
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+      `).run(cid, task.target_id, aiChar.id, effectiveParentId, gen.text, commentIso);
       db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(task.target_id);
 
       // Notify human author of comment or post cleanly
@@ -1483,8 +1484,8 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
         const nid = `n_${uuid().slice(0, 8)}`;
         db.prepare(`
           INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
-          VALUES (?, ?, ?, 'comment', ?, 'social', ?, 'الآن')
-        `).run(nid, task.trigger_user_id, aiChar.id, `ردّ عليك: ${gen.text.slice(0, 42)}`, task.target_id);
+          VALUES (?, ?, ?, 'comment', ?, 'social', ?, ?)
+        `).run(nid, task.trigger_user_id, aiChar.id, `ردّ عليك: ${gen.text.slice(0, 42)}`, task.target_id, commentIso);
         broadcastFn?.('notification', { userId: task.trigger_user_id, actorId: aiChar.id, type: 'comment' });
       }
       broadcastFn?.('social:new_post', { id: task.target_id });
@@ -1514,7 +1515,7 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
           'هدوء غريب في الشات، طمنونا أخباركم إيه',
         ];
         const msgId = `m_idle_${uuid().slice(0, 7)}`;
-        const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        const nowStr = new Date().toISOString();
         const line = idlePhrases[Math.floor(Math.random() * idlePhrases.length)];
         db.prepare(`
           INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)

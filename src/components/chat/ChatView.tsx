@@ -55,6 +55,7 @@ import { MessageListSkeleton } from '../shared/EmptyState2026';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatChatDateDivider, formatChatListTime, formatClockTime, formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 
 function Pin2026Icon({ active = false, size = 15 }: { active?: boolean; size?: number }) {
   return (
@@ -336,6 +337,7 @@ export function ChatView({
   const [chatToast, setChatToast] = useState<string>('');
 
   // Swipe-to-Reply & Double-Tap Quick React Gesture Refs
+  useRelativeTimeTick(30_000);
   const [swipeReplyState, setSwipeReplyState] = useState<{ msgId: string; offset: number } | null>(null);
   const swipeTouchRef = useRef<{ msgId: string; startX: number; startY: number; active: boolean; offset: number } | null>(null);
   const bubbleHoldTimerRef = useRef<number | null>(null);
@@ -1219,7 +1221,7 @@ export function ChatView({
     setInvokeAiMode(false);
 
     // 1. Optimistically render the user's message IMMEDIATELY (0ms feedback!)
-    const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const nowStr = new Date().toISOString();
     const tempId = `tmp_${Date.now()}`;
     const optimisticMsg: ChatMessageItem = {
       id: tempId,
@@ -1332,7 +1334,7 @@ export function ChatView({
     setInvokeAiMode(false);
 
     // 1. Instant 0ms optimistic voice message in chat while upload & AI process!
-    const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const nowStr = new Date().toISOString();
     const tempId = `tmp_v_${Date.now()}`;
     const localAudioUrl = URL.createObjectURL(file);
     const optimisticVoiceMsg: ChatMessageItem = {
@@ -1578,7 +1580,7 @@ export function ChatView({
                       <div className="text-[11px] text-[#8E8E93] flex items-center gap-1.5 truncate mt-0.5">
                         <span>{call.hostName}</span>
                         <span>·</span>
-                        <span className="font-mono-num">{call.createdAt}</span>
+                        <span className="font-mono-num">{formatRelativeTime(call.createdAt, lang)}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1698,7 +1700,7 @@ export function ChatView({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10.5px] text-[#7A7A85] font-mono-num shrink-0">{conv.lastMessageAt}</span>
+                      <span className="text-[10.5px] text-[#7A7A85] font-mono-num shrink-0">{formatChatListTime(conv.lastMessageAt, lang)}</span>
                     </div>
                     <div className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="text-xs text-[#8E8E93] truncate">{conv.lastMessage || conv.description}</span>
@@ -1839,7 +1841,7 @@ export function ChatView({
                           <div className="text-[11px] font-semibold text-[#25F4EE] truncate">{m.displayName}</div>
                           <div className="text-xs text-white/90 truncate">{m.transcript || m.content}</div>
                         </div>
-                        <span className="text-[10px] font-mono-num text-[#7A7A85] shrink-0">{m.createdAt}</span>
+                        <span className="text-[10px] font-mono-num text-[#7A7A85] shrink-0">{formatClockTime(m.createdAt, lang)}</span>
                       </button>
                     ))
                   )}
@@ -2098,14 +2100,7 @@ export function ChatView({
             const swipePct = Math.min(1, Math.abs(swipeDx) / 42);
 
             // Telegram Date Divider Label + Consecutive Same-Sender Grouping
-            const getDateBucket = (raw?: string) => {
-              const s = (raw || '').trim();
-              if (!s || /^\d{1,2}:\d{2}/.test(s) || s === 'الآن' || s.includes('منذ')) {
-                return lang === 'en' ? 'Today' : 'اليوم';
-              }
-              const datePart = s.split(' ')[0];
-              return datePart || (lang === 'en' ? 'Today' : 'اليوم');
-            };
+            const getDateBucket = (raw?: string) => formatChatDateDivider(raw, lang);
             const curDateBucket = getDateBucket(msg.createdAt);
             const prevMsg = idx > 0 ? messages[idx - 1] : null;
             const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
@@ -2315,7 +2310,7 @@ export function ChatView({
                                   </div>
                                 </div>
                                 <div className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95 shrink-0">
-                                  <span>{msg.createdAt}</span>
+                                  <span>{formatClockTime(msg.createdAt, lang)}</span>
                                   {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
                                 </div>
                               </div>
@@ -2340,7 +2335,7 @@ export function ChatView({
                                 className="w-full max-h-[360px] object-contain bg-black block"
                               />
                               <div className="pointer-events-none absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95">
-                                <span>{msg.createdAt}</span>
+                                <span>{formatClockTime(msg.createdAt, lang)}</span>
                                 {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
                               </div>
                             </div>
@@ -2388,7 +2383,7 @@ export function ChatView({
                                 onSelect={idx => setChatLightbox({ urls: imgUrls, idx })}
                                 overlayBadge={
                                   <div className="pointer-events-none absolute bottom-2 end-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95">
-                                    <span>{msg.createdAt}</span>
+                                    <span>{formatClockTime(msg.createdAt, lang)}</span>
                                     {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
                                   </div>
                                 }
@@ -2450,7 +2445,7 @@ export function ChatView({
                                 setFloatingVoice({
                                   msgId: msg.id,
                                   senderLabel: isMine ? (lang === 'en' ? 'You' : 'أنت') : msg.displayName,
-                                  timeLabel: msg.createdAt,
+                                  timeLabel: formatClockTime(msg.createdAt, lang),
                                   playing: true,
                                   speed: el.playbackRate || 1,
                                   progressPct: 0,
@@ -2463,7 +2458,7 @@ export function ChatView({
                               }`}
                             >
                               {msg.isEdited && <span>معدّلة ·</span>}
-                              <span>{msg.createdAt}</span>
+                              <span>{formatClockTime(msg.createdAt, lang)}</span>
                               {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
                             </div>
                           </div>
@@ -2593,7 +2588,7 @@ export function ChatView({
                           }`}
                         >
                           {msg.isEdited && <span>معدّلة ·</span>}
-                          <span>{msg.createdAt}</span>
+                          <span>{formatClockTime(msg.createdAt, lang)}</span>
                           {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#E0F2FE]" strokeWidth={2.2} />}
                         </div>
                       </div>
@@ -2988,7 +2983,7 @@ export function ChatView({
               </div>
               <div className={`mt-1 text-[10.5px] font-mono-num text-end ${isMineCtx ? 'text-white/80' : 'text-[#8E8E93]'}`}>
                 {contextMsg.isEdited && 'معدّلة · '}
-                {contextMsg.createdAt}
+                {formatClockTime(contextMsg.createdAt, lang)}
               </div>
             </div>
 
@@ -3648,7 +3643,7 @@ export function ChatView({
                                 {embed!.url}
                               </div>
                               <div className="text-[10.5px] text-[#8E8E93] mt-0.5">
-                                {msg.displayName} · {msg.createdAt}
+                                {msg.displayName} · {formatChatListTime(msg.createdAt, lang)}
                               </div>
                             </a>
                           ))}

@@ -38,6 +38,7 @@ import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 import { useBackLayer } from '../../context/LayoutContext';
 
 interface ProfileViewProps {
@@ -75,6 +76,7 @@ export function ProfileView({
   onOpenVideo,
   onOpenVideos,
 }: ProfileViewProps) {
+  useRelativeTimeTick(30_000);
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isFriend, setIsFriend] = useState(false);
@@ -898,7 +900,7 @@ export function ProfileView({
                       )}
                       <span className="font-semibold text-white group-hover:underline">{post.displayName}</span>
                       {post.verified && <VerifiedIcon />}
-                      <span>· {post.createdAt}</span>
+                      <span>· {formatRelativeTime(post.createdAt, lang)}</span>
                       {post.isEdited && (
                         <span className="text-[10.5px] text-[#FBBF24]/80">
                           {lang === 'en' ? '(edited)' : '(معدّل)'}
@@ -1012,7 +1014,7 @@ export function ProfileView({
                             <span className="font-semibold text-white truncate">{qp.displayName}</span>
                             {qp.verified && <VerifiedIcon />}
                             <span className="text-[#697C93]">·</span>
-                            <span className="text-[10.5px] text-[#8DA2BC] shrink-0">{qp.createdAt}</span>
+                            <span className="text-[10.5px] text-[#8DA2BC] shrink-0">{formatRelativeTime(qp.createdAt, lang)}</span>
                           </div>
                           {qp.content && (
                             <p className="text-xs text-[#D7E3F0] leading-relaxed line-clamp-3">{qp.content}</p>
@@ -1190,7 +1192,7 @@ export function ProfileView({
                     <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={28} />
                     <span className="font-semibold text-white">{post.displayName}</span>
                     {post.verified && <VerifiedIcon />}
-                    <span className="text-[#8E8E93] font-mono-num">{post.createdAt}</span>
+                    <span className="text-[#8E8E93] font-mono-num">{formatRelativeTime(post.createdAt, lang)}</span>
                   </div>
                   {post.content && (
                     <div className="text-[14px] text-[#E4E4E7] leading-relaxed line-clamp-4">
@@ -1252,7 +1254,7 @@ export function ProfileView({
                                   <span>{post.displayName}</span>
                                   {post.verified && <VerifiedIcon />}
                                 </div>
-                                <div className="text-[10.5px] text-[#7A7A85]">{post.createdAt}</div>
+                                <div className="text-[10.5px] text-[#7A7A85]">{formatRelativeTime(post.createdAt, lang)}</div>
                               </div>
                             </button>
                             <button

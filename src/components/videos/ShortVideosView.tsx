@@ -55,6 +55,7 @@ import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 
 const PULSE_TRANSLATE_LANGS = TRANSLATE_SHEET_LANGUAGES.map(l => ({ code: l.code, label: l.native }));
 
@@ -198,6 +199,7 @@ export function ShortVideosView({
   const [expandedCaptions, setExpandedCaptions] = useState<Record<string, boolean>>({});
 
   // Rapid multi-tap burst + Long-Press 2x refs
+  useRelativeTimeTick(30_000);
   const [bursts, setBursts] = useState<TapBurstItem[]>([]);
   const comboRef = useRef({ count: 0, lastMs: 0 });
   const singleTapTimerRef = useRef<number | null>(null);
@@ -873,7 +875,7 @@ export function ShortVideosView({
       transcript: null,
       likesCount: 0,
       likedByMe: false,
-      createdAt: 'الآن',
+      createdAt: new Date().toISOString(),
     };
     setComments(prev => [...prev, tempComment]);
     if (rootParentId) {
@@ -938,7 +940,7 @@ export function ShortVideosView({
       transcript: liveTranscript || null,
       likesCount: 0,
       likedByMe: false,
-      createdAt: 'الآن',
+      createdAt: new Date().toISOString(),
     };
     setComments(prev => [...prev, tempComment]);
     if (rootParentId) {
@@ -1983,7 +1985,7 @@ export function ShortVideosView({
                           {c.verified && <VerifiedIcon />}
                           {c.isAi && <AiSummonBadge label="AI" compact />}
                           {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
-                          <span className="text-[#7A7A85]">{c.createdAt}</span>
+                          <span className="text-[#7A7A85]">{formatRelativeTime(c.createdAt, lang)}</span>
                           {c.isEdited && <span className="text-[10px] text-[#FBBF24]/80">(معدّل)</span>}
                         </div>
                         <SensitiveCommentShield
@@ -2196,7 +2198,7 @@ export function ShortVideosView({
                                 )}
                                 {rep.isAi && <AiSummonBadge label="AI" compact />}
                                 {!rep.isAi && rep.aiSummoned && <AiSummonBadge label="AI" compact />}
-                                <span className="text-[#7A7A85]">{rep.createdAt}</span>
+                                <span className="text-[#7A7A85]">{formatRelativeTime(rep.createdAt, lang)}</span>
                                 {rep.isEdited && <span className="text-[10px] text-[#FBBF24]/80">(معدّل)</span>}
                               </div>
                               <SensitiveCommentShield

@@ -86,7 +86,7 @@ export function initDatabase() {
       comments_count INTEGER DEFAULT 0,
       shares_count INTEGER DEFAULT 0,
       is_edited INTEGER DEFAULT 0,
-      created_at TEXT DEFAULT 'منذ 18 د',
+      created_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (user_id) REFERENCES users(id)
     );
 
@@ -134,7 +134,7 @@ export function initDatabase() {
       audio_duration_sec INTEGER DEFAULT 6,
       transcript TEXT,
       ai_summoned INTEGER DEFAULT 0,
-      created_at TEXT DEFAULT 'منذ 5 د',
+      created_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
     );
 
@@ -207,7 +207,7 @@ export function initDatabase() {
       likes_count INTEGER DEFAULT 0,
       liked_by_json TEXT DEFAULT '[]',
       is_edited INTEGER DEFAULT 0,
-      created_at TEXT DEFAULT 'منذ دقيقتين'
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS conversations (
@@ -225,7 +225,7 @@ export function initDatabase() {
       is_large_group INTEGER DEFAULT 0,
       is_encrypted INTEGER DEFAULT 1,
       ai_enabled INTEGER DEFAULT 0,
-      creator_id TEXT DEFAULT 'u_youssef',
+      creator_id TEXT,
       dm_key TEXT,
       peer_user_id TEXT,
       member_count INTEGER DEFAULT 2,
@@ -248,7 +248,7 @@ export function initDatabase() {
       reply_text TEXT,
       reactions_json TEXT DEFAULT '{}',
       ai_consent_ref TEXT,
-      created_at TEXT DEFAULT '10:42 م'
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS live_rooms (
@@ -333,7 +333,7 @@ export function initDatabase() {
       ref_tab TEXT DEFAULT 'social',
       ref_id TEXT,
       is_read INTEGER DEFAULT 0,
-      created_at TEXT DEFAULT 'الآن'
+      created_at TEXT DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS user_interactions (
@@ -529,6 +529,8 @@ function seedInitialData() {
   insertStory.run('s_3', 'u_nour', '/uploads/seed/story_2.jpg', 'تلوين الفيلم القصير الجديد');
   insertStory.run('s_4', 'u_karim', '/uploads/seed/story_3.jpg', 'لقطات من المكتب');
 
+  const minutesAgoIso = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString();
+
   const insertPost = db.prepare(`
     INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, poll_json, location, score, likes_count, comments_count, shares_count, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -538,14 +540,14 @@ function seedInitialData() {
     'p_1', 'u_nour', 'عام',
     'الغروب من فوق النيل النهاردة كان لوحة سينمائية هادية جدًا. لقطتين بدون أي فلاتر، إيه رأيكم في توازن الإضاءة؟',
     '/uploads/seed/post_cairo.jpg', JSON.stringify(['/uploads/seed/post_cairo.jpg', '/uploads/seed/post_nile.jpg']),
-    null, 'الزمالك، القاهرة', 1420, 1420, 3, 214, 'منذ 14 د'
+    null, 'الزمالك، القاهرة', 1420, 1420, 3, 214, minutesAgoIso(14)
   );
 
   insertPost.run(
     'p_2', 'u_mariam', 'عام',
     'خلصنا معايرة الصوت في الاستوديو.. البث المباشر شغال دلوقتي بجودة نقية وبدون أي تأخير.',
     '/uploads/seed/post_studio.jpg', JSON.stringify(['/uploads/seed/post_studio.jpg']),
-    null, 'الشيخ زايد', 984, 984, 2, 128, 'منذ 42 د'
+    null, 'الشيخ زايد', 984, 984, 2, 128, minutesAgoIso(42)
   );
 
   const poll1 = JSON.stringify({
@@ -560,28 +562,28 @@ function seedInitialData() {
   insertPost.run(
     'p_3', 'u_youssef', 'عام',
     'التجربة الأنظف دائمًا هي اللي بتسيب الصورة والمحتوى يتكلموا بدون زحمة عناصر حولهم.',
-    null, '[]', poll1, 'القاهرة', 815, 815, 2, 95, 'منذ ساعة'
+    null, '[]', poll1, 'القاهرة', 815, 815, 2, 95, minutesAgoIso(60)
   );
 
   insertPost.run(
     'p_4', 'u_karim', 'عام',
     'الجيل الجديد من معالجات الهواتف والذكاء الاصطناعي المحلي بيغير شكل التطبيقات بالكامل في 2026.',
     '/uploads/seed/post_tech1.jpg', JSON.stringify(['/uploads/seed/post_tech1.jpg', '/uploads/seed/post_tech2.jpg']),
-    null, 'نيويورك • القاهرة', 642, 642, 1, 88, 'منذ ساعتين'
+    null, 'نيويورك • القاهرة', 642, 642, 1, 88, minutesAgoIso(120)
   );
 
   const insertPostComment = db.prepare(`
     INSERT INTO post_comments (id, post_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertPostComment.run('pc_1', 'p_1', 'u_mariam', null, 'الكادر الثاني على النيل تحفة بجد، توزيع الظلال ممتاز.', null, 0, null, 'منذ 11 د');
-  insertPostComment.run('pc_2', 'p_1', 'u_nour', 'pc_1', '', '/uploads/seed/voice_note_1.wav', 6, 'شكرًا يا مريم! صورتها بعد الغروب بثماني دقائق بعدسة 35mm.', 'منذ 8 د');
-  insertPostComment.run('pc_3', 'p_1', 'u_karim', null, 'الألوان الطبيعية دايمًا بتكسب.', null, 0, null, 'منذ 5 د');
-  insertPostComment.run('pc_4', 'p_2', 'u_omar', null, 'العزل الصوتي الجديد فرق جدًا في وضوح الترددات.', null, 0, null, 'منذ 25 د');
-  insertPostComment.run('pc_5', 'p_2', 'u_youssef', null, 'منتظرين البث!', null, 0, null, 'منذ 15 د');
-  insertPostComment.run('pc_6', 'p_3', 'u_karim', null, 'البساطة والسرعة أهم من أي شيء.', null, 0, null, 'منذ 30 د');
-  insertPostComment.run('pc_7', 'p_3', 'u_mariam', null, 'متفقة تمامًا.', null, 0, null, 'منذ 18 د');
-  insertPostComment.run('pc_8', 'p_4', 'u_youssef', null, 'نقلة حقيقية في الأداء على الأجهزة.', null, 0, null, 'منذ ساعة');
+  insertPostComment.run('pc_1', 'p_1', 'u_mariam', null, 'الكادر الثاني على النيل تحفة بجد، توزيع الظلال ممتاز.', null, 0, null, minutesAgoIso(11));
+  insertPostComment.run('pc_2', 'p_1', 'u_nour', 'pc_1', '', '/uploads/seed/voice_note_1.wav', 6, 'شكرًا يا مريم! صورتها بعد الغروب بثماني دقائق بعدسة 35mm.', minutesAgoIso(8));
+  insertPostComment.run('pc_3', 'p_1', 'u_karim', null, 'الألوان الطبيعية دايمًا بتكسب.', null, 0, null, minutesAgoIso(5));
+  insertPostComment.run('pc_4', 'p_2', 'u_omar', null, 'العزل الصوتي الجديد فرق جدًا في وضوح الترددات.', null, 0, null, minutesAgoIso(25));
+  insertPostComment.run('pc_5', 'p_2', 'u_youssef', null, 'منتظرين البث!', null, 0, null, minutesAgoIso(15));
+  insertPostComment.run('pc_6', 'p_3', 'u_karim', null, 'البساطة والسرعة أهم من أي شيء.', null, 0, null, minutesAgoIso(30));
+  insertPostComment.run('pc_7', 'p_3', 'u_mariam', null, 'متفقة تمامًا.', null, 0, null, minutesAgoIso(18));
+  insertPostComment.run('pc_8', 'p_4', 'u_youssef', null, 'نقلة حقيقية في الأداء على الأجهزة.', null, 0, null, minutesAgoIso(60));
 
   const insertVideo = db.prepare(`
     INSERT INTO short_videos (
@@ -602,10 +604,10 @@ function seedInitialData() {
     INSERT INTO video_comments (id, video_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, likes_count, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertVidComment.run('vc_1', 'v_1', 'u_youssef', null, 'الكادر وتدريج الإضاءة في حتة تانية خالص', null, 0, null, 842, 'منذ 12 د');
-  insertVidComment.run('vc_2', 'v_1', 'u_mariam', 'vc_1', '', '/uploads/seed/voice_note_1.wav', 6, 'شكرًا جدًا يا يوسف! صورناها بعد الغروب بدقايق بإضاءة طبيعية بالكامل.', 219, 'منذ 9 د');
-  insertVidComment.run('vc_3', 'v_1', 'u_nour', 'vc_1', 'عدسة الـ 35mm فرقت جدًا في العمق هنا.', null, 0, null, 94, 'منذ 5 د');
-  insertVidComment.run('vc_4', 'v_1', 'u_karim', null, '', '/uploads/seed/voice_note_1.wav', 6, 'الموسيقى راكبة على حركة الكاميرا بالملي، مستوى عالمي.', 315, 'منذ 18 د');
+  insertVidComment.run('vc_1', 'v_1', 'u_youssef', null, 'الكادر وتدريج الإضاءة في حتة تانية خالص', null, 0, null, 842, minutesAgoIso(12));
+  insertVidComment.run('vc_2', 'v_1', 'u_mariam', 'vc_1', '', '/uploads/seed/voice_note_1.wav', 6, 'شكرًا جدًا يا يوسف! صورناها بعد الغروب بدقايق بإضاءة طبيعية بالكامل.', 219, minutesAgoIso(9));
+  insertVidComment.run('vc_3', 'v_1', 'u_nour', 'vc_1', 'عدسة الـ 35mm فرقت جدًا في العمق هنا.', null, 0, null, 94, minutesAgoIso(5));
+  insertVidComment.run('vc_4', 'v_1', 'u_karim', null, '', '/uploads/seed/voice_note_1.wav', 6, 'الموسيقى راكبة على حركة الكاميرا بالملي، مستوى عالمي.', 315, minutesAgoIso(18));
 
   const insertConv = db.prepare(`
     INSERT INTO conversations (
@@ -628,8 +630,8 @@ function seedInitialData() {
     INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, is_read, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertNotif.run('n_seed_1', 'u_youssef', 'u_mariam', 'message', 'أرسلت لك رسالة صوتية جديدة في الدردشة', 'chat', 'c_mariam', 0, 'منذ 5 د');
-  insertNotif.run('n_seed_2', 'u_youssef', 'u_karim', 'react', 'تفاعل مع منشورك الأخير في المجتمع', 'social', 'p_1', 0, 'منذ 14 د');
+  insertNotif.run('n_seed_1', 'u_youssef', 'u_mariam', 'message', 'أرسلت لك رسالة صوتية جديدة في الدردشة', 'chat', 'c_mariam', 0, minutesAgoIso(5));
+  insertNotif.run('n_seed_2', 'u_youssef', 'u_karim', 'react', 'تفاعل مع منشورك الأخير في المجتمع', 'social', 'p_1', 0, minutesAgoIso(14));
 
   const insertPostRx = db.prepare('INSERT OR REPLACE INTO post_reactions (post_id, user_id, reaction) VALUES (?, ?, ?)');
   insertPostRx.run('p_1', 'u_mariam', 'love');
@@ -648,14 +650,14 @@ function seedInitialData() {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  insertMsg.run('m_1', 'c_mariam', 'u_mariam', 'Just finished color grading the sunset frame — sending it to you now.', 'image', '/uploads/seed/post_cairo.jpg', null, 0, null, null, null, JSON.stringify({ heart: ['u_youssef'], fire: ['u_youssef', 'u_mariam'] }), '09:38 م');
-  insertMsg.run('m_2', 'c_mariam', 'u_youssef', 'الإضاءة وتفاصيل السما ممتازة، اعتمدي الزاوية دي للبرومو.', 'text', null, null, 0, 'm_1', 'مريم الشريف', 'Just finished color grading the sunset frame', JSON.stringify({ thumbs: ['u_mariam'] }), '09:40 م');
-  insertMsg.run('m_3', 'c_mariam', 'u_mariam', 'رسالة صوتية', 'audio', '/uploads/seed/voice_note_1.wav', 'كل حاجة جاهزة تمامًا، المايك والكاميرا اتظبطوا وهنطلع في الميعاد بالثانية.', 0, null, null, null, JSON.stringify({ zap: ['u_youssef'] }), '09:42 م');
-  insertMsg.run('m_4', 'c_mariam', 'u_mariam', 'رسالة فيديو دائرية', 'video_note', '/uploads/seed/reel2.mp4', null, 0, null, null, null, JSON.stringify({ fire: ['u_youssef'] }), '09:44 م');
+  insertMsg.run('m_1', 'c_mariam', 'u_mariam', 'Just finished color grading the sunset frame — sending it to you now.', 'image', '/uploads/seed/post_cairo.jpg', null, 0, null, null, null, JSON.stringify({ heart: ['u_youssef'], fire: ['u_youssef', 'u_mariam'] }), minutesAgoIso(32));
+  insertMsg.run('m_2', 'c_mariam', 'u_youssef', 'الإضاءة وتفاصيل السما ممتازة، اعتمدي الزاوية دي للبرومو.', 'text', null, null, 0, 'm_1', 'مريم الشريف', 'Just finished color grading the sunset frame', JSON.stringify({ thumbs: ['u_mariam'] }), minutesAgoIso(30));
+  insertMsg.run('m_3', 'c_mariam', 'u_mariam', 'رسالة صوتية', 'audio', '/uploads/seed/voice_note_1.wav', 'كل حاجة جاهزة تمامًا، المايك والكاميرا اتظبطوا وهنطلع في الميعاد بالثانية.', 0, null, null, null, JSON.stringify({ zap: ['u_youssef'] }), minutesAgoIso(28));
+  insertMsg.run('m_4', 'c_mariam', 'u_mariam', 'رسالة فيديو دائرية', 'video_note', '/uploads/seed/reel2.mp4', null, 0, null, null, null, JSON.stringify({ fire: ['u_youssef'] }), minutesAgoIso(26));
 
-  insertMsg.run('m_5', 'c_karim', 'u_karim', 'Hey! Just finished testing the new release in New York — performance feels super fast and clean. Are we ready for tonight?', 'text', null, null, 0, null, null, null, JSON.stringify({ zap: ['u_youssef'], hundred: ['u_karim'] }), '08:16 م');
-  insertMsg.run('m_6', 'c_nour', 'u_nour', 'بعتلك النسخة النهائية من المونتاج، قول لي رأيك في الإيقاع.', 'text', null, null, 0, null, null, null, '{}', '07:50 م');
-  insertMsg.run('m_7', 'c_founders', 'u_youssef', 'مساء النور جميعًا — شاركونا أحدث المشاريع المفتوحة اللي شغالين عليها الأسبوع ده.', 'text', null, null, 0, null, null, null, JSON.stringify({ fire: ['u_mariam', 'u_karim'], heart: ['u_nour'] }), '06:30 م');
+  insertMsg.run('m_5', 'c_karim', 'u_karim', 'Hey! Just finished testing the new release in New York — performance feels super fast and clean. Are we ready for tonight?', 'text', null, null, 0, null, null, null, JSON.stringify({ zap: ['u_youssef'], hundred: ['u_karim'] }), minutesAgoIso(55));
+  insertMsg.run('m_6', 'c_nour', 'u_nour', 'بعتلك النسخة النهائية من المونتاج، قول لي رأيك في الإيقاع.', 'text', null, null, 0, null, null, null, '{}', minutesAgoIso(85));
+  insertMsg.run('m_7', 'c_founders', 'u_youssef', 'مساء النور جميعًا — شاركونا أحدث المشاريع المفتوحة اللي شغالين عليها الأسبوع ده.', 'text', null, null, 0, null, null, null, JSON.stringify({ fire: ['u_mariam', 'u_karim'], heart: ['u_nour'] }), minutesAgoIso(140));
 
   const insertLive = db.prepare(`
     INSERT INTO live_rooms (id, host_id, title, category, video_url, scene_preset, viewers_count, highlights_enabled, cooldown_sec, platform_cut_pct, total_gifts_egp)

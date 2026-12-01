@@ -919,7 +919,7 @@ export function createAuthUsersRouter(): Router {
       refTab: String(r.ref_tab || 'social'),
       refId: r.ref_id ? String(r.ref_id) : null,
       isRead: Boolean(r.is_read),
-      createdAt: String(r.created_at || 'الآن'),
+      createdAt: String(r.created_at || new Date().toISOString()),
     }));
     const unreadCount = notifications.filter(n => !n.isRead).length;
     res.json({ ok: true, notifications, unreadCount });

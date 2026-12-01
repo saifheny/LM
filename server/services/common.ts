@@ -206,7 +206,7 @@ export function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string):
           audioUrl: r.audio_url ? String(r.audio_url) : null,
           audioDurationSec: Number(r.audio_duration_sec || 6),
           transcript: r.transcript ? String(r.transcript) : null,
-          createdAt: String(r.created_at || 'الآن'),
+          createdAt: String(r.created_at || new Date().toISOString()),
         };
       })
     );
@@ -252,8 +252,8 @@ export function createNotification(params: {
   const id = `n_${uuid().slice(0, 8)}`;
   db.prepare(`
     INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, is_read, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'الآن')
-  `).run(id, params.userId, params.actorId, params.type, params.text, params.refTab, params.refId || null);
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+  `).run(id, params.userId, params.actorId, params.type, params.text, params.refTab, params.refId || null, new Date().toISOString());
   const actor = db.prepare('SELECT display_name, avatar_initials, avatar_url FROM users WHERE id = ?').get(params.actorId) as
     | { display_name?: string; avatar_initials?: string; avatar_url?: string | null }
     | undefined;

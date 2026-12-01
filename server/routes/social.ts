@@ -235,7 +235,7 @@ export function createSocialRouter(): Router {
 
     const msgId = `m_${uuid().slice(0, 8)}`;
     const storyPreviewText = story.caption ? `رد على قصتك (${story.caption.slice(0, 40)})` : 'رد على قصتك';
-    const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = new Date().toISOString();
     db.prepare(`
       INSERT INTO messages (
         id, conversation_id, sender_id, content, msg_type, media_url, reply_sender, reply_text, created_at
@@ -276,8 +276,8 @@ export function createSocialRouter(): Router {
     const id = `st_${uuid().slice(0, 8)}`;
     db.prepare(`
       INSERT INTO stories (id, user_id, media_url, caption, created_at)
-      VALUES (?, ?, ?, ?, 'الآن')
-    `).run(id, userId, mediaUrl, (caption || '').trim());
+      VALUES (?, ?, ?, ?, ?)
+    `).run(id, userId, mediaUrl, (caption || '').trim(), new Date().toISOString());
     broadcast('story:new', { id, userId });
     res.json({ ok: true, id });
   });
@@ -446,7 +446,9 @@ export function createSocialRouter(): Router {
         comments: Number(r.comments_count || 0),
         shares: Number(r.shares_count || 0),
         recencyIndex: idx,
-        isOwnFresh: viewerId === String(r.user_id) && String(r.created_at) === 'الآن',
+        isOwnFresh:
+          viewerId === String(r.user_id) &&
+          (String(r.created_at) === 'الآن' || Date.now() - Date.parse(String(r.created_at || '')) < 3600_000),
       };
     });
 
@@ -511,7 +513,7 @@ export function createSocialRouter(): Router {
 
     db.prepare(`
       INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, score, likes_count, created_at)
-      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'الآن')
+      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
     `).run(
       id,
       userId,
@@ -522,7 +524,8 @@ export function createSocialRouter(): Router {
       finalMusicTitle,
       cleanMusicTranscript,
       validQuotedId,
-      pollJson
+      pollJson,
+      new Date().toISOString()
     );
 
     if (validQuotedId) {
@@ -993,7 +996,7 @@ export function createSocialRouter(): Router {
       Number(audioDurationSec || 5),
       cleanTranscript,
       shouldCallAi ? 1 : 0,
-      'الآن'
+      new Date().toISOString()
     );
     db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
 
@@ -1090,8 +1093,8 @@ export function createSocialRouter(): Router {
       const aiReplyParent = effectiveParentId || id;
       db.prepare(`
         INSERT INTO post_comments (id, post_id, user_id, parent_id, content, ai_summoned, created_at)
-        VALUES (?, ?, 'lm_ai', ?, ?, 0, 'الآن')
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply);
+        VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply, new Date().toISOString());
       db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
       aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
     }

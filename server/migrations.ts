@@ -83,6 +83,40 @@ export const DB_INDEX_STATEMENTS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_ai_pending_actions_conv ON ai_pending_actions(conv_id, status);',
 ];
 
+export function parseLegacyTimestampToIso(raw: unknown, fallbackOffsetMin = 5): string {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s)) return `${s.replace(' ', 'T')}Z`;
+
+  const now = Date.now();
+  if (!s || s === 'الآن') return new Date(now).toISOString();
+  if (s.includes('دقيقتين')) return new Date(now - 2 * 60_000).toISOString();
+  if (s.includes('دقيقة')) return new Date(now - 1 * 60_000).toISOString();
+  if (s.includes('ساعتين')) return new Date(now - 120 * 60_000).toISOString();
+  if (s.includes('ساعة')) return new Date(now - 60 * 60_000).toISOString();
+
+  const minMatch = s.match(/(\d+)\s*(?:د|دقائق|دقيقة)/);
+  if (minMatch) return new Date(now - Number(minMatch[1]) * 60_000).toISOString();
+
+  const hrMatch = s.match(/(\d+)\s*(?:س|ساعات|ساعة)/);
+  if (hrMatch) return new Date(now - Number(hrMatch[1]) * 3600_000).toISOString();
+
+  const clockMatch = s.match(/^(\d{1,2}):(\d{2})\s*([صم]|AM|PM)?$/i);
+  if (clockMatch) {
+    let hh = Number(clockMatch[1]);
+    const mm = Number(clockMatch[2]);
+    const mer = (clockMatch[3] || '').toLowerCase();
+    if ((mer === 'م' || mer === 'pm') && hh < 12) hh += 12;
+    if ((mer === 'ص' || mer === 'am') && hh === 12) hh = 0;
+    const d = new Date(now);
+    d.setHours(hh, mm, 0, 0);
+    if (d.getTime() > now) d.setDate(d.getDate() - 1);
+    return d.toISOString();
+  }
+
+  return new Date(now - fallbackOffsetMin * 60_000).toISOString();
+}
+
 export const MIGRATIONS: DbMigration[] = [
   {
     version: 1,
@@ -133,6 +167,89 @@ export const MIGRATIONS: DbMigration[] = [
     name: 'query_planner_analyze',
     up: database => {
       database.exec('ANALYZE;');
+    },
+  },
+  {
+    version: 4,
+    name: 'normalize_legacy_timestamps',
+    up: database => {
+      const tablesWithCreatedAt = [
+        'posts',
+        'post_comments',
+        'video_comments',
+        'stories',
+        'notifications',
+        'messages',
+        'call_logs',
+        'short_videos',
+        'ai_messages',
+      ];
+      for (const tbl of tablesWithCreatedAt) {
+        const safeTbl = assertSafeIdent(tbl);
+        const rows = database
+          .prepare(`SELECT rowid, created_at FROM "${safeTbl}" WHERE created_at IS NULL OR created_at NOT LIKE '____-__-__%'`)
+          .all() as Array<{ rowid: number; created_at?: string | null }>;
+        if (rows.length === 0) continue;
+        const upd = database.prepare(`UPDATE "${safeTbl}" SET created_at = ? WHERE rowid = ?`);
+        rows.forEach((r, idx) => {
+          upd.run(parseLegacyTimestampToIso(r.created_at, Math.max(1, rows.length - idx)), r.rowid);
+        });
+      }
+    },
+  },
+  {
+    version: 5,
+    name: 'remove_conversations_hardcoded_creator_default',
+    up: database => {
+      const schemaRow = database
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'conversations'")
+        .get() as { sql?: string } | undefined;
+      if (!schemaRow?.sql || !schemaRow.sql.includes('u_youssef')) return;
+
+      database.exec(`
+        CREATE TABLE conversations_v5 (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          folder TEXT DEFAULT 'personal',
+          title TEXT NOT NULL,
+          description TEXT DEFAULT '',
+          avatar_color TEXT DEFAULT '#27272A',
+          avatar_url TEXT,
+          online_text TEXT DEFAULT 'متصل الآن',
+          pinned_message TEXT,
+          is_pinned INTEGER DEFAULT 0,
+          unread_count INTEGER DEFAULT 0,
+          is_large_group INTEGER DEFAULT 0,
+          is_encrypted INTEGER DEFAULT 1,
+          ai_enabled INTEGER DEFAULT 0,
+          creator_id TEXT,
+          dm_key TEXT,
+          peer_user_id TEXT,
+          member_count INTEGER DEFAULT 2,
+          max_members INTEGER DEFAULT 1000,
+          ai_companion_requested_by TEXT,
+          ai_companion_status TEXT DEFAULT 'off',
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        INSERT INTO conversations_v5 (
+          id, type, folder, title, description, avatar_color, avatar_url,
+          online_text, pinned_message, is_pinned, unread_count, is_large_group,
+          is_encrypted, ai_enabled, creator_id, dm_key, peer_user_id,
+          member_count, max_members, ai_companion_requested_by, ai_companion_status, created_at
+        )
+        SELECT
+          id, type, folder, title, description, avatar_color, avatar_url,
+          online_text, pinned_message, is_pinned, unread_count, is_large_group,
+          is_encrypted, ai_enabled, creator_id, dm_key, peer_user_id,
+          member_count, COALESCE(max_members, 1000), ai_companion_requested_by, COALESCE(ai_companion_status, 'off'), created_at
+        FROM conversations;
+
+        DROP TABLE conversations;
+        ALTER TABLE conversations_v5 RENAME TO conversations;
+        CREATE INDEX IF NOT EXISTS idx_conversations_dm_key ON conversations(dm_key);
+        CREATE INDEX IF NOT EXISTS idx_conversations_type ON conversations(type);
+      `);
     },
   },
 ];

@@ -66,6 +66,7 @@ import { TranslateSheetModal, TRANSLATE_SHEET_LANGUAGES } from '../shared/Transl
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 
 const COMMENT_TRANSLATE_LANGS = TRANSLATE_SHEET_LANGUAGES.map(l => ({ code: l.code, label: l.native }));
 
@@ -132,7 +133,7 @@ function renderRecursiveQuotedCard(
         <span className="font-semibold text-white truncate">{quoted.displayName}</span>
         {quoted.verified && <VerifiedIcon />}
         <span className="text-[#585860]">·</span>
-        <span className="text-[10.5px] text-[#7A7A85] shrink-0">{quoted.createdAt}</span>
+        <span className="text-[10.5px] text-[#7A7A85] shrink-0">{formatRelativeTime(quoted.createdAt, lang)}</span>
       </div>
 
       {quoted.content && (
@@ -179,6 +180,7 @@ export function SocialView({
   onOpenVideosWithAudio,
   onShare,
 }: SocialViewProps) {
+  useRelativeTimeTick(30_000);
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [editingPostText, setEditingPostText] = useState('');
@@ -1471,7 +1473,7 @@ export function SocialView({
       audioUrl: null,
       audioDurationSec: 0,
       transcript: null,
-      createdAt: 'الآن',
+      createdAt: new Date().toISOString(),
     };
     setCommentsByPost(prev => ({ ...prev, [postId]: [...(prev[postId] || []), tempComment] }));
     if (rootParentId) {
@@ -1540,7 +1542,7 @@ export function SocialView({
       audioUrl: localAudioUrl,
       audioDurationSec: durationSec,
       transcript: liveTranscript || null,
-      createdAt: 'الآن',
+      createdAt: new Date().toISOString(),
     };
     setCommentsByPost(prev => ({ ...prev, [postId]: [...(prev[postId] || []), tempComment] }));
     if (rootParentId) {
@@ -2079,7 +2081,7 @@ export function SocialView({
                         {post.verified && <VerifiedIcon />}
                         
                         <span className="text-[#585860]">·</span>
-                        <span className="text-xs text-[#7A7A85]">{post.createdAt}</span>
+                        <span className="text-xs text-[#7A7A85]">{formatRelativeTime(post.createdAt, lang)}</span>
                         {post.isEdited && <span className="text-[10.5px] text-[#7A7A85]">(معدّل)</span>}
                       </div>
 
@@ -2508,7 +2510,7 @@ export function SocialView({
                                   {pc.displayName}
                                 </span>
                                 {pc.isAi && <AiSummonBadge label="AI" compact />}
-                                <span className="text-[10px] text-[#7A7A85]">· {pc.createdAt}</span>
+                                <span className="text-[10px] text-[#7A7A85]">· {formatRelativeTime(pc.createdAt, lang)}</span>
                               </div>
                               <div className="text-[12.5px] text-[#D4D4D8] truncate">
                                 {pc.audioUrl ? (pc.transcript || '🎤 رسالة صوتية') : pc.content}
@@ -2567,7 +2569,7 @@ export function SocialView({
                                     {c.verified && <VerifiedIcon />}
                                     {c.isAi && <AiSummonBadge label="AI" compact />}
                                     {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
-                                    <span className="text-[#7A7A85]">· {c.createdAt}{c.isEdited ? ' (معدّل)' : ''}</span>
+                                    <span className="text-[#7A7A85]">· {formatRelativeTime(c.createdAt, lang)}{c.isEdited ? ' (معدّل)' : ''}</span>
                                   </div>
 
                                   <SensitiveCommentShield
@@ -2780,7 +2782,7 @@ export function SocialView({
                                           )}
                                           {rep.isAi && <AiSummonBadge label="AI" compact />}
                                           {!rep.isAi && rep.aiSummoned && <AiSummonBadge label="AI" compact />}
-                                          <span className="text-[#7A7A85]">· {rep.createdAt}</span>
+                                          <span className="text-[#7A7A85]">· {formatRelativeTime(rep.createdAt, lang)}</span>
                                         </div>
 
                                         <SensitiveCommentShield
@@ -3170,7 +3172,7 @@ export function SocialView({
                               {dPost.verified && <VerifiedIcon />}
                             </div>
                             <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
-                              {dPost.createdAt}
+                              {formatRelativeTime(dPost.createdAt, lang)}
                             </div>
                           </div>
                         </button>
@@ -3422,7 +3424,7 @@ export function SocialView({
                                       {c.verified && <VerifiedIcon />}
                                       {c.isAi && <AiSummonBadge label="AI" compact />}
                                       {!c.isAi && c.aiSummoned && <AiSummonBadge label="AI" compact />}
-                                      <span className="text-[11px] text-[#A6A7B2]">· {c.createdAt}</span>
+                                      <span className="text-[11px] text-[#A6A7B2]">· {formatRelativeTime(c.createdAt, lang)}</span>
                                       {c.isEdited && <span className="text-[10px] text-[#A6A7B2]">(معدّل)</span>}
                                     </div>
 
@@ -3613,7 +3615,7 @@ export function SocialView({
                                                 <span className="font-bold text-white">{rep.displayName}</span>
                                                 {rep.verified && <VerifiedIcon />}
                                                 {rep.isAi && <AiSummonBadge label="AI" compact />}
-                                                <span className="text-[10.5px] text-[#A6A7B2]">· {rep.createdAt}</span>
+                                                <span className="text-[10.5px] text-[#A6A7B2]">· {formatRelativeTime(rep.createdAt, lang)}</span>
                                               </div>
                                               {rep.audioUrl ? (
                                                 <SmartVoicePill
@@ -4254,7 +4256,7 @@ export function SocialView({
                 <div className="text-start">
                   <div className="text-xs font-semibold text-white group-hover:underline">{activeStory.displayName}</div>
                   <div className="text-[10px] text-white/65">
-                    {activeStory.createdAt} {storyPaused ? '· متوقف مؤقتًا' : ''}
+                    {formatRelativeTime(activeStory.createdAt, lang)} {storyPaused ? '· متوقف مؤقتًا' : ''}
                   </div>
                 </div>
               </button>
@@ -4991,7 +4993,7 @@ export function SocialView({
                     {quotingPost.verified && <VerifiedIcon />}
                   </div>
                   <div className="text-[11.5px] text-[#8E8E93] font-mono-num truncate">
-                    {quotingPost.createdAt}
+                    {formatRelativeTime(quotingPost.createdAt, lang)}
                   </div>
                 </div>
               </div>
@@ -5471,7 +5473,7 @@ export function SocialView({
                           <UserAvatar initials={hp.avatarInitials} avatarUrl={hp.avatarUrl} size={28} />
                           <span className="font-semibold text-white">{hp.displayName}</span>
                           {hp.verified && <VerifiedIcon />}
-                          <span className="text-[#7A7A85]">· {hp.createdAt}</span>
+                          <span className="text-[#7A7A85]">· {formatRelativeTime(hp.createdAt, lang)}</span>
                         </div>
                         {hp.content && (
                           <div className="text-[14px] text-[#E4E4E7] leading-relaxed">

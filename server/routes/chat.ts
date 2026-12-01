@@ -11,6 +11,7 @@ import {
 import { runLmAi } from '../aiGateway.ts';
 import { analyzeSemantics } from '../semanticNlp.ts';
 import { broadcast } from '../services/realtime.ts';
+import { extractRequestToken, verifySessionToken } from '../authSecurity.ts';
 import { createNotification, getUserOrNull, transcribeAudioFile } from '../services/common.ts';
 
 export function createChatRouter(): Router {
@@ -202,7 +203,7 @@ export function createChatRouter(): Router {
         maxMembers: Number(c.max_members || (c.type === 'community' ? 100000 : c.type === 'group' ? 1000 : 2)),
         aiEnabled: Boolean(c.ai_enabled),
         aiCompanion: getConvAiCompanionState(cid, viewerId),
-        creatorId: String(c.creator_id || 'u_youssef'),
+        creatorId: c.creator_id ? String(c.creator_id) : null,
         peerUserId,
         peerIsFollowing: peerUserId ? followingSet.has(peerUserId) : false,
         peerFollowsMe: peerUserId ? followersOfMeSet.has(peerUserId) : false,
@@ -210,7 +211,7 @@ export function createChatRouter(): Router {
         isJoined,
         isSubscribed: isJoined,
         lastMessage: last ? String(last.content) : '',
-        lastMessageAt: last ? String(last.created_at) : 'الآن',
+        lastMessageAt: last ? String(last.created_at) : String(c.created_at || new Date().toISOString()),
       };
     });
     res.json({ ok: true, conversations: enriched });
@@ -241,7 +242,7 @@ export function createChatRouter(): Router {
       db.prepare('UPDATE conversations SET member_count = ? WHERE id = ?').run(nextCount, req.params.id);
       if (conv.type === 'group' && actor) {
         const sysId = `m_${uuid().slice(0, 8)}`;
-        const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+        const nowStr = new Date().toISOString();
         db.prepare(`
           INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, created_at)
           VALUES (?, ?, ?, ?, 'system', ?)
@@ -314,6 +315,14 @@ export function createChatRouter(): Router {
       memberCount?: number;
     };
     if (!title?.trim()) return res.status(400).json({ ok: false, error: 'اسم المحادثة مطلوب.' });
+
+    const token = extractRequestToken(req);
+    const verifiedSession = token ? verifySessionToken(token) : null;
+    const resolvedCreatorId = String(creatorId || verifiedSession?.userId || '').trim();
+    if (!resolvedCreatorId || !getUserOrNull(resolvedCreatorId)) {
+      return res.status(400).json({ ok: false, error: 'معرف منشئ المحادثة مطلوب أو غير صالح.' });
+    }
+
     const id = `c_${uuid().slice(0, 8)}`;
     const convType = type || 'group';
     const folder = convType === 'community' ? 'channels' : convType === 'group' ? 'groups' : 'personal';
@@ -334,7 +343,7 @@ export function createChatRouter(): Router {
       initCount,
       maxMembers,
       convType !== 'dm' && aiEnabled ? 1 : 0,
-      creatorId || 'u_youssef'
+      resolvedCreatorId
     );
     broadcast('chat:message', { conversationId: id, created: true });
     res.json({ ok: true, id, maxMembers });
@@ -541,7 +550,7 @@ export function createChatRouter(): Router {
       joinMode: (String(r.join_mode || 'open') as 'open' | 'approval' | 'invited'),
       invitedUserIds,
       status: (String(r.status || 'ended') as 'active' | 'ended' | 'missed'),
-      createdAt: String(r.created_at || 'الآن'),
+      createdAt: String(r.created_at || new Date().toISOString()),
     };
   }
 
@@ -602,7 +611,7 @@ export function createChatRouter(): Router {
     const scope = callScope === 'community' || callScope === 'group' ? callScope : 'dm';
     const mode = joinMode === 'approval' || joinMode === 'invited' ? joinMode : 'open';
     const cleanInvited = Array.isArray(invitedUserIds) ? invitedUserIds.slice(0, 100) : [];
-    const timeStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const timeStr = new Date().toISOString();
 
     db.prepare(`
       INSERT INTO call_logs (id, room_code, conv_id, host_id, peer_id, title, call_scope, join_mode, invited_json, status, created_at)
@@ -716,7 +725,7 @@ export function createChatRouter(): Router {
     if (!senderId || (!content?.trim() && !mediaUrl)) {
       return res.status(400).json({ ok: false, error: 'الرسالة فارغة.' });
     }
-    const nowStr = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    const nowStr = new Date().toISOString();
     const msgId = `m_${uuid().slice(0, 8)}`;
 
     // Check if user is replying to an existing message (including replying directly to LM AI!)
@@ -916,7 +925,7 @@ export function createChatRouter(): Router {
             broadcast('chat:ai_typing', { conversationId: req.params.id, typing: false });
             if (replyText) {
               const pMsgId = `m_${uuid().slice(0, 8)}`;
-              const pNow = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+              const pNow = new Date().toISOString();
               db.prepare(`
                 INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
                 VALUES (?, ?, ?, ?, 'text', 'persona_dm', ?)

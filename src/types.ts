@@ -235,7 +235,7 @@ export interface ConversationItem {
   maxMembers?: number;
   aiEnabled?: boolean;
   aiCompanion?: AiCompanionConsentState;
-  creatorId?: string;
+  creatorId?: string | null;
   peerUserId?: string | null;
   peerIsFollowing?: boolean;
   peerFollowsMe?: boolean;

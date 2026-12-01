@@ -383,7 +383,7 @@ export function createVideosRouter(): Router {
         isEdited: Boolean(r.is_edited),
         reportsCount: rCnt,
         isSensitive: rCnt >= computeSensitiveReportThreshold(Number(r.likes_count || 0)),
-        createdAt: r.created_at || 'الآن',
+        createdAt: r.created_at || new Date().toISOString(),
       };
     });
     res.json({ ok: true, comments });
@@ -447,7 +447,7 @@ export function createVideosRouter(): Router {
       Number(audioDurationSec || 5),
       cleanTranscript,
       shouldCallAi ? 1 : 0,
-      'الآن'
+      new Date().toISOString()
     );
     db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
 
@@ -600,8 +600,8 @@ export function createVideosRouter(): Router {
       const aiReplyParent = effectiveParentId || id;
       db.prepare(`
         INSERT INTO video_comments (id, video_id, user_id, parent_id, content, ai_summoned, created_at)
-        VALUES (?, ?, 'lm_ai', ?, ?, 0, 'الآن')
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply);
+        VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply, new Date().toISOString());
       db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
       aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
     }
