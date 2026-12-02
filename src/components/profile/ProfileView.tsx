@@ -37,6 +37,7 @@ import { ActionMenuOrb } from '../shared/ActionOrb2026';
 import { CloseOrbButton, PublishActionButton } from '../shared/ModalChrome2026';
 import { FacebookReactionButton } from '../shared/TelegramReactions';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
+import { SensitiveMediaShield } from '../shared/SensitiveShield';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
@@ -91,6 +92,7 @@ export function ProfileView({
   const [savedVideos, setSavedVideos] = useState<ShortVideoItem[]>([]);
   const [likedPosts, setLikedPosts] = useState<SocialPost[]>([]);
   const [savedFilter, setSavedFilter] = useState<'all' | 'posts' | 'videos'>('all');
+  const [revealedSensitivePosts, setRevealedSensitivePosts] = useState<Record<string, boolean>>({});
   const [followersList, setFollowersList] = useState<UserProfile[]>([]);
   const [followingList, setFollowingList] = useState<UserProfile[]>([]);
   const [tab, setTab] = useState<'posts' | 'videos' | 'media' | 'likes' | 'saved'>('posts');
@@ -988,11 +990,17 @@ export function ProfileView({
                   )}
 
                   {post.mediaUrls.length > 0 && (
-                    <div className="rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
+                    <div className="relative rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
                       <MediaCollageGrid
                         urls={post.mediaUrls}
                         onSelect={() => onOpenPostComments?.(post.id)}
                       />
+                      {post.isSensitive && !revealedSensitivePosts[post.id] && (
+                        <SensitiveMediaShield
+                          revealed={false}
+                          onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
+                        />
+                      )}
                     </div>
                   )}
 
@@ -1202,8 +1210,14 @@ export function ProfileView({
                     </div>
                   )}
                   {post.mediaUrls.length > 0 && (
-                    <div className="rounded-2xl overflow-hidden">
+                    <div className="relative rounded-2xl overflow-hidden">
                       <MediaCollageGrid urls={post.mediaUrls} onSelect={() => onOpenPostComments?.(post.id)} />
+                      {post.isSensitive && !revealedSensitivePosts[post.id] && (
+                        <SensitiveMediaShield
+                          revealed={false}
+                          onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
+                        />
+                      )}
                     </div>
                   )}
                 </article>
@@ -1280,11 +1294,17 @@ export function ProfileView({
                           )}
 
                           {post.mediaUrls.length > 0 && (
-                            <div className="rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
+                            <div className="relative rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
                               <MediaCollageGrid
                                 urls={post.mediaUrls}
                                 onSelect={() => onOpenPostComments?.(post.id)}
                               />
+                              {post.isSensitive && !revealedSensitivePosts[post.id] && (
+                                <SensitiveMediaShield
+                                  revealed={false}
+                                  onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
+                                />
+                              )}
                             </div>
                           )}
 

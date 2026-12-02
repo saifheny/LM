@@ -159,6 +159,17 @@ export function ChatView({
   }, []);
 
   useEffect(() => {
+    const onQuickCreate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === 'chat') {
+        setNewChatOpen(true);
+      }
+    };
+    window.addEventListener('lm:quick-create', onQuickCreate);
+    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+  }, []);
+
+  useEffect(() => {
     setChatInThread(!mobileShowList);
     return () => setChatInThread(false);
   }, [mobileShowList, setChatInThread]);

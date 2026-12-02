@@ -831,20 +831,20 @@ export function AppShell({
         )}
       </AnimatePresence>
 
-      {/* 2026 MOBILE BOTTOM DOCK: Safe-Area Lifted Above Phone Nav Bar + Instant 180ms GPU Slide! */}
+      {/* 2026 FLOATING PILL + DETACHED CTA BOTTOM DOCK (Safe-Area Lifted, Active Pill Label + Icon-Only Rest) */}
       <AnimatePresence>
         {shouldRenderMobileBottomDock && (
           <motion.nav
             key="mobile-bottom-sheet-dock"
             style={{
-              paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 10px))',
+              paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 8px))',
               willChange: 'transform, opacity',
             }}
             initial={{ y: '105%', opacity: 0 }}
             animate={
               bottomDockHidden
                 ? {
-                    y: '110%',
+                    y: '115%',
                     opacity: 0,
                     pointerEvents: 'none' as const,
                   }
@@ -854,59 +854,117 @@ export function AppShell({
                     pointerEvents: 'auto' as const,
                   }
             }
-            exit={{ y: '110%', opacity: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ y: '115%', opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={e => e.stopPropagation()}
-            className="lm-mobile-dock md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#121212]/97 border-t border-white/[0.08] px-2 pt-2"
+            className="lm-mobile-dock md:hidden pointer-events-none fixed bottom-0 inset-x-0 z-40 px-3 pt-2"
           >
-            <div className="flex items-center justify-around gap-0.5 max-w-full">
-              {NAV_ITEMS.map(item => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectTab(item.id);
-                      setMobileNavExpanded(false);
-                    }}
-                    className={`relative flex flex-col items-center justify-center gap-1 px-2 py-1.5 rounded-2xl transition-colors duration-150 cursor-pointer min-w-0 ${
-                      active ? 'text-white' : 'text-[#7A7A85] hover:text-[#D4D4D8]'
-                    }`}
-                  >
-                    <span className="relative flex items-center justify-center">
-                      <Icon active={active} className="w-[22px] h-[22px]" />
-                      {item.liveDot && (
-                        <span className="absolute -top-0.5 -end-1 w-1.5 h-1.5 rounded-full bg-[#EF4444]" />
-                      )}
-                    </span>
-                    <span className={`text-[10px] leading-none ${active ? 'font-semibold text-white' : 'font-medium'}`}>
-                      {lang === 'ar' ? item.ar : item.en}
-                    </span>
-                    {active && (
-                      <motion.span
-                        layoutId="dock-active-bar"
-                        className={`absolute -top-1 w-6 h-[2.5px] rounded-full ${item.activeBar}`}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => setAccountOpen(true)}
-                className="relative flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-2xl cursor-pointer"
+            <div className="mx-auto flex items-center justify-center gap-2.5 max-w-[440px]">
+              {/* Main Floating Navigation Capsule */}
+              <div
+                className={`pointer-events-auto flex items-center gap-0.5 p-1.5 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.72)] transition-colors ${
+                  appTheme === 'oled'
+                    ? 'bg-[#09090D]/92 border-white/[0.11]'
+                    : 'bg-[#16171E]/92 border-white/[0.12]'
+                }`}
               >
-                <span className="relative">
-                  <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={24} />
-                  {unreadNotifications > 0 && (
-                    <span className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-[#EF4444] to-[#F97316] border border-black" />
+                {NAV_ITEMS.map(item => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id && !accountOpen;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectTab(item.id);
+                        setAccountOpen(false);
+                        setMobileNavExpanded(false);
+                      }}
+                      aria-label={lang === 'ar' ? item.ar : item.en}
+                      title={lang === 'ar' ? item.ar : item.en}
+                      className={`relative flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
+                        active
+                          ? 'px-3 py-2 text-white'
+                          : 'w-9 h-9 text-[#8E8E98] hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="dock-active-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                          className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center justify-center shrink-0">
+                        <Icon active={active} className="w-[19px] h-[19px]" />
+                        {item.liveDot && (
+                          <span className="absolute -top-0.5 -end-1 w-1.5 h-1.5 rounded-full bg-[#EF4444]" />
+                        )}
+                      </span>
+                      <span className={active ? 'relative z-10 text-[11px] font-bold leading-none whitespace-nowrap' : 'sr-only'}>
+                        {lang === 'ar' ? item.ar : item.en}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen(true)}
+                  aria-label={lang === 'ar' ? 'حسابي' : 'Me'}
+                  title={lang === 'ar' ? 'حسابي' : 'Me'}
+                  className={`relative flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
+                    accountOpen ? 'px-2.5 py-1.5 text-white' : 'w-9 h-9 text-[#8A8A96] hover:text-white'
+                  }`}
+                >
+                  {accountOpen && (
+                    <motion.span
+                      layoutId="dock-active-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
+                    />
                   )}
-                </span>
-                <span className="text-[10px] leading-none text-[#7A7A85]">{lang === 'ar' ? 'حسابي' : 'Me'}</span>
-              </button>
+                  <span className="relative z-10 flex items-center justify-center shrink-0">
+                    <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={23} />
+                    {unreadNotifications > 0 && (
+                      <span className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-[#EF4444] to-[#F97316] border border-black" />
+                    )}
+                  </span>
+                  <span className={accountOpen ? 'relative z-10 text-[11px] font-bold leading-none whitespace-nowrap' : 'sr-only'}>
+                    {lang === 'ar' ? 'حسابي' : 'Me'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Detached Circular Quick-Create CTA Orb (Inspired by modern floating pill + orb dock) */}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.9 }}
+                onClick={() => {
+                  setAccountOpen(false);
+                  if (activeTab === 'social') {
+                    scrollMainToTop();
+                  } else if (activeTab === 'settings') {
+                    onSelectTab('social');
+                  }
+                  window.dispatchEvent(new CustomEvent('lm:quick-create', { detail: { tab: activeTab } }));
+                }}
+                aria-label={lang === 'ar' ? 'إنشاء سريع' : 'Quick Create'}
+                title={
+                  activeTab === 'videos'
+                    ? 'إنشاء فيديو نبض'
+                    : activeTab === 'live'
+                    ? 'بدء بث مباشر'
+                    : activeTab === 'chat'
+                    ? 'محادثة جديدة'
+                    : activeTab === 'ai'
+                    ? 'محادثة LM AI جديدة'
+                    : 'نشر منشور جديد'
+                }
+                className="pointer-events-auto w-[50px] h-[50px] rounded-full shrink-0 bg-gradient-to-tr from-[#FE2C55] to-[#FF5B7A] border border-white/25 text-white shadow-[0_10px_28px_rgba(254,44,85,0.44)] flex items-center justify-center cursor-pointer"
+              >
+                <Plus className="w-[22px] h-[22px]" strokeWidth={2.2} />
+              </motion.button>
             </div>
           </motion.nav>
         )}

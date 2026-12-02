@@ -125,6 +125,18 @@ export function AiView({ user, lang }: AiViewProps) {
   });
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onQuickCreate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === 'ai') {
+        setTurns([]);
+        setSessionIdState(null);
+      }
+    };
+    window.addEventListener('lm:quick-create', onQuickCreate);
+    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+  }, []);
+
   const togglePinSession = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setPinnedSessionIds(prev => {

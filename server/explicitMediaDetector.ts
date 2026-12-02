@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import ffmpegPath from 'ffmpeg-static';
-import { loadProviderConfig, UPLOADS_DIR } from './db.ts';
+import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -22,8 +22,13 @@ export interface SkinGeometryMetrics {
   botSkinRatio: number;
   coreCenterSkinRatio: number;
   luminanceStddev: number;
+  maxSubBlockRatio: number;
   isExplicitHeuristic: boolean;
 }
+
+const explicitVerdictCache = new Map<string, ExplicitMediaVerdict>();
+const explicitInFlightMap = new Map<string, Promise<ExplicitMediaVerdict>>();
+const MAX_CACHE_ENTRIES = 1000;
 
 /**
  * Pure pixel-geometry heuristic on a raw RGB buffer (any dimensions, typically 96x96).
@@ -52,8 +57,19 @@ export function evaluateExplicitSkinGeometry(rawRgb: Buffer, width: number, heig
   const midTotal = Math.max(1, (midEnd - topEnd) * width);
   const botTotal = Math.max(1, (height - midEnd) * width);
 
+  // 6x6 spatial grid for localized torso/pelvic bare skin density
+  const gridSkin = new Int32Array(36);
+  const gridTotal = new Int32Array(36);
+  const cellW = Math.max(1, Math.floor(width / 6));
+  const cellH = Math.max(1, Math.floor(height / 6));
+
   for (let yPos = 0; yPos < height; yPos++) {
+    const gy = Math.min(5, Math.floor(yPos / cellH));
     for (let xPos = 0; xPos < width; xPos++) {
+      const gx = Math.min(5, Math.floor(xPos / cellW));
+      const gIdx = gy * 6 + gx;
+      gridTotal[gIdx]++;
+
       const idx = (yPos * width + xPos) * 3;
       if (idx + 2 >= rawRgb.length) continue;
 
@@ -86,11 +102,29 @@ export function evaluateExplicitSkinGeometry(rawRgb: Buffer, width: number, heig
         totalSkin++;
         lumSum += y;
         lumSqSum += y * y;
+        gridSkin[gIdx]++;
         if (yPos < topEnd) topSkin++;
         else if (yPos < midEnd) midSkin++;
         else botSkin++;
         if (inCore) coreCenterSkin++;
       }
+    }
+  }
+
+  let maxSubBlockRatio = 0;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      let sSum = 0;
+      let tSum = 0;
+      for (let dr = 0; dr <= 1; dr++) {
+        for (let dc = 0; dc <= 1; dc++) {
+          const gi = (r + dr) * 6 + (c + dc);
+          sSum += gridSkin[gi];
+          tSum += gridTotal[gi];
+        }
+      }
+      const ratio = sSum / Math.max(1, tSum);
+      if (ratio > maxSubBlockRatio) maxSubBlockRatio = ratio;
     }
   }
 
@@ -107,13 +141,19 @@ export function evaluateExplicitSkinGeometry(rawRgb: Buffer, width: number, heig
   // Conservative rule: requires continuous multi-zone exposed skin including torso & lower pelvic regions,
   // natural luminance shading (not flat wallpaper/graphic), and NOT an upper-frame face selfie with clothed lower third.
   const isFaceOnlyPortrait = topSkinRatio >= 0.70 && botSkinRatio < 0.45;
-  const isExplicitHeuristic =
-    !isFaceOnlyPortrait &&
+  const fullBodyNude =
     totalSkinRatio >= 0.56 &&
     coreCenterSkinRatio >= 0.68 &&
     midSkinRatio >= 0.60 &&
-    botSkinRatio >= 0.52 &&
-    luminanceStddev >= 4.5;
+    botSkinRatio >= 0.52;
+  const largeConnectedTorsoBlock =
+    maxSubBlockRatio >= 0.78 &&
+    totalSkinRatio >= 0.34 &&
+    midSkinRatio >= 0.42 &&
+    coreCenterSkinRatio >= 0.58;
+
+  const isExplicitHeuristic =
+    !isFaceOnlyPortrait && luminanceStddev >= 4.5 && (fullBodyNude || largeConnectedTorsoBlock);
 
   return {
     totalSkinRatio,
@@ -122,6 +162,7 @@ export function evaluateExplicitSkinGeometry(rawRgb: Buffer, width: number, heig
     botSkinRatio,
     coreCenterSkinRatio,
     luminanceStddev,
+    maxSubBlockRatio,
     isExplicitHeuristic,
   };
 }
@@ -162,97 +203,193 @@ async function extractFrameFromVideoFile(videoPath: string): Promise<Buffer | nu
   }
 }
 
-async function classifyExplicitWithVisionLlm(mimeType: string, b64: string): Promise<ExplicitMediaVerdict | null> {
-  const cfg = loadProviderConfig();
-  const systemPrompt =
-    'You are an ultra-strict explicit nudity safety classifier. Output ONLY valid JSON: {"explicitNudity":true|false,"confidence":0.0-1.0,"reason":"brief"}. Set explicitNudity=true ONLY when clearly visible bare genitalia, bare buttocks, bare pubic/bikini zone, or exposed bare breasts/nipples appear. NEVER flag clothed people, faces, arms, hands, gym attire, swimwear covering intimate parts, art drawings without explicit genitalia, or landscapes.';
+const EXPLICIT_PROMPT =
+  'You are an ultra-strict explicit nudity safety classifier. Output ONLY valid JSON: {"explicitNudity":true|false,"confidence":0.0-1.0,"reason":"brief"}. Set explicitNudity=true ONLY when clearly visible bare genitalia, bare buttocks, bare pubic/bikini zone, or exposed bare breasts/nipples appear in the image (even if inside a screenshot or photo of a room). NEVER flag normal clothed portraits, faces, arms, hands, gym attire, swimwear covering intimate parts, cartoons without genitalia, or UI screenshots.';
 
-  if (cfg.openrouterApiKey) {
+function parseJsonVerdict(raw: string): ExplicitMediaVerdict | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+  const match = cleaned.match(/\{[\s\S]*?\}/);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[0]) as { explicitNudity?: boolean; confidence?: number; reason?: string };
+      const conf = Number(parsed.confidence ?? 0.92);
+      return {
+        isExplicit: Boolean(parsed.explicitNudity) && conf >= 0.72,
+        confidence: conf,
+        reason: String(parsed.reason || ''),
+        method: 'vision_llm',
+      };
+    } catch {
+      // fall through
+    }
+  }
+  return null;
+}
+
+async function queryGeminiExplicitVision(mimeType: string, b64: string, apiKey: string): Promise<ExplicitMediaVerdict | null> {
+  if (!apiKey) return null;
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  for (const model of models) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(7500),
+          body: JSON.stringify({
+            safetySettings: [
+              { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+            ],
+            contents: [
+              {
+                parts: [{ text: EXPLICIT_PROMPT }, { inlineData: { mimeType, data: b64 } }],
+              },
+            ],
+            generationConfig: { temperature: 0 },
+          }),
+        }
+      );
+
+      if (!resp.ok) continue;
+      const data = (await resp.json()) as {
+        promptFeedback?: { blockReason?: string };
+        candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
+      };
+
+      const blockReason = String(data?.promptFeedback?.blockReason || '').toUpperCase();
+      const finishReason = String(data?.candidates?.[0]?.finishReason || '').toUpperCase();
+      if (
+        blockReason.includes('SEX') ||
+        blockReason.includes('PROHIBITED') ||
+        finishReason === 'PROHIBITED_CONTENT' ||
+        finishReason === 'SAFETY'
+      ) {
+        return {
+          isExplicit: true,
+          confidence: 0.96,
+          reason: `gemini_safety_block:${blockReason || finishReason}`,
+          method: 'vision_llm',
+        };
+      }
+
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const parsed = parseJsonVerdict(text);
+      if (parsed) return parsed;
+    } catch {
+      // try next model
+    }
+  }
+  return null;
+}
+
+async function queryOpenRouterExplicitVision(mimeType: string, b64: string, apiKey: string): Promise<ExplicitMediaVerdict | null> {
+  if (!apiKey) return null;
+  const models = [
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'google/gemma-3-27b-it:free',
+    'openrouter/free',
+  ];
+  for (const model of models) {
     try {
       const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.openrouterApiKey}`,
+          Authorization: `Bearer ${apiKey}`,
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(7500),
         body: JSON.stringify({
-          model: 'google/gemini-2.0-flash-exp:free',
-          max_tokens: 120,
+          model,
+          max_tokens: 140,
           temperature: 0,
           messages: [
-            { role: 'system', content: systemPrompt },
+            { role: 'system', content: EXPLICIT_PROMPT },
             {
               role: 'user',
               content: [
-                { type: 'text', text: 'Classify this image strictly as JSON.' },
+                { type: 'text', text: 'Classify strictly as JSON.' },
                 { type: 'image_url', image_url: { url: `data:${mimeType};base64,${b64}` } },
               ],
             },
           ],
         }),
       });
-      if (resp.ok) {
-        const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const raw = data?.choices?.[0]?.message?.content || '';
-        const match = raw.match(/\{[\s\S]*\}/);
-        if (match) {
-          const parsed = JSON.parse(match[0]) as { explicitNudity?: boolean; confidence?: number; reason?: string };
-          const conf = Number(parsed.confidence ?? 0.9);
-          return {
-            isExplicit: Boolean(parsed.explicitNudity) && conf >= 0.78,
-            confidence: conf,
-            reason: String(parsed.reason || ''),
-            method: 'vision_llm',
-          };
-        }
+      if (!resp.ok) continue;
+      const data = (await resp.json()) as {
+        choices?: Array<{ message?: { content?: string; refusal?: string | null } }>;
+      };
+      const raw = data?.choices?.[0]?.message?.content || '';
+      const parsed = parseJsonVerdict(raw);
+      if (parsed) return parsed;
+      const refusal = String(data?.choices?.[0]?.message?.refusal || '').toLowerCase();
+      if (/explicit|nudit|nsfw|sexual|porn/.test(refusal)) {
+        return { isExplicit: true, confidence: 0.92, reason: 'openrouter_refusal', method: 'vision_llm' };
       }
     } catch {
-      // fall through to Gemini or local heuristic
+      // try next model
     }
   }
+  return null;
+}
 
-  if (cfg.geminiApiKey) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(8000),
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: `${systemPrompt}\nClassify this image strictly as JSON.` },
-                  { inlineData: { mimeType, data: b64 } },
-                ],
-              },
+async function queryGroqExplicitVision(mimeType: string, b64: string, apiKey: string): Promise<ExplicitMediaVerdict | null> {
+  if (!apiKey) return null;
+  try {
+    const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(6500),
+      body: JSON.stringify({
+        model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+        max_tokens: 140,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: EXPLICIT_PROMPT },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Classify strictly as JSON.' },
+              { type: 'image_url', image_url: { url: `data:${mimeType};base64,${b64}` } },
             ],
-            generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-          }),
-        }
-      );
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const match = raw.match(/\{[\s\S]*\}/);
-        if (match) {
-          const parsed = JSON.parse(match[0]) as { explicitNudity?: boolean; confidence?: number; reason?: string };
-          const conf = Number(parsed.confidence ?? 0.9);
-          return {
-            isExplicit: Boolean(parsed.explicitNudity) && conf >= 0.78,
-            confidence: conf,
-            reason: String(parsed.reason || ''),
-            method: 'vision_llm',
-          };
-        }
-      }
-    } catch {
-      // fall through to local heuristic
-    }
+          },
+        ],
+      }),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    return parseJsonVerdict(data?.choices?.[0]?.message?.content || '');
+  } catch {
+    return null;
+  }
+}
+
+async function classifyExplicitWithVisionLlm(mimeType: string, b64: string): Promise<ExplicitMediaVerdict | null> {
+  const cfg = loadProviderConfig();
+  const tasks: Array<Promise<ExplicitMediaVerdict | null>> = [];
+  if (cfg.geminiApiKey) tasks.push(queryGeminiExplicitVision(mimeType, b64, cfg.geminiApiKey));
+  if (cfg.openrouterApiKey) tasks.push(queryOpenRouterExplicitVision(mimeType, b64, cfg.openrouterApiKey));
+
+  if (tasks.length > 0) {
+    const settled = await Promise.allSettled(tasks);
+    const verdicts = settled
+      .map(s => (s.status === 'fulfilled' ? s.value : null))
+      .filter((v): v is ExplicitMediaVerdict => Boolean(v));
+    const explicitHit = verdicts.find(v => v.isExplicit);
+    if (explicitHit) return explicitHit;
+    if (verdicts.length > 0) return verdicts[0];
+  }
+
+  if (cfg.groqApiKey) {
+    const groqRes = await queryGroqExplicitVision(mimeType, b64, cfg.groqApiKey);
+    if (groqRes) return groqRes;
   }
 
   return null;
@@ -269,12 +406,9 @@ export async function analyzeImageBufferExplicitness(
     if (!opts?.skipLlm) {
       const resizedForLlm = await sharp(buf)
         .resize({ width: 512, height: 512, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 78 })
+        .jpeg({ quality: 80 })
         .toBuffer();
-      const llmVerdict = await classifyExplicitWithVisionLlm(
-        opts?.mimeType || 'image/jpeg',
-        resizedForLlm.toString('base64')
-      );
+      const llmVerdict = await classifyExplicitWithVisionLlm('image/jpeg', resizedForLlm.toString('base64'));
       if (llmVerdict) return llmVerdict;
     }
 
@@ -289,7 +423,7 @@ export async function analyzeImageBufferExplicitness(
       isExplicit: metrics.isExplicitHeuristic,
       confidence: metrics.isExplicitHeuristic ? 0.85 : 0.1,
       reason: metrics.isExplicitHeuristic
-        ? `continuous-bare-anatomy (total=${metrics.totalSkinRatio.toFixed(2)}, core=${metrics.coreCenterSkinRatio.toFixed(2)})`
+        ? `continuous-bare-anatomy (total=${metrics.totalSkinRatio.toFixed(2)}, core=${metrics.coreCenterSkinRatio.toFixed(2)}, block=${metrics.maxSubBlockRatio.toFixed(2)})`
         : 'clean',
       method: metrics.isExplicitHeuristic ? 'skin_geometry' : 'clean',
     };
@@ -298,21 +432,22 @@ export async function analyzeImageBufferExplicitness(
   }
 }
 
-/**
- * Inspects a local image or video media URL (using poster or extracted video frame) for explicit nudity.
- */
-export async function detectExplicitMediaContent(
-  mediaUrls: string | string[],
-  opts?: { posterUrl?: string | null; skipLlm?: boolean }
-): Promise<ExplicitMediaVerdict> {
-  const candidates = Array.isArray(mediaUrls) ? mediaUrls : [mediaUrls];
-  if (opts?.posterUrl) candidates.unshift(opts.posterUrl);
+async function analyzeSingleMediaUrlCached(rawUrl: string, skipLlm: boolean): Promise<ExplicitMediaVerdict> {
+  if (!rawUrl || /^https?:\/\//i.test(rawUrl)) {
+    return { isExplicit: false, confidence: 0, reason: 'external_or_empty', method: 'clean' };
+  }
+  if (!skipLlm) {
+    const cached = explicitVerdictCache.get(rawUrl);
+    if (cached) return cached;
+    const existing = explicitInFlightMap.get(rawUrl);
+    if (existing) return existing;
+  }
 
-  for (const rawUrl of candidates) {
-    if (!rawUrl || /^https?:\/\//i.test(rawUrl)) continue;
+  const run = async (): Promise<ExplicitMediaVerdict> => {
     const localPath = resolveLocalMediaFile(rawUrl);
-    if (!localPath) continue;
-
+    if (!localPath) {
+      return { isExplicit: false, confidence: 0, reason: 'missing_file', method: 'clean' };
+    }
     try {
       const ext = path.extname(localPath).toLowerCase();
       let buf: Buffer | null = null;
@@ -321,12 +456,96 @@ export async function detectExplicitMediaContent(
       } else if (['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'].includes(ext)) {
         buf = await fs.promises.readFile(localPath);
       }
-      if (!buf) continue;
-      const verdict = await analyzeImageBufferExplicitness(buf, { skipLlm: opts?.skipLlm });
-      if (verdict.isExplicit) return verdict;
+      if (!buf) {
+        return { isExplicit: false, confidence: 0, reason: 'unsupported_ext', method: 'clean' };
+      }
+      const verdict = await analyzeImageBufferExplicitness(buf, { skipLlm });
+      if (!skipLlm || verdict.isExplicit) {
+        if (explicitVerdictCache.size >= MAX_CACHE_ENTRIES) explicitVerdictCache.clear();
+        explicitVerdictCache.set(rawUrl, verdict);
+      }
+      return verdict;
     } catch {
-      // non-fatal
+      return { isExplicit: false, confidence: 0, reason: 'error', method: 'clean' };
+    } finally {
+      if (!skipLlm) explicitInFlightMap.delete(rawUrl);
     }
+  };
+
+  if (skipLlm) return run();
+  const promise = run();
+  explicitInFlightMap.set(rawUrl, promise);
+  return promise;
+}
+
+/**
+ * Starts full Vision + Skin explicitness analysis right when media is uploaded
+ * so publish endpoints receive a cached verdict almost instantly.
+ */
+export function warmExplicitMediaCheck(mediaUrl: string): Promise<ExplicitMediaVerdict> {
+  return analyzeSingleMediaUrlCached(mediaUrl, false);
+}
+
+/**
+ * Inspects local image/video media URLs (using poster or extracted video frame) for explicit nudity.
+ */
+export async function detectExplicitMediaContent(
+  mediaUrls: string | string[],
+  opts?: { posterUrl?: string | null; skipLlm?: boolean }
+): Promise<ExplicitMediaVerdict> {
+  const candidates = Array.isArray(mediaUrls) ? [...mediaUrls] : [mediaUrls];
+  if (opts?.posterUrl) candidates.unshift(opts.posterUrl);
+  const skipLlm = Boolean(opts?.skipLlm);
+
+  for (const rawUrl of candidates) {
+    const verdict = await analyzeSingleMediaUrlCached(rawUrl, skipLlm);
+    if (verdict.isExplicit) return verdict;
   }
   return { isExplicit: false, confidence: 0, reason: 'clean', method: 'clean' };
+}
+
+/**
+ * Background catch-up pass scanning recent uploaded posts/videos/images still marked auto_sensitive = 0.
+ */
+export async function scanUncheckedRecentMedia(broadcastFn?: (evt: string, payload: unknown) => void): Promise<void> {
+  try {
+    const recentPosts = db
+      .prepare(
+        "SELECT id, media_url, media_urls_json FROM posts WHERE auto_sensitive = 0 AND media_url LIKE '/uploads/%' ORDER BY rowid DESC LIMIT 15"
+      )
+      .all() as Array<{ id: string; media_url?: string | null; media_urls_json?: string | null }>;
+
+    for (const p of recentPosts) {
+      let urls: string[] = [];
+      try {
+        urls = JSON.parse(String(p.media_urls_json || '[]'));
+      } catch {
+        urls = [];
+      }
+      if (urls.length === 0 && p.media_url) urls = [p.media_url];
+      if (urls.some(u => u.includes('/seed/'))) continue;
+      const verdict = await detectExplicitMediaContent(urls);
+      if (verdict.isExplicit) {
+        db.prepare('UPDATE posts SET auto_sensitive = 1 WHERE id = ?').run(p.id);
+        broadcastFn?.('content:reported', { targetType: 'post', targetId: p.id, isSensitive: true });
+      }
+    }
+
+    const recentMessages = db
+      .prepare(
+        "SELECT id, conversation_id, media_url FROM messages WHERE auto_sensitive = 0 AND msg_type IN ('image', 'video', 'video_note') AND media_url LIKE '/uploads/%' ORDER BY rowid DESC LIMIT 15"
+      )
+      .all() as Array<{ id: string; conversation_id: string; media_url?: string | null }>;
+
+    for (const m of recentMessages) {
+      if (!m.media_url || m.media_url.includes('/seed/')) continue;
+      const verdict = await detectExplicitMediaContent(m.media_url.split(',').map(s => s.trim()).filter(Boolean));
+      if (verdict.isExplicit) {
+        db.prepare('UPDATE messages SET auto_sensitive = 1 WHERE id = ?').run(m.id);
+        broadcastFn?.('chat:message', { conversationId: m.conversation_id, msgId: m.id });
+      }
+    }
+  } catch {
+    // non-fatal background catch-up
+  }
 }

@@ -118,6 +118,17 @@ export function SocialView({
 
   useEffect(() => () => stopAllAudio(), [stopAllAudio]);
 
+  useEffect(() => {
+    const onQuickCreate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === 'social' || detail?.tab === 'settings') {
+        setExpandedComposer(true);
+      }
+    };
+    window.addEventListener('lm:quick-create', onQuickCreate);
+    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+  }, []);
+
   const loadFeed = useCallback(async () => {
     try {
       const [pRes, sRes] = await Promise.all([

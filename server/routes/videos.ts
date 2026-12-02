@@ -152,14 +152,13 @@ export function createVideosRouter(): Router {
     const finalAudioUrl = audioUrl && String(audioUrl).trim() ? String(audioUrl).trim() : null;
     const finalAudioTitle = formatLmAudioTitle(audioTitle, 'video', finalAudioUrl || id);
     const resolvedVideoUrl = videoUrl || '/uploads/seed/reel1.mp4';
-    const explicitFast = await detectExplicitMediaContent(resolvedVideoUrl, {
+    const explicitVerdict = await detectExplicitMediaContent(resolvedVideoUrl, {
       posterUrl: posterUrl || null,
-      skipLlm: true,
     });
     db.prepare(`
       INSERT INTO short_videos (id, user_id, title, description, tags, audio_title, audio_url, video_url, poster_url, orientation, auto_sensitive, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, userId, cleanTitle, cleanDesc, finalTags, finalAudioTitle, finalAudioUrl, resolvedVideoUrl, posterUrl || null, orient, explicitFast.isExplicit ? 1 : 0, new Date().toISOString());
+    `).run(id, userId, cleanTitle, cleanDesc, finalTags, finalAudioTitle, finalAudioUrl, resolvedVideoUrl, posterUrl || null, orient, explicitVerdict.isExplicit ? 1 : 0, new Date().toISOString());
     void preAnalyzeVideoMediaAndAudio(id);
     res.json({ ok: true, id, posterUrl: posterUrl || null, orientation: orient, audioUrl: finalAudioUrl, audioTitle: finalAudioTitle });
     } catch (err) {

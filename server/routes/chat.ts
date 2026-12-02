@@ -854,7 +854,7 @@ export function createChatRouter(): Router {
       (msgType === 'image' || msgType === 'video' || msgType === 'video_note') && mediaUrl
         ? String(mediaUrl).split(',').map(s => s.trim()).filter(Boolean)
         : [];
-    const fastExplicit = mediaList.length > 0 ? await detectExplicitMediaContent(mediaList, { skipLlm: true }) : { isExplicit: false };
+    const explicitCheck = mediaList.length > 0 ? await detectExplicitMediaContent(mediaList) : { isExplicit: false };
 
     db.prepare(`
       INSERT INTO messages (
@@ -871,24 +871,13 @@ export function createChatRouter(): Router {
       cleanAudioDur,
       cleanTranscript,
       isSpoiler ? 1 : 0,
-      fastExplicit.isExplicit ? 1 : 0,
+      explicitCheck.isExplicit ? 1 : 0,
       shouldInvokeAi ? 1 : 0,
       replyToId || null,
       replySender || null,
       replyText || null,
       nowStr
     );
-
-    if (mediaList.length > 0 && !fastExplicit.isExplicit) {
-      void detectExplicitMediaContent(mediaList).then(verdict => {
-        if (verdict.isExplicit) {
-          try {
-            db.prepare('UPDATE messages SET auto_sensitive = 1 WHERE id = ?').run(msgId);
-            emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });
-          } catch { /* ignore */ }
-        }
-      });
-    }
 
     markConversationRead(req.params.id, senderId);
     emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });

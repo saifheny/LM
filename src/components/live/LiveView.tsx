@@ -166,6 +166,17 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [user.id]);
 
+  useEffect(() => {
+    const onQuickCreate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === 'live') {
+        setGoLiveOpen(true);
+      }
+    };
+    window.addEventListener('lm:quick-create', onQuickCreate);
+    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+  }, []);
+
   const loadRooms = useCallback(async () => {
     const res = await apiGet<{ ok: boolean; rooms: LiveRoomItem[] }>(`/api/live/rooms?userId=${user.id}`);
     const list = (res.rooms || []).filter(r => {

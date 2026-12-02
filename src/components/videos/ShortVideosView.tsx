@@ -158,6 +158,17 @@ export function ShortVideosView({
     return () => setBottomDockHidden(false);
   }, [loadVideos, setBottomDockHidden]);
 
+  useEffect(() => {
+    const onQuickCreate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab === 'videos') {
+        setUploadOpen(true);
+      }
+    };
+    window.addEventListener('lm:quick-create', onQuickCreate);
+    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+  }, []);
+
   const orderedVideos = useMemo(() => {
     if (feedTab === 'following') {
       const followed = videos.filter(v => v.isFollowingAuthor || v.userId === user.id);

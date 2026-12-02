@@ -8,7 +8,7 @@ import { getCloudStorageStatus, isTrustedMediaUrl, storeVerifiedMedia } from '..
 import { getCloudDbSyncMeta } from '../cloudPersistence.ts';
 import { preTranscribeUploadedAudio } from '../aiAgentEngine.ts';
 import { enforceCanonicalExtension, verifyUploadedFile } from '../uploadSecurity.ts';
-import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
+import { warmExplicitMediaCheck } from '../explicitMediaDetector.ts';
 import { getWsClientCount } from '../services/realtime.ts';
 import { transcribeAudioFile, upload, uploadLimiter } from '../services/common.ts';
 
@@ -94,8 +94,12 @@ export function createMediaRouter(): Router {
         }
         let autoSensitive = false;
         if (verdict.category === 'image' || verdict.category === 'video') {
-          const fastCheck = await detectExplicitMediaContent(stored.url, { skipLlm: true });
-          autoSensitive = fastCheck.isExplicit;
+          const checkPromise = warmExplicitMediaCheck(stored.url);
+          const race = await Promise.race([
+            checkPromise,
+            new Promise<null>(resolve => setTimeout(() => resolve(null), 2200)),
+          ]);
+          autoSensitive = Boolean(race?.isExplicit);
         }
         return res.json({
           ok: true,

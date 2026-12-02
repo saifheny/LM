@@ -13,6 +13,7 @@ import {
   runAutonomousAiAgentStep,
 } from './aiAgentEngine.ts';
 import { broadcast, initRealtime, onUserDisconnected } from './services/realtime.ts';
+import { scanUncheckedRecentMedia } from './explicitMediaDetector.ts';
 import { createCorsDelegate } from './services/corsPolicy.ts';
 import { enforceSessionIdentity } from './services/requestSecurity.ts';
 import { ensureSeedMusicTracks } from './seedMusic.ts';
@@ -171,6 +172,7 @@ server.listen(PORT, '0.0.0.0', () => {
     `\n  ✦ LM Core v6 (Modular Architecture) running at http://localhost:${PORT} [DB: ${cloud.dbPersistence} | Media: ${cloud.mediaProvider}]\n`
   );
   // Process queued delayed AI persona actions every 25s + periodic organic AI step
+  setTimeout(() => void scanUncheckedRecentMedia(broadcast), 10_000).unref();
   setTimeout(() => void runAutonomousAiAgentStep(broadcast), 18_000).unref();
   setInterval(() => void processDueAiActions(broadcast), 25_000).unref();
   setInterval(() => void runAutonomousAiAgentStep(broadcast), 240_000).unref();

@@ -547,7 +547,7 @@ export function createSocialRouter(): Router {
       }
     }
 
-    const explicitFast = cleanMedia.length > 0 ? await detectExplicitMediaContent(cleanMedia, { skipLlm: true }) : { isExplicit: false };
+    const explicitVerdict = cleanMedia.length > 0 ? await detectExplicitMediaContent(cleanMedia) : { isExplicit: false };
 
     db.prepare(`
       INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, auto_sensitive, score, likes_count, created_at)
@@ -563,7 +563,7 @@ export function createSocialRouter(): Router {
       cleanMusicTranscript,
       validQuotedId,
       pollJson,
-      explicitFast.isExplicit ? 1 : 0,
+      explicitVerdict.isExplicit ? 1 : 0,
       new Date().toISOString()
     );
 

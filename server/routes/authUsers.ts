@@ -607,6 +607,7 @@ export function createAuthUsersRouter(): Router {
           : null,
         quotedPost: quotedId ? profileQuotedMap.get(quotedId) || null : null,
         isEdited: Boolean(r.is_edited),
+        isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
         createdAt: r.created_at,
       };
     });
@@ -643,6 +644,7 @@ export function createAuthUsersRouter(): Router {
       viewsCount: Number(r.views_count),
       likedByMe: false,
       savedByMe: false,
+      isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
       createdAt: r.created_at,
     }));
 
@@ -680,6 +682,7 @@ export function createAuthUsersRouter(): Router {
       viewsCount: Number(r.views_count),
       likedByMe: false,
       savedByMe: true,
+      isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
       createdAt: r.created_at,
     }));
 
@@ -720,6 +723,7 @@ export function createAuthUsersRouter(): Router {
         likedByMe: false,
         savedByMe: true,
         isEdited: Boolean(r.is_edited),
+        isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
         createdAt: r.created_at,
       };
     });
@@ -766,6 +770,7 @@ export function createAuthUsersRouter(): Router {
         likedByMe: true,
         savedByMe: false,
         isEdited: Boolean(r.is_edited),
+        isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
         createdAt: r.created_at,
       };
     });
