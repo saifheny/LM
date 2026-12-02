@@ -97,33 +97,68 @@ export function SensitiveMediaShield({
   onReveal: () => void;
   compact?: boolean;
 }) {
-  if (revealed) return null;
+  const [dissolving, setDissolving] = useState(false);
+  const [holePct, setHolePct] = useState(-18);
+  const animRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (animRef.current !== null) cancelAnimationFrame(animRef.current);
+    };
+  }, []);
+
+  if (revealed && !dissolving) return null;
+
+  const triggerReveal = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (dissolving) return;
+    setDissolving(true);
+    const startMs = performance.now();
+    const durationMs = 480;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startMs) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setHolePct(-18 + eased * 150);
+      if (t < 1) {
+        animRef.current = requestAnimationFrame(tick);
+      } else {
+        setDissolving(false);
+        onReveal();
+      }
+    };
+    animRef.current = requestAnimationFrame(tick);
+  };
 
   return (
     <div
-      onClick={e => {
-        e.stopPropagation();
-        onReveal();
-      }}
+      onClick={triggerReveal}
       onPointerDown={e => e.stopPropagation()}
-      className="absolute inset-0 z-10 bg-[#0A0A0E]/68 backdrop-blur-[34px] flex flex-col items-center justify-center p-5 text-center cursor-pointer select-none overflow-hidden transition-opacity"
+      style={
+        dissolving
+          ? {
+              maskImage: `radial-gradient(circle at 50% 50%, transparent ${holePct}%, black ${holePct + 20}%)`,
+              WebkitMaskImage: `radial-gradient(circle at 50% 50%, transparent ${holePct}%, black ${holePct + 20}%)`,
+            }
+          : undefined
+      }
+      className="absolute inset-0 z-10 bg-[#08080C]/58 backdrop-blur-[38px] flex flex-col items-center justify-center p-5 text-center cursor-pointer select-none overflow-hidden"
     >
       <TelegramSparkleCanvas dense={!compact} />
 
-      <div className="relative z-10 flex flex-col items-center gap-2.5 max-w-[260px]">
-        <div
+      <div
+        className={`relative z-10 flex flex-col items-center gap-2 max-w-[260px] transition-all duration-300 ${
+          dissolving ? 'opacity-0 scale-90' : 'opacity-100 scale-100 hover:scale-[1.03]'
+        }`}
+      >
+        <MagicEyeGlyph className={`${compact ? 'w-7 h-7' : 'w-9 h-9'} drop-shadow-[0_2px_12px_rgba(0,0,0,0.92)] opacity-90`} />
+        <span
           className={`${
-            compact ? 'w-12 h-12' : 'w-16 h-16'
-          } rounded-full bg-black/55 backdrop-blur-xl border border-white/25 flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.65)]`}
+            compact ? 'text-[11.5px]' : 'text-[13px]'
+          } font-semibold text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] tracking-wide`}
         >
-          <MagicEyeGlyph className={compact ? 'w-7 h-7' : 'w-9 h-9'} />
-        </div>
-        <div className={`${compact ? 'text-xs' : 'text-sm'} font-bold text-white drop-shadow`}>
-          هذا المحتوى حساس
-        </div>
-        <div className="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/20 text-[11px] font-medium text-white/90 hover:bg-white hover:text-black transition-colors">
-          اضغط لفتح المحتوى الحساس
-        </div>
+          اضغط لعرض المحتوى الحساس
+        </span>
       </div>
     </div>
   );

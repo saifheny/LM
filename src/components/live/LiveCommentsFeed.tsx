@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, CornerDownLeft, Pin, X } from 'lucide-react';
 import type { Lang, LiveChatMessage, LiveRoomState } from '../../types';
 import { ObsidianComposerPill } from '../shared/HardwareUI';
+import { SpoilerAwareText } from '../shared/LmBrandMark';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { t } from '../../lib/i18n';
 import type { LiveReplyTarget } from './liveHelpers';
@@ -87,7 +88,7 @@ export const LiveCommentsOverlay = React.memo(function LiveCommentsOverlay({
             >
               {activeHighlight.displayName}:
             </button>
-            <span className="text-white/90">{activeHighlight.text}</span>
+            <SpoilerAwareText text={activeHighlight.text} className="text-white/90" />
           </div>
           {isOwner && (
             <button
@@ -156,7 +157,7 @@ export const LiveCommentsOverlay = React.memo(function LiveCommentsOverlay({
                     >
                       {msg.displayName}
                     </button>
-                    <span className="text-white break-words">{msg.text}</span>
+                    <SpoilerAwareText text={msg.text} className="text-white break-words" />
                   </div>
                   <button
                     type="button"

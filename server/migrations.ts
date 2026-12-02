@@ -482,6 +482,15 @@ export const MIGRATIONS: DbMigration[] = [
       );
     },
   },
+  {
+    version: 11,
+    name: 'v11_auto_sensitive_media',
+    up: db => {
+      addColumnIfMissing(db, 'posts', 'auto_sensitive', 'INTEGER DEFAULT 0');
+      addColumnIfMissing(db, 'short_videos', 'auto_sensitive', 'INTEGER DEFAULT 0');
+      addColumnIfMissing(db, 'messages', 'auto_sensitive', 'INTEGER DEFAULT 0');
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

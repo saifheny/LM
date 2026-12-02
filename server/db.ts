@@ -244,6 +244,7 @@ export function initDatabase() {
       audio_duration_sec INTEGER DEFAULT 0,
       transcript TEXT,
       is_spoiler INTEGER DEFAULT 0,
+      auto_sensitive INTEGER DEFAULT 0,
       is_edited INTEGER DEFAULT 0,
       ai_summoned INTEGER DEFAULT 0,
       reply_to_id TEXT,

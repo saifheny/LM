@@ -15,9 +15,17 @@ import {
   scheduleAiPersonaResponse,
 } from '../aiAgentEngine.ts';
 import { runLmAi } from '../aiGateway.ts';
-import { buildUserInterestProfile, rankFeedItems, recordUserInteraction } from '../recommendEngine.ts';
+import {
+  buildUserInterestProfile,
+  claimOwnFreshSlot,
+  getLastTopFeedItem,
+  rankFeedItems,
+  recordUserInteraction,
+  rememberLastTopFeedItem,
+} from '../recommendEngine.ts';
 import { analyzeSemantics } from '../semanticNlp.ts';
 import { computePostPositiveEngagement, computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
+import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
 import { broadcast } from '../services/realtime.ts';
 import { emitConversationEvent } from '../services/chatHelpers.ts';
 import {
@@ -418,7 +426,7 @@ export function createSocialRouter(): Router {
         commentsCount: Number(r.comments_count || 0),
         sharesCount: Number(r.shares_count || 0),
       });
-      const isSensitive = rCnt >= computeSensitiveReportThreshold(postEng);
+      const isSensitive = rCnt >= computeSensitiveReportThreshold(postEng) || Number(r.auto_sensitive || 0) === 1;
       const reposter = latestRepostMap.get(String(r.id)) || null;
       const quotedId = r.quoted_post_id ? String(r.quoted_post_id) : '';
 
@@ -467,19 +475,26 @@ export function createSocialRouter(): Router {
         comments: Number(r.comments_count || 0),
         shares: Number(r.shares_count || 0),
         recencyIndex: idx,
-        isOwnFresh:
-          viewerId === String(r.user_id) &&
-          (String(r.created_at) === 'الآن' || Date.now() - Date.parse(String(r.created_at || '')) < 3600_000),
+        isOwnFresh: claimOwnFreshSlot(viewerId, String(r.id), r.created_at),
       };
     });
 
-    const ranked = rawTag ? rawPosts : rankFeedItems(rawPosts, viewerId);
+    const viewerKey = viewerId || String(req.ip || 'anon');
+    const ranked = rawTag
+      ? rawPosts
+      : rankFeedItems(rawPosts, viewerId, {
+          avoidTopId: !beforeRowId ? getLastTopFeedItem('posts', viewerKey) : null,
+        });
+    if (!rawTag && !beforeRowId) {
+      rememberLastTopFeedItem('posts', viewerKey, ranked[0]?.id);
+    }
     const posts = ranked.map(({ authorId: _a, text: _t, likes: _l, comments: _c, shares: _s, recencyIndex: _ri, isOwnFresh: _iof, ...pub }) => pub);
 
     res.json({ ok: true, posts, hasMore, nextBeforeRowId });
   });
 
-  router.post('/api/posts', (req, res) => {
+  router.post('/api/posts', async (req, res, next) => {
+    try {
     const { userId, content, mediaUrl, mediaUrls, musicUrl, musicTitle, musicTranscript, poll, quotedPostId } = req.body as {
       userId: string;
       content: string;
@@ -532,9 +547,11 @@ export function createSocialRouter(): Router {
       }
     }
 
+    const explicitFast = cleanMedia.length > 0 ? await detectExplicitMediaContent(cleanMedia, { skipLlm: true }) : { isExplicit: false };
+
     db.prepare(`
-      INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, score, likes_count, created_at)
-      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
+      INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, auto_sensitive, score, likes_count, created_at)
+      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
     `).run(
       id,
       userId,
@@ -546,6 +563,7 @@ export function createSocialRouter(): Router {
       cleanMusicTranscript,
       validQuotedId,
       pollJson,
+      explicitFast.isExplicit ? 1 : 0,
       new Date().toISOString()
     );
 
@@ -589,6 +607,9 @@ export function createSocialRouter(): Router {
       }
     })();
     res.json({ ok: true, id, musicTitle: finalMusicTitle });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.patch('/api/posts/:id', (req, res) => {

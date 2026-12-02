@@ -197,58 +197,107 @@ export interface RankableItem {
   isOwnFresh?: boolean;
 }
 
+export interface RankFeedOptions {
+  avoidTopId?: string | null;
+}
+
+const MAX_TRACK_ENTRIES = 3000;
+const servedOwnFreshMap = new Map<string, number>();
+const lastTopFeedMap = new Map<string, string>();
+
+/**
+ * Allows a user's brand-new post/video to appear #1 on initial feed load (with a 2.5s StrictMode grace window),
+ * then automatically lets subsequent refreshes rotate naturally like major platforms.
+ */
+export function claimOwnFreshSlot(viewerId: string | null | undefined, itemId: string, createdAt: unknown): boolean {
+  if (!viewerId) return false;
+  const createdStr = String(createdAt || '').trim();
+  const isoStr = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(createdStr)
+    ? `${createdStr.replace(' ', 'T')}Z`
+    : createdStr;
+  const createdMs = createdStr === 'الآن' ? Date.now() : Date.parse(isoStr);
+  if (!Number.isFinite(createdMs) || Date.now() - createdMs > 20 * 60 * 1000) {
+    return false;
+  }
+  const key = `${viewerId}::${itemId}`;
+  const firstSeen = servedOwnFreshMap.get(key);
+  const now = Date.now();
+  if (!firstSeen) {
+    if (servedOwnFreshMap.size >= MAX_TRACK_ENTRIES) servedOwnFreshMap.clear();
+    servedOwnFreshMap.set(key, now);
+    return true;
+  }
+  // Keep pinned within a brief 2.5s double-render grace window; after that, let feed rotate freely on refresh
+  return now - firstSeen < 2500;
+}
+
+export function getLastTopFeedItem(channel: 'posts' | 'videos', viewerKey: string): string | null {
+  return lastTopFeedMap.get(`${channel}:${viewerKey}`) || null;
+}
+
+export function rememberLastTopFeedItem(channel: 'posts' | 'videos', viewerKey: string, topId: string | undefined): void {
+  if (!topId) return;
+  if (lastTopFeedMap.size >= MAX_TRACK_ENTRIES) lastTopFeedMap.clear();
+  lastTopFeedMap.set(`${channel}:${viewerKey}`, topId);
+}
+
 /**
  * Ranks items by Personalized Relevance + Engagement Velocity,
- * then interleaves 20% diverse exploration items every 4th slot (TikTok For You pattern)
- * and prevents a single creator from crowding consecutive slots.
+ * interleaves diverse exploration items every 4th slot (TikTok For You pattern),
+ * keeps brand-new own items #1 once, and guarantees refreshes rotate different items to the top.
  */
-export function rankFeedItems<T extends RankableItem>(items: T[], userId?: string | null): T[] {
+export function rankFeedItems<T extends RankableItem>(
+  items: T[],
+  userId?: string | null,
+  options?: RankFeedOptions
+): T[] {
   if (items.length <= 1) return items;
   const profile = buildUserInterestProfile(userId);
 
   const scored = items.map(item => {
     const kws = extractKeywordsAndTopics(item.text);
 
-    // 1. Engagement velocity score (high likes/comments/saves/shares rise naturally!)
+    // 1. Compressed engagement velocity score so high-stat seeded items don't lock slot #1 forever
     const engagementRaw =
-      Math.max(0, item.likes) * 2.2 +
-      Math.max(0, item.comments) * 3.4 +
-      Math.max(0, item.saves || 0) * 4.5 +
-      Math.max(0, item.shares || 0) * 3.5 +
-      Math.max(0, item.views || 0) * 0.015;
-    const engagementScore = Math.log1p(engagementRaw) * 7.5;
+      Math.max(0, item.likes) * 2.0 +
+      Math.max(0, item.comments) * 3.0 +
+      Math.max(0, item.saves || 0) * 4.0 +
+      Math.max(0, item.shares || 0) * 3.0 +
+      Math.max(0, item.views || 0) * 0.012;
+    const engagementScore = Math.log1p(engagementRaw) * 4.5;
 
     // 2. Social graph follow boost
-    const followScore = profile.followingSet.has(item.authorId) ? 16 : 0;
+    const followScore = profile.followingSet.has(item.authorId) ? 12 : 0;
 
     // 3. Creator affinity boost (capped so feed remains diverse)
     const rawAuthorAff = profile.authorAffinity.get(item.authorId) || 0;
-    const authorScore = Math.max(-20, Math.min(28, rawAuthorAff * 2.4));
+    const authorScore = Math.max(-18, Math.min(20, rawAuthorAff * 2.0));
 
     // 4. Topic / Keyword interest match boost
     let topicScore = 0;
     for (const kw of kws) {
       const aff = profile.keywordAffinity.get(kw);
-      if (aff) topicScore += kw.startsWith('topic:') ? aff * 2.8 : aff * 1.6;
+      if (aff) topicScore += kw.startsWith('topic:') ? aff * 2.2 : aff * 1.3;
     }
-    topicScore = Math.max(-24, Math.min(38, topicScore));
+    topicScore = Math.max(-20, Math.min(24, topicScore));
 
-    // 5. Freshness + Unseen Discovery priority (NEVER lock user onto already-seen items first!)
-    const freshnessScore = item.isOwnFresh ? 48 : Math.max(0, 14 - item.recencyIndex * 1.4);
-    const unseenBoost = item.isOwnFresh ? 36 : profile.watchedIds.has(item.id) ? -18 : 26;
+    // 5. Freshness + Unseen Discovery priority
+    const isUnseenOwnFresh = Boolean(item.isOwnFresh) && !profile.watchedIds.has(item.id);
+    const freshnessScore = isUnseenOwnFresh ? 95 : Math.max(0, 12 - item.recencyIndex * 1.1);
+    const unseenBoost = isUnseenOwnFresh ? 65 : profile.watchedIds.has(item.id) ? -32 : 28;
 
-    // 6. Controlled stochastic discovery factor so popular & niche hidden gems rotate freshly every visit
-    const jitter = Math.random() * 11;
+    // 6. Wide stochastic rotation factor so every refresh surfaces different creators & videos
+    const jitter = Math.random() * 38;
 
-    // 7. Mild penalty for 3+ report sensitive items in default ranking (still allowed, behind blur!)
-    const sensitiveAdj = item.isSensitive ? -6 : 0;
+    // 7. Mild penalty for sensitive items in default ranking (still accessible behind blur!)
+    const sensitiveAdj = item.isSensitive ? -8 : 0;
 
     const total =
       engagementScore + followScore + authorScore + topicScore + freshnessScore + unseenBoost + jitter + sensitiveAdj;
     const isDiscoveryCandidate =
-      !item.isOwnFresh && !profile.followingSet.has(item.authorId) && rawAuthorAff <= 0 && topicScore <= 2;
+      !isUnseenOwnFresh && !profile.followingSet.has(item.authorId) && rawAuthorAff <= 0 && topicScore <= 2;
 
-    return { item, total, isDiscoveryCandidate, engagementScore };
+    return { item, total, isDiscoveryCandidate, engagementScore, isUnseenOwnFresh };
   });
 
   scored.sort((a, b) => b.total - a.total);
@@ -257,45 +306,57 @@ export function rankFeedItems<T extends RankableItem>(items: T[], userId?: strin
   const primary = scored.filter(s => !s.isDiscoveryCandidate);
   const discovery = scored
     .filter(s => s.isDiscoveryCandidate)
-    .sort((a, b) => (b.engagementScore * 0.65 + Math.random() * 14) - (a.engagementScore * 0.65 + Math.random() * 14));
+    .sort((a, b) => (b.engagementScore * 0.4 + Math.random() * 34) - (a.engagementScore * 0.4 + Math.random() * 34));
 
+  let result: T[];
   if (primary.length === 0 || discovery.length === 0) {
-    return scored.map(s => s.item);
-  }
+    result = scored.map(s => s.item);
+  } else {
+    const mixed: T[] = [];
+    let pIdx = 0;
+    let dIdx = 0;
+    let lastAuthor: string | null = null;
 
-  const mixed: T[] = [];
-  let pIdx = 0;
-  let dIdx = 0;
-  let lastAuthor: string | null = null;
-
-  while (pIdx < primary.length || dIdx < discovery.length) {
-    // Inject a diverse discovery item every 4th slot
-    const shouldInjectDiscovery = mixed.length > 0 && mixed.length % 4 === 3 && dIdx < discovery.length;
-    if (shouldInjectDiscovery) {
-      const pick = discovery[dIdx++];
-      mixed.push(pick.item);
-      lastAuthor = pick.item.authorId;
-      continue;
-    }
-
-    if (pIdx < primary.length) {
-      // Soft diversity check: avoid placing same creator back-to-back if another strong item is right next
-      if (lastAuthor && primary[pIdx].item.authorId === lastAuthor && pIdx + 1 < primary.length) {
-        const swap = primary[pIdx + 1];
-        primary[pIdx + 1] = primary[pIdx];
-        primary[pIdx] = swap;
+    while (pIdx < primary.length || dIdx < discovery.length) {
+      // Inject a diverse discovery item every 4th slot
+      const shouldInjectDiscovery = mixed.length > 0 && mixed.length % 4 === 3 && dIdx < discovery.length;
+      if (shouldInjectDiscovery) {
+        const pick = discovery[dIdx++];
+        mixed.push(pick.item);
+        lastAuthor = pick.item.authorId;
+        continue;
       }
-      const pick = primary[pIdx++];
-      mixed.push(pick.item);
-      lastAuthor = pick.item.authorId;
-    } else if (dIdx < discovery.length) {
-      const pick = discovery[dIdx++];
-      mixed.push(pick.item);
-      lastAuthor = pick.item.authorId;
+
+      if (pIdx < primary.length) {
+        // Soft diversity check: avoid placing same creator back-to-back if another strong item is right next
+        if (lastAuthor && primary[pIdx].item.authorId === lastAuthor && pIdx + 1 < primary.length) {
+          const swap = primary[pIdx + 1];
+          primary[pIdx + 1] = primary[pIdx];
+          primary[pIdx] = swap;
+        }
+        const pick = primary[pIdx++];
+        mixed.push(pick.item);
+        lastAuthor = pick.item.authorId;
+      } else if (dIdx < discovery.length) {
+        const pick = discovery[dIdx++];
+        mixed.push(pick.item);
+        lastAuthor = pick.item.authorId;
+      }
     }
+    result = mixed;
   }
 
-  return mixed;
+  // Deterministic anti-repeat guard: unless top item is a brand-new own publish, never show the exact same #1 on consecutive refreshes
+  const avoidId = options?.avoidTopId;
+  const topEntry = result.length > 1 ? scored.find(s => s.item.id === result[0].id) : undefined;
+  if (avoidId && result.length > 1 && result[0].id === avoidId && !topEntry?.isUnseenOwnFresh) {
+    const swapIdx = 1 + Math.floor(Math.random() * Math.min(3, result.length - 1));
+    const tmp = result[0];
+    result[0] = result[swapIdx];
+    result[swapIdx] = tmp;
+  }
+
+  return result;
 }
 
 export const LICENSED_MUSIC_LIBRARY = [

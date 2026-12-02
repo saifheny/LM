@@ -14,10 +14,9 @@ import {
   Music2,
   Plus,
   Share2,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { ConversationItem, Lang, ShortVideoItem, UserProfile } from '../../types';
+import { VolumeOrbControl, readSavedMediaVolume, saveMediaVolume } from '../shared/VolumeOrbControl';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
 import { PulsePlayGlyph } from '../shared/Icons2026Pro';
@@ -76,6 +75,7 @@ export function ShortVideosView({
   }, []);
 
   const [muted, setMuted] = useState(false);
+  const [mediaVolume, setMediaVolume] = useState<number>(() => readSavedMediaVolume(0.85));
   const [paused, setPaused] = useState(false);
   const [speed2x, setSpeed2x] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -132,6 +132,8 @@ export function ShortVideosView({
   }, [user.id]);
 
   useEffect(() => {
+    // Auto-collapse mobile bottom dock immediately upon entering Pulse (re-expands only on user orb tap or exit)
+    setBottomDockHidden(true);
     loadVideos();
     apiGet<{ ok: boolean; hashtags: string[] }>('/api/hashtags/trending')
       .then(res => {
@@ -167,6 +169,14 @@ export function ShortVideosView({
     }
     return videos;
   }, [videos, feedTab, user.id]);
+
+  useEffect(() => {
+    Object.values(videoRefs.current).forEach(el => {
+      if (!el) return;
+      el.volume = mediaVolume;
+      el.muted = muted;
+    });
+  }, [mediaVolume, muted, activeIndex, orderedVideos.length]);
 
   const activeVideoId = orderedVideos[activeIndex]?.id ?? null;
 
@@ -479,14 +489,33 @@ export function ShortVideosView({
           style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
           className="absolute inset-x-3.5 sm:inset-x-4 z-30 flex items-center justify-between pointer-events-none"
         >
-          <button
-            type="button"
-            onClick={() => setMuted(m => !m)}
-            aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-            className="pointer-events-auto p-1.5 text-white/90 hover:text-white flex items-center justify-center cursor-pointer drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] active:scale-95 transition-transform"
-          >
-            {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-          </button>
+          <VolumeOrbControl
+            muted={muted}
+            volume={mediaVolume}
+            popoverSide="end"
+            onToggleMute={() => {
+              setMuted(prev => {
+                const next = !prev;
+                if (!next && mediaVolume <= 0.02) {
+                  const restored = saveMediaVolume(0.85);
+                  setMediaVolume(restored);
+                }
+                return next;
+              });
+            }}
+            onVolumeChange={nextVol => {
+              const saved = saveMediaVolume(nextVol);
+              setMediaVolume(saved);
+              const nextMuted = saved <= 0.02;
+              setMuted(nextMuted);
+              Object.values(videoRefs.current).forEach(el => {
+                if (el) {
+                  el.volume = saved;
+                  el.muted = nextMuted;
+                }
+              });
+            }}
+          />
 
           <div className="pointer-events-auto flex items-center gap-5 text-[14.5px] font-bold py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
             {[
@@ -585,6 +614,9 @@ export function ShortVideosView({
                     <video
                       ref={el => {
                         videoRefs.current[idx] = el;
+                        if (el) {
+                          el.volume = mediaVolume;
+                        }
                       }}
                       src={v.videoUrl || '/uploads/seed/reel1.mp4'}
                       poster={v.posterUrl || undefined}

@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { db } from './db.ts';
 import { hashPassword } from './authSecurity.ts';
+import { detectProfanitySeverity } from './profanity.ts';
 
 export type AgentTemperament =
   | 'warm'
@@ -124,20 +125,16 @@ export function backfillAgentProfiles(): void {
  * Detects insults, cursing, or abusive remarks directed at an agent (in text or voice transcript).
  */
 export function detectAbuseSeverity(text: string): 'none' | 'mild' | 'severe' {
+  const fromLexicon = detectProfanitySeverity(text);
+  if (fromLexicon !== 'none') return fromLexicon;
+
   const norm = (text || '')
     .toLowerCase()
     .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[أإآ]/g, 'ا');
   if (!norm.trim()) return 'none';
 
-  const severeRx =
-    /(كس\s*ام|كسام|كسم|كوسم|شرموط|متناك|خول|عرص|ابن\s*الوسخ|يلعن\s*(?:ابوك|امك|شكلك)|نيك|طيز|احا\s+عليك|امك|fuck\s*you|bitch|motherfucker|asshole|slut|whore)/i;
-  if (severeRx.test(norm)) return 'severe';
-
-  const mildRx =
-    /(غبي|حمار|اهبل|تافه|حقير|وسخ|زباله|انقلع|اقفل|اخرس|كلب|يا\s*حيوان|انت\s*بوت|روبوت\s*تافه|ستوبد|stupid|idiot|shut\s*up|dumb)/i;
-  if (mildRx.test(norm)) return 'mild';
-
+  if (/(انت\s*بوت|روبوت\s*تافه|ستوبد|اقفل\s*بوقك)/i.test(norm)) return 'mild';
   return 'none';
 }
 

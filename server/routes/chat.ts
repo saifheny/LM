@@ -11,6 +11,7 @@ import {
 } from '../aiAgentEngine.ts';
 import { runLmAi } from '../aiGateway.ts';
 import { analyzeImageWithOpenSource } from '../visionAnalyzer.ts';
+import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
 import {
   detectAbuseSeverity,
   ensureAgentProfile,
@@ -708,6 +709,7 @@ export function createChatRouter(): Router {
           audioDurationSec: Number(r.audio_duration_sec || 0),
           transcript: r.transcript ? String(r.transcript) : null,
           isSpoiler: Boolean(r.is_spoiler),
+          isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1 || Number(r.is_spoiler || 0) === 1),
           isEdited: Boolean(r.is_edited),
           aiSummoned: Boolean(r.ai_summoned),
           replyToId: r.reply_to_id ? String(r.reply_to_id) : null,
@@ -848,11 +850,17 @@ export function createChatRouter(): Router {
     }
 
     const cleanAudioDur = Math.max(0, Math.round(Number(audioDurationSec || 0)));
+    const mediaList =
+      (msgType === 'image' || msgType === 'video' || msgType === 'video_note') && mediaUrl
+        ? String(mediaUrl).split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+    const fastExplicit = mediaList.length > 0 ? await detectExplicitMediaContent(mediaList, { skipLlm: true }) : { isExplicit: false };
+
     db.prepare(`
       INSERT INTO messages (
         id, conversation_id, sender_id, content, msg_type, media_url, audio_duration_sec, transcript,
-        is_spoiler, ai_summoned, reply_to_id, reply_sender, reply_text, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        is_spoiler, auto_sensitive, ai_summoned, reply_to_id, reply_sender, reply_text, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       msgId,
       req.params.id,
@@ -863,12 +871,24 @@ export function createChatRouter(): Router {
       cleanAudioDur,
       cleanTranscript,
       isSpoiler ? 1 : 0,
+      fastExplicit.isExplicit ? 1 : 0,
       shouldInvokeAi ? 1 : 0,
       replyToId || null,
       replySender || null,
       replyText || null,
       nowStr
     );
+
+    if (mediaList.length > 0 && !fastExplicit.isExplicit) {
+      void detectExplicitMediaContent(mediaList).then(verdict => {
+        if (verdict.isExplicit) {
+          try {
+            db.prepare('UPDATE messages SET auto_sensitive = 1 WHERE id = ?').run(msgId);
+            emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });
+          } catch { /* ignore */ }
+        }
+      });
+    }
 
     markConversationRead(req.params.id, senderId);
     emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });

@@ -286,6 +286,7 @@ export interface ChatMessageItem {
   audioDurationSec?: number;
   transcript: string | null;
   isSpoiler: boolean;
+  isSensitive?: boolean;
   isEdited?: boolean;
   replyToId: string | null;
   replySender: string | null;

@@ -7,6 +7,7 @@ import { AiSummonBadge, LmBrandMark, MARKDOWN_LINK_COMPONENTS, RichMessageText, 
 import { TelegramReactionPill } from '../shared/TelegramReactions';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
+import { SensitiveMediaShield } from '../shared/SensitiveShield';
 import { formatClockTime } from '../../lib/time';
 import { extractChatRichEmbed, isMostlyLatin } from './chatHelpers';
 import type { FloatingVoiceState } from './ChatThreadHeader';
@@ -381,6 +382,13 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       preload="metadata"
                       className="w-full max-h-[360px] object-contain bg-black block"
                     />
+                    {(msg.isSensitive || msg.isSpoiler) && !isSpoilerRevealed && (
+                      <SensitiveMediaShield
+                        compact
+                        revealed={false}
+                        onReveal={() => onRevealSpoiler(msg.id)}
+                      />
+                    )}
                     <div className="pointer-events-none absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95">
                       <span>{formatClockTime(msg.createdAt, lang)}</span>
                       {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
@@ -401,7 +409,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     </div>
                   )}
                 </div>
-              ) : imgUrls.length > 0 && !msg.isSpoiler ? (
+              ) : imgUrls.length > 0 ? (
                 <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1.5`}>
                   {!isMine && !isAi && convType !== 'dm' && (
                     <button
@@ -417,7 +425,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   )}
                   <div
                     onClick={e => e.stopPropagation()}
-                    className={`w-[260px] sm:w-[310px] rounded-[20px] overflow-hidden lm-media-rim ${
+                    className={`relative w-[260px] sm:w-[310px] rounded-[20px] overflow-hidden lm-media-rim ${
                       isHighlighted ? 'lm-msg-jump-highlight' : ''
                     }`}
                   >
@@ -432,6 +440,13 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         </div>
                       }
                     />
+                    {(msg.isSensitive || msg.isSpoiler) && !isSpoilerRevealed && (
+                      <SensitiveMediaShield
+                        compact
+                        revealed={false}
+                        onReveal={() => onRevealSpoiler(msg.id)}
+                      />
+                    )}
                   </div>
                   {mediaCaption && (
                     <div

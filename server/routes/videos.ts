@@ -13,8 +13,15 @@ import {
   preAnalyzeVideoMediaAndAudio,
 } from '../aiAgentEngine.ts';
 import { runLmAi } from '../aiGateway.ts';
-import { buildUserInterestProfile, rankFeedItems, recordUserInteraction } from '../recommendEngine.ts';
+import {
+  claimOwnFreshSlot,
+  getLastTopFeedItem,
+  rankFeedItems,
+  recordUserInteraction,
+  rememberLastTopFeedItem,
+} from '../recommendEngine.ts';
 import { computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
+import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
 import { broadcast } from '../services/realtime.ts';
 import {
   capHashtagsInText,
@@ -57,7 +64,7 @@ export function createVideosRouter(): Router {
           Number(r.saves_count || 0) * 0.5 +
           Number(r.shares_count || 0) * 0.5
       );
-      const isSensitive = rCnt >= computeSensitiveReportThreshold(vidEng);
+      const isSensitive = rCnt >= computeSensitiveReportThreshold(vidEng) || Number(r.auto_sensitive || 0) === 1;
       return {
         id: String(r.id),
         userId: String(r.user_id),
@@ -102,15 +109,24 @@ export function createVideosRouter(): Router {
         shares: Number(r.shares_count || 0),
         views: Number(r.views_count || 0),
         recencyIndex: idx,
+        isOwnFresh: claimOwnFreshSlot(viewerId, String(r.id), r.created_at),
       };
     });
 
-    const ranked = rankFeedItems(rawVideos, viewerId);
-    const videos = ranked.map(({ authorId: _a, text: _t, likes: _l, comments: _c, saves: _sv, shares: _sh, views: _v, recencyIndex: _ri, ...pub }) => pub);
+    const viewerKey = viewerId || String(req.ip || 'anon');
+    const ranked = rankFeedItems(rawVideos, viewerId, {
+      avoidTopId: getLastTopFeedItem('videos', viewerKey),
+    });
+    rememberLastTopFeedItem('videos', viewerKey, ranked[0]?.id);
+    const videos = ranked.map(
+      ({ authorId: _a, text: _t, likes: _l, comments: _c, saves: _sv, shares: _sh, views: _v, recencyIndex: _ri, isOwnFresh: _iof, ...pub }) =>
+        pub
+    );
     res.json({ ok: true, videos });
   });
 
-  router.post('/api/videos', (req, res) => {
+  router.post('/api/videos', async (req, res, next) => {
+    try {
     const { userId, title, description, tags, videoUrl, posterUrl, orientation, audioUrl, audioTitle } = req.body as {
       userId: string;
       title?: string;
@@ -135,12 +151,20 @@ export function createVideosRouter(): Router {
     const finalTags = capTagTokens(`${cleanTitle} ${tags || ''}`, '#LM', 5);
     const finalAudioUrl = audioUrl && String(audioUrl).trim() ? String(audioUrl).trim() : null;
     const finalAudioTitle = formatLmAudioTitle(audioTitle, 'video', finalAudioUrl || id);
+    const resolvedVideoUrl = videoUrl || '/uploads/seed/reel1.mp4';
+    const explicitFast = await detectExplicitMediaContent(resolvedVideoUrl, {
+      posterUrl: posterUrl || null,
+      skipLlm: true,
+    });
     db.prepare(`
-      INSERT INTO short_videos (id, user_id, title, description, tags, audio_title, audio_url, video_url, poster_url, orientation)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, userId, cleanTitle, cleanDesc, finalTags, finalAudioTitle, finalAudioUrl, videoUrl || '/uploads/seed/reel1.mp4', posterUrl || null, orient);
+      INSERT INTO short_videos (id, user_id, title, description, tags, audio_title, audio_url, video_url, poster_url, orientation, auto_sensitive, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, userId, cleanTitle, cleanDesc, finalTags, finalAudioTitle, finalAudioUrl, resolvedVideoUrl, posterUrl || null, orient, explicitFast.isExplicit ? 1 : 0, new Date().toISOString());
     void preAnalyzeVideoMediaAndAudio(id);
     res.json({ ok: true, id, posterUrl: posterUrl || null, orientation: orient, audioUrl: finalAudioUrl, audioTitle: finalAudioTitle });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/api/videos/:id/view', (req, res) => {

@@ -13,6 +13,7 @@ import { broadcastToUsers } from './services/realtime.ts';
 import { hashPassword, isHashedPassword } from './authSecurity.ts';
 import { isTrustedMediaUrl, loadTrustedMediaBytes } from './cloudStorage.ts';
 import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
+import { detectExplicitMediaContent } from './explicitMediaDetector.ts';
 import {
   backfillAgentProfiles,
   ensureAgentProfile,
@@ -427,16 +428,24 @@ export async function preAnalyzePostMediaAndAudio(postId: string): Promise<void>
     }
     if (row.music_url) await identifySongSmart(row.music_url);
 
+    let urls: string[] = [];
+    try { urls = JSON.parse(String(row.media_urls_json || '[]')); } catch { urls = []; }
+    if (urls.length === 0 && row.media_url) urls = [row.media_url];
+
     if (!row.media_summary) {
-      let urls: string[] = [];
-      try { urls = JSON.parse(String(row.media_urls_json || '[]')); } catch { urls = []; }
-      if (urls.length === 0 && row.media_url) urls = [row.media_url];
       const firstImg = urls.find(u => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(u));
       if (firstImg) {
         const desc = await analyzeImageSmart(firstImg);
         if (desc) {
           db.prepare('UPDATE posts SET media_summary = ? WHERE id = ?').run(desc, postId);
         }
+      }
+    }
+
+    if (urls.length > 0) {
+      const explicitRes = await detectExplicitMediaContent(urls);
+      if (explicitRes.isExplicit) {
+        db.prepare('UPDATE posts SET auto_sensitive = 1 WHERE id = ?').run(postId);
       }
     }
   } catch {
@@ -480,6 +489,11 @@ export async function preAnalyzeVideoMediaAndAudio(videoId: string): Promise<voi
       if (vis) {
         db.prepare('UPDATE short_videos SET video_summary = ? WHERE id = ?').run(vis, videoId);
       }
+    }
+
+    const explicitVid = await detectExplicitMediaContent(row.video_url || '', { posterUrl: row.poster_url || null });
+    if (explicitVid.isExplicit) {
+      db.prepare('UPDATE short_videos SET auto_sensitive = 1 WHERE id = ?').run(videoId);
     }
   } catch {
     // ignore

@@ -971,7 +971,7 @@ export function createMusicRouter(): Router {
         previewComments: tagPreviewMap.get(String(r.id)) || [],
         isEdited: Boolean(r.is_edited),
         reportsCount: rCnt,
-        isSensitive: rCnt >= computeSensitiveReportThreshold(eng),
+        isSensitive: rCnt >= computeSensitiveReportThreshold(eng) || Number(r.auto_sensitive || 0) === 1,
         createdAt: r.created_at,
       };
     });
@@ -1019,7 +1019,7 @@ export function createMusicRouter(): Router {
         likedByMe: false,
         savedByMe: false,
         reportsCount: rCnt,
-        isSensitive: rCnt >= computeSensitiveReportThreshold(vidEng),
+        isSensitive: rCnt >= computeSensitiveReportThreshold(vidEng) || Number(r.auto_sensitive || 0) === 1,
         createdAt: r.created_at,
       };
     });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Sparkles } from 'lucide-react';
 import type { Components } from 'react-markdown';
+import { segmentLineWithProfanitySpoilers } from '../../lib/profanityFilter';
 
 export function LmBrandMark({ size = 34 }: { size?: number }) {
   return (
@@ -334,6 +335,71 @@ function renderTextWithRichEntities(
   return nodes;
 }
 
+/**
+ * Inline Telegram-style frosted particle spoiler blur for profanity (±1 surrounding word).
+ * Tap reveals smoothly with an expanding center-outward blur dissolve.
+ */
+export function InlineProfanitySpoiler({ children }: { children: React.ReactNode }) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      onClick={e => {
+        e.stopPropagation();
+        setRevealed(v => !v);
+      }}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          setRevealed(v => !v);
+        }
+      }}
+      title={revealed ? 'انقر لإخفاء الكلام' : 'كلام حساس — اضغط للعرض'}
+      className="relative inline-block rounded px-1 -mx-0.5 align-baseline cursor-pointer transition-all duration-300"
+    >
+      <span
+        className={`inline transition-[filter,opacity] duration-500 ease-out ${
+          revealed ? 'blur-0 opacity-100 select-text' : 'blur-[6.5px] opacity-80 select-none'
+        }`}
+      >
+        {children}
+      </span>
+      <span
+        aria-hidden="true"
+        style={{
+          backgroundImage:
+            'radial-gradient(rgba(255,255,255,0.58) 1px, transparent 1px), radial-gradient(rgba(255,255,255,0.32) 1px, transparent 1px)',
+          backgroundSize: '7px 7px, 11px 11px',
+          backgroundPosition: '0 0, 3px 4px',
+        }}
+        className={`pointer-events-none absolute inset-0 rounded transition-[opacity,transform] duration-500 ease-out ${
+          revealed ? 'opacity-0 scale-125' : 'opacity-70 scale-100 animate-pulse'
+        }`}
+      />
+    </span>
+  );
+}
+
+/**
+ * Plain-text wrapper that blurs profane phrases ±1 word for Live comments and pinned previews.
+ */
+export function SpoilerAwareText({ text, className = '' }: { text: string; className?: string }) {
+  const segments = React.useMemo(() => segmentLineWithProfanitySpoilers(text || '', 1), [text]);
+  return (
+    <span className={className}>
+      {segments.map((seg, idx) =>
+        seg.isSpoiler ? (
+          <InlineProfanitySpoiler key={idx}>{seg.text}</InlineProfanitySpoiler>
+        ) : (
+          <React.Fragment key={idx}>{seg.text}</React.Fragment>
+        )
+      )}
+    </span>
+  );
+}
+
 export function RichMessageText({
   text,
   onMentionClick,
@@ -379,27 +445,38 @@ export function RichMessageText({
   }, [text, maxChars, expanded]);
 
   const lines = displayText.split('\n');
-  const renderInline = (line: string, lineIdx: number) => {
-    const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`|_[^_]+_)/g);
+  const renderFormattedFragment = (frag: string, fragKey: string) => {
+    const tokens = frag.split(/(\*\*[^*]+\*\*|`[^`]+`|_[^_]+_)/g);
     return tokens.map((tok, i) => {
       if (tok.startsWith('**') && tok.endsWith('**')) {
-        return <strong key={i} className="font-semibold text-white">{tok.slice(2, -2)}</strong>;
+        return <strong key={`${fragKey}-${i}`} className="font-semibold text-white">{tok.slice(2, -2)}</strong>;
       }
       if (tok.startsWith('`') && tok.endsWith('`')) {
         return (
-          <code key={i} dir="ltr" className="px-1.5 py-0.5 rounded bg-white/[0.07] font-mono-num text-[11px] inline-block">
+          <code key={`${fragKey}-${i}`} dir="ltr" className="px-1.5 py-0.5 rounded bg-white/[0.07] font-mono-num text-[11px] inline-block">
             {tok.slice(1, -1)}
           </code>
         );
       }
       if (tok.startsWith('_') && tok.endsWith('_') && tok.length > 2) {
-        return <em key={i} className="opacity-85">{tok.slice(1, -1)}</em>;
+        return <em key={`${fragKey}-${i}`} className="opacity-85">{tok.slice(1, -1)}</em>;
       }
       return (
-        <React.Fragment key={i}>
-          {renderTextWithRichEntities(tok, `${lineIdx}-${i}`, onMentionClick, onHashtagClick)}
+        <React.Fragment key={`${fragKey}-${i}`}>
+          {renderTextWithRichEntities(tok, `${fragKey}-${i}`, onMentionClick, onHashtagClick)}
         </React.Fragment>
       );
+    });
+  };
+
+  const renderInline = (line: string, lineIdx: number) => {
+    const segments = segmentLineWithProfanitySpoilers(line, 1);
+    return segments.map((seg, sIdx) => {
+      const content = renderFormattedFragment(seg.text, `${lineIdx}-${sIdx}`);
+      if (seg.isSpoiler) {
+        return <InlineProfanitySpoiler key={`${lineIdx}-${sIdx}`}>{content}</InlineProfanitySpoiler>;
+      }
+      return <React.Fragment key={`${lineIdx}-${sIdx}`}>{content}</React.Fragment>;
     });
   };
 

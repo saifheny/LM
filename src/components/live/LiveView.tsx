@@ -25,6 +25,7 @@ import type { SharePayload } from '../shared/ShareSheetModal';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
+import { VolumeOrbControl, readSavedMediaVolume, saveMediaVolume } from '../shared/VolumeOrbControl';
 import { api, apiGet, apiPost } from '../../lib/api';
 import { RTC_CONFIG, sendWsSignal, subscribeWs } from '../../lib/wsHub';
 import { t } from '../../lib/i18n';
@@ -77,6 +78,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
 
   const [pinMode, setPinMode] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [mediaVolume, setMediaVolume] = useState<number>(() => readSavedMediaVolume(0.85));
   const [statusMsg, setStatusMsg] = useState('');
   const [cleanView, setCleanView] = useState(false);
   const twoFingerSwipeRef = useRef<{ startX: number; startY: number; triggered: boolean } | null>(null);
@@ -256,6 +258,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
   useEffect(() => {
     Object.entries(slideVideoRefs.current).forEach(([rid, el]) => {
       if (!el) return;
+      el.volume = mediaVolume;
       if (rid === activeRoomId) {
         el.muted = muted;
         const playPromise = el.play();
@@ -272,7 +275,11 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
         el.pause();
       }
     });
-  }, [activeRoomId, rooms.length, muted]);
+    if (remoteLiveVideoRef.current) {
+      remoteLiveVideoRef.current.volume = mediaVolume;
+      remoteLiveVideoRef.current.muted = muted;
+    }
+  }, [activeRoomId, rooms.length, muted, mediaVolume]);
 
   const teardownViewerRtc = useCallback(() => {
     if (viewerHostClientRef.current && activeRoomId) {
@@ -1197,6 +1204,38 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
           )}
 
           <div className="flex items-center gap-2 shrink-0">
+            <VolumeOrbControl
+              muted={muted}
+              volume={mediaVolume}
+              popoverSide="start"
+              onToggleMute={() => {
+                setMuted(prev => {
+                  const next = !prev;
+                  if (!next && mediaVolume <= 0.02) {
+                    const restored = saveMediaVolume(0.85);
+                    setMediaVolume(restored);
+                  }
+                  return next;
+                });
+              }}
+              onVolumeChange={nextVol => {
+                const saved = saveMediaVolume(nextVol);
+                setMediaVolume(saved);
+                const nextMuted = saved <= 0.02;
+                setMuted(nextMuted);
+                Object.values(slideVideoRefs.current).forEach(el => {
+                  if (el) {
+                    el.volume = saved;
+                    el.muted = nextMuted;
+                  }
+                });
+                if (remoteLiveVideoRef.current) {
+                  remoteLiveVideoRef.current.volume = saved;
+                  remoteLiveVideoRef.current.muted = nextMuted;
+                }
+              }}
+              className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-md justify-center"
+            />
             <div className="h-10 px-3 rounded-full bg-black/55 flex items-center gap-1.5 text-xs font-semibold font-mono-num text-white max-w-[82px]">
               <Eye className="w-4 h-4 text-white/85 shrink-0" />
               <span className="truncate">{formatCompact(displayedViewers)}</span>
