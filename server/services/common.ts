@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { db, mapUserRow, UPLOADS_DIR } from '../db.ts';
 import { transcribeAudioSmart } from '../aiAgentEngine.ts';
 import { createRateLimiter } from '../authSecurity.ts';
-import { broadcast } from './realtime.ts';
+import { broadcast, broadcastToUsers } from './realtime.ts';
 
 // Phase 1 Zero-Cost Sliding-Window Rate Limiters
 export const authLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 40, message: 'محاولات دخول كثيرة، حاول بعد دقائق.' });
@@ -257,7 +257,7 @@ export function createNotification(params: {
   const actor = db.prepare('SELECT display_name, avatar_initials, avatar_url FROM users WHERE id = ?').get(params.actorId) as
     | { display_name?: string; avatar_initials?: string; avatar_url?: string | null }
     | undefined;
-  broadcast('notification:new', {
+  broadcastToUsers([params.userId], 'notification:new', {
     id,
     userId: params.userId,
     actorId: params.actorId,

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { extractRequestToken, verifySessionToken } from '../authSecurity.ts';
+export { extractRequestToken, verifySessionToken };
 
 export interface AuthenticatedRequest extends Request {
   authUserId?: string;

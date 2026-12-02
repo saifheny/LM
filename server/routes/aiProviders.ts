@@ -13,8 +13,10 @@ import {
 import { aiLimiter, transcribeAudioFile } from '../services/common.ts';
 import {
   AuthenticatedRequest,
+  extractRequestToken,
   requireAuthenticatedSession,
   validateSafeEndpointUrl,
+  verifySessionToken,
 } from '../services/requestSecurity.ts';
 
 export function createAiProvidersRouter(): Router {
@@ -23,28 +25,40 @@ export function createAiProvidersRouter(): Router {
   // ============================================================
   // LM AI MULTI-PROVIDER GATEWAY & PERSISTENT CONVERSATIONS
   // ============================================================
-  router.get('/api/ai/sessions', (req, res) => {
-    const userId = String(req.query.userId || '');
+  router.get('/api/ai/sessions', (req: AuthenticatedRequest, res) => {
+    const verified = verifySessionToken(extractRequestToken(req));
+    const requestedUserId = String(req.query.userId || '').trim();
+    if (!verified) {
+      return res.status(401).json({ ok: false, error: 'تسجيل الدخول مطلوب لعرض سجل الذكاء الاصطناعي.' });
+    }
+    if (requestedUserId && requestedUserId !== verified.userId) {
+      return res.status(403).json({ ok: false, error: 'لا يمكنك الوصول إلى محادثات مستخدم آخر.' });
+    }
     const rows = db.prepare(
       'SELECT * FROM ai_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 40'
-    ).all(userId);
+    ).all(verified.userId);
     res.json({ ok: true, sessions: rows });
   });
 
-  router.get('/api/ai/sessions/:id/messages', (req, res) => {
+  router.get('/api/ai/sessions/:id/messages', (req: AuthenticatedRequest, res) => {
+    const verified = verifySessionToken(extractRequestToken(req));
+    if (!verified) {
+      return res.status(401).json({ ok: false, error: 'تسجيل الدخول مطلوب.' });
+    }
+    const sid = String(req.params.id || '');
+    const sess = db.prepare('SELECT user_id FROM ai_sessions WHERE id = ?').get(sid) as { user_id?: string } | undefined;
+    if (sess && sess.user_id !== verified.userId) {
+      return res.status(403).json({ ok: false, error: 'هذه الجلسة خاصة بمستخدم آخر.' });
+    }
     const rows = db.prepare(
       'SELECT * FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC'
-    ).all(req.params.id);
+    ).all(sid);
     res.json({ ok: true, messages: rows });
   });
 
-  router.delete('/api/ai/sessions/:id', (req: AuthenticatedRequest, res) => {
+  router.delete('/api/ai/sessions/:id', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
     const sid = String(req.params.id || '');
-    if (req.authUserId) {
-      db.prepare('DELETE FROM ai_sessions WHERE id = ? AND user_id = ?').run(sid, req.authUserId);
-    } else {
-      db.prepare('DELETE FROM ai_sessions WHERE id = ?').run(sid);
-    }
+    db.prepare('DELETE FROM ai_sessions WHERE id = ? AND user_id = ?').run(sid, req.authUserId!);
     res.json({ ok: true });
   });
 

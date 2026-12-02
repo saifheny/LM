@@ -227,6 +227,7 @@ export interface ConversationItem {
   avatarColor: string;
   avatarUrl: string | null;
   onlineText: string;
+  isOnline?: boolean;
   pinnedMessage: string | null;
   pinnedMessageId?: string | null;
   isPinned: boolean;
@@ -268,6 +269,7 @@ export interface VoiceCallLogItem {
 
 export interface ChatMessageItem {
   id: string;
+  rowId?: number;
   conversationId: string;
   senderId: string;
   displayName: string;

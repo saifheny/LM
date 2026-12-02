@@ -4,7 +4,10 @@ import { ArrowRight, X } from 'lucide-react';
 import { Lang, UserProfile } from '../../types';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { apiGet, apiPost, setAuthToken } from '../../lib/api';
-import { CosmicPlanetCanvas } from './CosmicPlanetCanvas';
+
+const CosmicPlanetCanvas = React.lazy(() =>
+  import('./CosmicPlanetCanvas').then(m => ({ default: m.CosmicPlanetCanvas }))
+);
 
 interface AuthScreenProps {
   users?: UserProfile[];
@@ -148,7 +151,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
       className="relative h-[100dvh] min-h-[100dvh] w-full max-w-[100vw] overflow-hidden bg-[#070914] text-white flex flex-col select-none"
     >
       {/* 1:1 Interactive Three.js WebGL Dotted Cosmic Earth Planet with Moving Orbital Comets */}
-      <CosmicPlanetCanvas />
+      <React.Suspense fallback={<div className="pointer-events-none absolute inset-0 bg-[#070914]" />}>
+        <CosmicPlanetCanvas />
+      </React.Suspense>
 
       {/* Minimal Top Bar — ONLY crisp LM wordmark on left + Login & Get Started on right */}
       <header

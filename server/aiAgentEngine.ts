@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { parseBuffer } from 'music-metadata';
 import ffmpegPath from 'ffmpeg-static';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
+import { extractAndStoreConversationMemory, formatAgentMemoriesPrompt } from './agentMemory.ts';
+import { emitConversationEvent } from './services/chatHelpers.ts';
+import { broadcastToUsers } from './services/realtime.ts';
 import { hashPassword, isHashedPassword } from './authSecurity.ts';
 import { isTrustedMediaUrl, loadTrustedMediaBytes } from './cloudStorage.ts';
 import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
@@ -1296,6 +1299,8 @@ export async function generateHumanPersonaReplyForDmOrGroup(opts: {
   const freedomNote = profile?.freedom_directive?.trim()
     ? `توجيه حر لك حاليًا: ${profile.freedom_directive.trim()}`
     : '';
+  const memoryPrompt =
+    opts.aiUserId !== 'lm_ai' ? formatAgentMemoriesPrompt(opts.aiUserId, opts.senderUserId || '') : '';
 
   const boundaryNote =
     opts.abuseSeverity && opts.abuseSeverity !== 'none'
@@ -1308,6 +1313,7 @@ export async function generateHumanPersonaReplyForDmOrGroup(opts: {
     `أنت "${personaName}" (${baseStyle}).`,
     tempGuide ? `طبعك الشخصي: ${tempGuide.promptVoice} · مزاجك الآن: ${profile?.current_mood || 'عادي'}.` : '',
     rel ? `علاقتك مع ${opts.senderName}: ${rel.relation_status} (تقارب ${rel.affinity}/100).` : '',
+    memoryPrompt,
     freedomNote,
     boundaryNote,
     opts.convType === 'dm'
@@ -1332,6 +1338,15 @@ export async function generateHumanPersonaReplyForDmOrGroup(opts: {
     existingComments: existingTexts,
     allowDeferIfRateLimited: false,
   });
+  if (opts.aiUserId !== 'lm_ai' && opts.senderUserId) {
+    extractAndStoreConversationMemory({
+      agentId: opts.aiUserId,
+      subjectUserId: opts.senderUserId,
+      senderName: opts.senderName,
+      userMessage: opts.latestMessage,
+      agentReply: out.text ?? undefined,
+    });
+  }
   return out.text;
 }
 
@@ -1487,7 +1502,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
             INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
             VALUES (?, ?, 'lm_ai', ?, 'ai_reply', 'companion_delayed', ?)
           `).run(aiMsgId, chatTask.conv_id, aiOut, aiNow);
-          broadcastFn?.('chat:message', { conversationId: chatTask.conv_id, msgId: aiMsgId });
+          emitConversationEvent(chatTask.conv_id, 'chat:message', { conversationId: chatTask.conv_id, msgId: aiMsgId });
         }
       } catch {
         // non-fatal
@@ -1514,7 +1529,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
         try { ctx = JSON.parse(dmTask.context_json || '{}'); } catch { ctx = {}; }
         const charRow = db.prepare('SELECT display_name FROM users WHERE id = ?').get(dmTask.ai_user_id) as { display_name?: string } | undefined;
         if (charRow?.display_name) {
-          broadcastFn?.('chat:typing', {
+          emitConversationEvent(dmTask.conv_id, 'chat:typing', {
             conversationId: dmTask.conv_id,
             userId: dmTask.ai_user_id,
             displayName: charRow.display_name,
@@ -1537,7 +1552,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
             INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
             VALUES (?, ?, ?, ?, 'text', 'persona_dm_async', ?)
           `).run(mId, dmTask.conv_id, dmTask.ai_user_id, reply, nowStr);
-          broadcastFn?.('chat:message', { conversationId: dmTask.conv_id, msgId: mId });
+          emitConversationEvent(dmTask.conv_id, 'chat:message', { conversationId: dmTask.conv_id, msgId: mId });
         }
       } catch {
         // non-fatal
@@ -1678,7 +1693,7 @@ export async function processDueAiActions(broadcastFn?: (ev: string, payload: un
           INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
           VALUES (?, ?, ?, 'comment', ?, 'social', ?, ?)
         `).run(nid, task.trigger_user_id, aiChar.id, `ردّ عليك: ${gen.text.slice(0, 42)}`, task.target_id, commentIso);
-        broadcastFn?.('notification', { userId: task.trigger_user_id, actorId: aiChar.id, type: 'comment' });
+        broadcastToUsers([task.trigger_user_id], 'notification', { userId: task.trigger_user_id, actorId: aiChar.id, type: 'comment' });
       }
       broadcastFn?.('social:new_post', { id: task.target_id });
     }
@@ -1713,7 +1728,7 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
           INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
           VALUES (?, ?, 'lm_ai', ?, 'ai_reply', 'idle_human_ping', ?)
         `).run(msgId, cv.id, line, nowStr);
-        broadcastFn?.('chat:message', { conversationId: cv.id, msgId });
+        emitConversationEvent(cv.id, 'chat:message', { conversationId: cv.id, msgId });
         break;
       }
     }
@@ -1847,8 +1862,9 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
           if (targetHumanId && !isAgentBlockingUser(picked.id, targetHumanId)) {
             const human = db.prepare('SELECT display_name FROM users WHERE id = ?').get(targetHumanId) as { display_name?: string } | undefined;
             const tGuide = TEMPERAMENT_GUIDES[pickedProf.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
+            const proMem = formatAgentMemoriesPrompt(picked.id, targetHumanId);
             const proMsg = await callConfiguredMinimalLlm(
-              `أنت ${picked.display_name} (${tGuide.promptVoice} · مزاجك: ${pickedProf.current_mood}). بتبعت رسالة سريعة لصاحبك/معارفك "${human?.display_name || ''}" من غير ما يبعتلك الأول: افتح كلام طبيعي جدًا، اسأل عليه، احكي موقف بسيط، أو غلس بلطف حسب طبعك. جملة قصيرة واحدة بالمصري.`,
+              `أنت ${picked.display_name} (${tGuide.promptVoice} · مزاجك: ${pickedProf.current_mood}). ${proMem} بتبعت رسالة سريعة لصاحبك/معارفك "${human?.display_name || ''}" من غير ما يبعتلك الأول: افتح كلام طبيعي جدًا، اسأل عليه، احكي موقف بسيط، أو غلس بلطف حسب طبعك. جملة قصيرة واحدة بالمصري.`,
               'اكتب رسالة بداية تلقائية وقصيرة دلوقتي:'
             );
             const cleanPro = sanitizeHumanSocialText(proMsg || '').slice(0, 180);
@@ -1860,13 +1876,13 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
                 VALUES (?, ?, ?, ?, 'text', 'agent_proactive', ?)
               `).run(pMsgId, recentHumanDm.conv_id, picked.id, cleanPro, nowIso);
               db.prepare('UPDATE agent_profiles SET last_proactive_at = ? WHERE user_id = ?').run(nowIso, picked.id);
-              broadcastFn?.('chat:message', { conversationId: recentHumanDm.conv_id, msgId: pMsgId });
+              emitConversationEvent(recentHumanDm.conv_id, 'chat:message', { conversationId: recentHumanDm.conv_id, msgId: pMsgId });
               const nid = `n_${uuid().slice(0, 8)}`;
               db.prepare(`
                 INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
                 VALUES (?, ?, ?, 'message', ?, 'chat', ?, ?)
               `).run(nid, targetHumanId, picked.id, cleanPro.slice(0, 42), recentHumanDm.conv_id, nowIso);
-              broadcastFn?.('notification', { userId: targetHumanId, actorId: picked.id, type: 'message' });
+              broadcastToUsers([targetHumanId], 'notification', { userId: targetHumanId, actorId: picked.id, type: 'message' });
             }
           }
         }

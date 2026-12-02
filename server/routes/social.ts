@@ -19,6 +19,7 @@ import { buildUserInterestProfile, rankFeedItems, recordUserInteraction } from '
 import { analyzeSemantics } from '../semanticNlp.ts';
 import { computePostPositiveEngagement, computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
 import { broadcast } from '../services/realtime.ts';
+import { emitConversationEvent } from '../services/chatHelpers.ts';
 import {
   capHashtagsInText,
   countUniqueHashtags,
@@ -262,7 +263,7 @@ export function createSocialRouter(): Router {
       weight: 6,
     });
 
-    broadcast('chat:message', { conversationId: conv.id, msgId });
+    emitConversationEvent(conv.id, 'chat:message', { conversationId: conv.id, msgId });
     res.json({ ok: true, conversationId: conv.id, messageId: msgId });
   });
 
@@ -295,22 +296,31 @@ export function createSocialRouter(): Router {
   router.get('/api/posts', (req, res) => {
     const viewerId = String(req.query.userId || '');
     const rawTag = String(req.query.tag || '').trim().replace(/^#/, '');
+    const limit = Math.min(100, Math.max(5, Number(req.query.limit || 50)));
+    const beforeRowId = Number(req.query.beforeRowId || 0);
+    const hasCursor = Number.isFinite(beforeRowId) && beforeRowId > 0;
+
     const rows = (
       rawTag
         ? db.prepare(`
-            SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
+            SELECT p.*, p.rowid as row_id, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
             FROM posts p
             JOIN users u ON p.user_id = u.id
-            WHERE LOWER(p.content) LIKE ?
-            ORDER BY p.rowid DESC
-          `).all(`%#${rawTag.toLowerCase()}%`)
+            WHERE LOWER(p.content) LIKE ? ${hasCursor ? 'AND p.rowid < ?' : ''}
+            ORDER BY p.rowid DESC LIMIT ?
+          `).all(...(hasCursor ? [`%#${rawTag.toLowerCase()}%`, beforeRowId, limit + 1] : [`%#${rawTag.toLowerCase()}%`, limit + 1]))
         : db.prepare(`
-            SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
+            SELECT p.*, p.rowid as row_id, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
             FROM posts p
             JOIN users u ON p.user_id = u.id
-            ORDER BY p.rowid DESC
-          `).all()
+            ${hasCursor ? 'WHERE p.rowid < ?' : ''}
+            ORDER BY p.rowid DESC LIMIT ?
+          `).all(...(hasCursor ? [beforeRowId, limit + 1] : [limit + 1]))
     ) as Array<Record<string, unknown>>;
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const nextBeforeRowId = pageRows.length > 0 ? Number(pageRows[pageRows.length - 1].row_id || 0) : null;
 
     const voteMap = new Map<string, -1 | 0 | 1>();
     const pollVoteMap = new Map<string, string>();
@@ -319,61 +329,72 @@ export function createSocialRouter(): Router {
     const reactionsByPost = new Map<string, Record<string, number>>();
     const myReactionMap = new Map<string, string>();
 
-    const allRx = db.prepare('SELECT post_id, user_id, reaction FROM post_reactions').all() as Array<{
-      post_id: string;
-      user_id: string;
-      reaction: string;
-    }>;
-    for (const rx of allRx) {
-      const bucket = reactionsByPost.get(rx.post_id) || {};
-      bucket[rx.reaction] = (bucket[rx.reaction] || 0) + 1;
-      reactionsByPost.set(rx.post_id, bucket);
-      if (viewerId && rx.user_id === viewerId) myReactionMap.set(rx.post_id, rx.reaction);
+    const postIds = pageRows.map(r => String(r.id));
+    if (postIds.length > 0) {
+      const placeholders = postIds.map(() => '?').join(',');
+      const allRx = db
+        .prepare(`SELECT post_id, user_id, reaction FROM post_reactions WHERE post_id IN (${placeholders})`)
+        .all(...postIds) as Array<{
+        post_id: string;
+        user_id: string;
+        reaction: string;
+      }>;
+      for (const rx of allRx) {
+        const bucket = reactionsByPost.get(rx.post_id) || {};
+        bucket[rx.reaction] = (bucket[rx.reaction] || 0) + 1;
+        reactionsByPost.set(rx.post_id, bucket);
+        if (viewerId && rx.user_id === viewerId) myReactionMap.set(rx.post_id, rx.reaction);
+      }
     }
 
-    if (viewerId) {
-      const vRows = db.prepare('SELECT post_id, vote FROM post_votes WHERE user_id = ?').all(viewerId) as Array<{ post_id: string; vote: number }>;
+    if (viewerId && postIds.length > 0) {
+      const placeholders = postIds.map(() => '?').join(',');
+      const vRows = db.prepare(`SELECT post_id, vote FROM post_votes WHERE user_id = ? AND post_id IN (${placeholders})`).all(viewerId, ...postIds) as Array<{ post_id: string; vote: number }>;
       for (const vr of vRows) voteMap.set(vr.post_id, vr.vote > 0 ? 1 : -1);
 
-      const pvRows = db.prepare('SELECT post_id, option_id FROM post_poll_votes WHERE user_id = ?').all(viewerId) as Array<{ post_id: string; option_id: string }>;
+      const pvRows = db.prepare(`SELECT post_id, option_id FROM post_poll_votes WHERE user_id = ? AND post_id IN (${placeholders})`).all(viewerId, ...postIds) as Array<{ post_id: string; option_id: string }>;
       for (const pvr of pvRows) pollVoteMap.set(pvr.post_id, pvr.option_id);
 
-      const lRows = db.prepare('SELECT post_id FROM post_likes WHERE user_id = ?').all(viewerId) as Array<{ post_id: string }>;
+      const lRows = db.prepare(`SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN (${placeholders})`).all(viewerId, ...postIds) as Array<{ post_id: string }>;
       for (const lr of lRows) likedSet.add(lr.post_id);
 
-      const sRows = db.prepare('SELECT post_id FROM post_saves WHERE user_id = ?').all(viewerId) as Array<{ post_id: string }>;
+      const sRows = db.prepare(`SELECT post_id FROM post_saves WHERE user_id = ? AND post_id IN (${placeholders})`).all(viewerId, ...postIds) as Array<{ post_id: string }>;
       for (const sr of sRows) savedSet.add(sr.post_id);
     }
 
     const postReports = getReportCountsMap('post');
     const storyUsers = getActiveStoryUserSet();
     const myRepostSet = new Set(
-      (viewerId
-        ? (db.prepare('SELECT post_id FROM post_reposts WHERE user_id = ?').all(viewerId) as Array<{ post_id: string }>)
+      (viewerId && postIds.length > 0
+        ? (db.prepare(`SELECT post_id FROM post_reposts WHERE user_id = ? AND post_id IN (${postIds.map(() => '?').join(',')})`).all(viewerId, ...postIds) as Array<{ post_id: string }>)
         : []
       ).map(r => r.post_id)
     );
     // Latest reposter per post (preferring viewer or someone the viewer follows) for X-style attribution
     const latestRepostMap = new Map<string, { userId: string; displayName: string; username: string }>();
-    const allReposts = db.prepare(`
-      SELECT pr.post_id, pr.user_id, u.display_name, u.username
-      FROM post_reposts pr JOIN users u ON pr.user_id = u.id
-      ORDER BY pr.rowid DESC
-    `).all() as Array<{ post_id: string; user_id: string; display_name: string; username: string }>;
-    for (const rp of allReposts) {
-      if (!latestRepostMap.has(rp.post_id) || rp.user_id === viewerId) {
-        latestRepostMap.set(rp.post_id, {
-          userId: rp.user_id,
-          displayName: rp.display_name,
-          username: rp.username,
-        });
+    if (postIds.length > 0) {
+      const placeholders = postIds.map(() => '?').join(',');
+      const allReposts = db.prepare(`
+        SELECT pr.post_id, pr.user_id, u.display_name, u.username
+        FROM post_reposts pr JOIN users u ON pr.user_id = u.id
+        WHERE pr.post_id IN (${placeholders})
+        ORDER BY pr.rowid DESC
+      `).all(...postIds) as Array<{ post_id: string; user_id: string; display_name: string; username: string }>;
+      for (const rp of allReposts) {
+        if (!latestRepostMap.has(rp.post_id) || rp.user_id === viewerId) {
+          latestRepostMap.set(rp.post_id, {
+            userId: rp.user_id,
+            displayName: rp.display_name,
+            username: rp.username,
+          });
+        }
       }
     }
 
-    const quotedPostMap = loadQuotedPostMap(rows.map(r => String(r.quoted_post_id || '')));
-    const feedPreviewMap = loadFeedPreviewCommentsMap(rows.map(r => String(r.id)), viewerId);
+    const quotedPostMap = loadQuotedPostMap(pageRows.map(r => String(r.quoted_post_id || '')));
+    const feedPreviewMap = loadFeedPreviewCommentsMap(postIds, viewerId);
 
-    const rawPosts = rows.map((r, idx) => {
+    const rawPosts = pageRows.map((r, idx) => {
       let mediaUrls: string[] = [];
       try { mediaUrls = JSON.parse(String(r.media_urls_json || '[]')); } catch { mediaUrls = []; }
       if (mediaUrls.length === 0 && r.media_url) mediaUrls = [String(r.media_url)];
@@ -455,7 +476,7 @@ export function createSocialRouter(): Router {
     const ranked = rawTag ? rawPosts : rankFeedItems(rawPosts, viewerId);
     const posts = ranked.map(({ authorId: _a, text: _t, likes: _l, comments: _c, shares: _s, recencyIndex: _ri, isOwnFresh: _iof, ...pub }) => pub);
 
-    res.json({ ok: true, posts });
+    res.json({ ok: true, posts, hasMore, nextBeforeRowId });
   });
 
   router.post('/api/posts', (req, res) => {

@@ -36,6 +36,16 @@ export function hasConnectedUser(userId: string): boolean {
   return false;
 }
 
+export function getOnlineUserIds(): string[] {
+  const out = new Set<string>();
+  for (const client of wsClients) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    const meta = wsMeta.get(client);
+    if (meta?.authenticated && meta.userId) out.add(meta.userId);
+  }
+  return Array.from(out);
+}
+
 export function onUserDisconnected(cb: (userId: string) => void): () => void {
   disconnectListeners.add(cb);
   return () => disconnectListeners.delete(cb);
@@ -48,6 +58,7 @@ function scheduleDisconnectCheck(userId?: string) {
   const timer = setTimeout(() => {
     disconnectTimers.delete(userId);
     if (hasConnectedUser(userId)) return;
+    broadcast('presence:update', { userId, isOnline: false, lastSeenAt: new Date().toISOString() });
     for (const cb of disconnectListeners) {
       try {
         cb(userId);
@@ -102,6 +113,23 @@ export function broadcast(event: string, payload: unknown): void {
   const frame = JSON.stringify({ event, payload, ts: Date.now() });
   for (const client of wsClients) {
     if (client.readyState === WebSocket.OPEN) {
+      client.send(frame);
+    }
+  }
+}
+
+/**
+ * Sends a WebSocket event strictly to authenticated sockets belonging to target userIds.
+ * Used for private DMs, typing indicators, read receipts, and consent updates.
+ */
+export function broadcastToUsers(userIds: Iterable<string>, event: string, payload: unknown): void {
+  const targets = new Set(userIds);
+  if (targets.size === 0) return;
+  const frame = JSON.stringify({ event, payload, ts: Date.now() });
+  for (const client of wsClients) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    const meta = wsMeta.get(client);
+    if (meta?.authenticated && meta.userId && targets.has(meta.userId)) {
       client.send(frame);
     }
   }
@@ -203,6 +231,9 @@ export function initRealtime(server: http.Server): WebSocketServer {
         ts: Date.now(),
       })
     );
+    if (verified?.userId) {
+      broadcast('presence:update', { userId: verified.userId, isOnline: true });
+    }
 
     ws.on('pong', () => {
       const meta = wsMeta.get(ws);
@@ -307,6 +338,7 @@ export function initRealtime(server: http.Server): WebSocketServer {
             }
             cur.userId = v.userId;
             cur.authenticated = true;
+            broadcast('presence:update', { userId: v.userId, isOnline: true });
             if (ws.readyState === WebSocket.OPEN) {
               ws.send(
                 JSON.stringify({

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CheckCheck, CornerUpLeft, ExternalLink, FileText, Languages, Play } from 'lucide-react';
+import { Check, CheckCheck, CornerUpLeft, ExternalLink, FileText, Languages, Play } from 'lucide-react';
 import type { ChatMessageItem, Lang } from '../../types';
 import { AiSummonBadge, LmBrandMark, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar } from '../shared/LmBrandMark';
 import { TelegramReactionPill } from '../shared/TelegramReactions';
@@ -25,6 +25,7 @@ interface ChatMessageBubbleProps {
   translated?: { text: string; langLabel: string; loading?: boolean };
   isSpoilerRevealed: boolean;
   isExpandedVideoNote: boolean;
+  peerLastReadRowId?: number;
   registerNode: (msgId: string, el: HTMLDivElement | null) => void;
   onRevealSpoiler: (msgId: string) => void;
   onToggleExpandVideoNote: (msgId: string) => void;
@@ -47,6 +48,12 @@ interface ChatMessageBubbleProps {
  * Memoized ChatMessageBubble with isolated per-bubble swipe-to-reply & double-tap/long-press gesture state.
  * Swiping or tapping one bubble only re-renders THAT single bubble, never the whole conversation.
  */
+function renderDeliveryTick(isMine: boolean, isReadByPeer: boolean, readColor = 'text-[#38BDF8]') {
+  if (!isMine) return null;
+  if (isReadByPeer) return <CheckCheck className={`w-3.5 h-3.5 ${readColor}`} strokeWidth={2.2} />;
+  return <Check className="w-3.5 h-3.5 text-white/70" strokeWidth={2.2} />;
+}
+
 export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   msg,
   currentUserId,
@@ -61,6 +68,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   translated,
   isSpoilerRevealed,
   isExpandedVideoNote,
+  peerLastReadRowId = 0,
   registerNode,
   onRevealSpoiler,
   onToggleExpandVideoNote,
@@ -86,6 +94,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   const lastTapMsRef = useRef(0);
 
   const isMine = msg.senderId === currentUserId;
+  const isReadByPeer = convType === 'dm' ? Boolean(msg.rowId && peerLastReadRowId >= msg.rowId) : true;
   const isAi = msg.senderId === 'lm_ai' || msg.msgType === 'ai_reply';
   const reactionEntries = Object.entries(msg.reactions || {}).filter(([, arr]) => arr.length > 0);
   const showAutoTranslateChip =
@@ -352,7 +361,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       </div>
                       <div className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95 shrink-0">
                         <span>{formatClockTime(msg.createdAt, lang)}</span>
-                        {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
+                        {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
                       </div>
                     </div>
                   </button>
@@ -374,7 +383,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                     />
                     <div className="pointer-events-none absolute top-2.5 end-2.5 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95">
                       <span>{formatClockTime(msg.createdAt, lang)}</span>
-                      {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
+                      {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
                     </div>
                   </div>
                   {mediaCaption && (
@@ -419,7 +428,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       overlayBadge={
                         <div className="pointer-events-none absolute bottom-2 end-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/95">
                           <span>{formatClockTime(msg.createdAt, lang)}</span>
-                          {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
+                          {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
                         </div>
                       }
                     />
@@ -494,7 +503,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   >
                     {msg.isEdited && <span>معدّلة ·</span>}
                     <span>{formatClockTime(msg.createdAt, lang)}</span>
-                    {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#BAE6FD]" strokeWidth={2.2} />}
+                    {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
                   </div>
                 </div>
               ) : (
@@ -611,7 +620,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   >
                     {msg.isEdited && <span>معدّلة ·</span>}
                     <span>{formatClockTime(msg.createdAt, lang)}</span>
-                    {isMine && <CheckCheck className="w-3.5 h-3.5 text-[#E0F2FE]" strokeWidth={2.2} />}
+                    {renderDeliveryTick(isMine, isReadByPeer, 'text-[#7DD3FC]')}
                   </div>
                 </div>
               )}

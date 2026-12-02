@@ -22,7 +22,9 @@ import {
 import { Lang, ShortVideoItem, SocialPost, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import type { SharePayload } from '../shared/ShareSheetModal';
-import { ProfileQrModal } from './ProfileQrModal';
+const ProfileQrModal = React.lazy(() =>
+  import('./ProfileQrModal').then(m => ({ default: m.ProfileQrModal }))
+);
 import { ChromeArrowButton } from '../shared/HardwareUI';
 import {
   CoverCanvasIcon,
@@ -1614,7 +1616,11 @@ export function ProfileView({
           </motion.div>
         )}
       </AnimatePresence>
-      <ProfileQrModal open={qrOpen} user={profileUser} lang={lang} onClose={() => setQrOpen(false)} />
+      {qrOpen && (
+        <React.Suspense fallback={null}>
+          <ProfileQrModal open={qrOpen} user={profileUser} lang={lang} onClose={() => setQrOpen(false)} />
+        </React.Suspense>
+      )}
     </div>
   );
 }

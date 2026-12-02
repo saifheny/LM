@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Bell, X } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from './types';
 import { apiGet, apiPost, setAuthToken } from './lib/api';
+import { ensureE2eeKeyRegistered } from './lib/e2ee';
+import { registerPwaServiceWorker, syncPushSubscription } from './lib/pushClient';
 import { registerWsUser, subscribeWs, subscribeWsStatus } from './lib/wsHub';
 import { LayoutProvider, useLayout } from './context/LayoutContext';
 import { useMobileKeyboardInset } from './lib/useKeyboardInset';
@@ -455,10 +457,14 @@ export function App() {
     }
   }, [openProfileByUsername, setActiveTab]);
 
-  // Register active user with zero-drop WebSocket Hub for targeted WebRTC signaling
+  // Register active user with zero-drop WebSocket Hub, WebCrypto E2EE identity & PWA Push
   useEffect(() => {
     registerWsUser(currentUser?.id || null);
-    if (currentUser?.id) loadNotifications(currentUser.id);
+    if (currentUser?.id) {
+      loadNotifications(currentUser.id);
+      void ensureE2eeKeyRegistered(currentUser.id);
+      void registerPwaServiceWorker().then(() => syncPushSubscription(false));
+    }
   }, [currentUser?.id, loadNotifications]);
 
   useEffect(() => {

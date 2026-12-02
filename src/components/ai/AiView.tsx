@@ -2,9 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Check,
   RotateCcw,
@@ -15,9 +12,6 @@ import {
   Image as ImageIcon,
   History,
   Pencil,
-  Pin,
-  RefreshCw,
-  Search,
   ShieldCheck,
   Sparkles,
   Volume2,
@@ -29,12 +23,15 @@ import { Lang, UserProfile } from '../../types';
 import { ObsidianComposerPill, ChromeArrowButton } from '../shared/HardwareUI';
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { MARKDOWN_LINK_COMPONENTS, RichMessageText } from '../shared/LmBrandMark';
-import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { FacebookReactionButton } from '../shared/TelegramReactions';
-import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
+import { CloseOrbButton } from '../shared/ModalChrome2026';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { AI_COMPANIES, AiCompanyDef, AiCompanyModel, shortenModelLabel } from './AiProvidersCatalog';
+import { AiProviderPicker } from './AiProviderPicker';
+import { AiPermissionsPopover, type AiPermissionState } from './AiPermissionsPopover';
+import { AiHistoryDrawer, type AiSessionRow } from './AiHistoryDrawer';
+import { AiSetupModal } from './AiSetupModal';
 import { api, apiGet, apiPost, apiUploadFile, getAuthToken } from '../../lib/api';
 import { t } from '../../lib/i18n';
 
@@ -71,15 +68,6 @@ interface PendingAiAction {
   resultMessage?: string;
 }
 
-interface AiPermissionState {
-  autoExecuteActions: boolean;
-  allowChatSearch: boolean;
-  allowSendMessages: boolean;
-  allowPostSocial: boolean;
-  allowComment: boolean;
-  allowAgentControl: boolean;
-}
-
 interface AiTurn {
   id: string;
   role: 'user' | 'assistant';
@@ -113,14 +101,6 @@ const SMART_WELCOME_PROMPTS_EN = [
   { tag: 'Rewrite', title: 'Polish a Message', prompt: 'Rewrite this message to sound warm and clear: Hey, wanted to follow up on our meeting tomorrow.' },
   { tag: 'Ideas', title: 'Creative Ideas', prompt: 'Give me 5 creative short-video ideas for the LM community.' },
 ];
-
-interface AiSessionRow {
-  id: string;
-  title: string;
-  company_id: string;
-  model_id: string;
-  updated_at: string;
-}
 
 export function AiView({ user, lang }: AiViewProps) {
   const { setComposerFocused, mobileNavExpanded, setMobileNavExpanded } = useLayout();
@@ -874,17 +854,6 @@ export function AiView({ user, lang }: AiViewProps) {
     }
   }
 
-  const browsingListRaw = browsingCompany
-    ? liveModelsByCompany[browsingCompany.id] || browsingCompany.models
-    : [];
-  const browsingListFiltered = modelSearch.trim()
-    ? browsingListRaw.filter(
-        m =>
-          m.label.toLowerCase().includes(modelSearch.toLowerCase()) ||
-          m.id.toLowerCase().includes(modelSearch.toLowerCase())
-      )
-    : browsingListRaw;
-
   return (
     <div
       onClick={() => {
@@ -902,179 +871,38 @@ export function AiView({ user, lang }: AiViewProps) {
         onClick={e => e.stopPropagation()}
         className="absolute top-3.5 inset-x-4 z-30 flex items-center justify-between pointer-events-none"
       >
-        {/* Compact Official Logo + Short Model Name Pill */}
-        <div className="relative pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setPickerOpen(v => !v);
-              setBrowsingCompany(null);
-              setHistoryOpen(false);
-              setPermsOpen(false);
-            }}
-            className="h-10 px-3.5 rounded-full bg-[#181922]/78 hover:bg-[#222430]/90 backdrop-blur-xl text-xs font-medium text-[#F2F2F5] flex items-center gap-2 cursor-pointer transition-colors"
-          >
-            <span className="flex items-center justify-center shrink-0">{activeCompany.renderLogo(17)}</span>
-            <span className="font-semibold text-white">{shortenModelLabel(activeModel.label)}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#8E8E93]" />
-          </button>
-
-          {/* 2-Step Floating 12-Company & Live-Updated Models Directory */}
-          {pickerOpen && (
-            <div className="absolute top-12 start-0 w-[305px] sm:w-[330px] max-h-[68vh] overflow-y-auto rounded-2xl bg-[#131319]/96 backdrop-blur-2xl border border-white/[0.13] p-2 shadow-2xl z-40">
-              {!browsingCompany ? (
-                <div className="space-y-0.5">
-                  <div className="px-2.5 py-1.5 text-[11px] text-[#7A7A85] flex items-center justify-between">
-                    <span>اختر الشركة</span>
-                    <span className="font-mono-num">{AI_COMPANIES.length}</span>
-                  </div>
-
-                  {AI_COMPANIES.map(comp => {
-                    const configured = Boolean(providerStatus[comp.id]);
-                    const isCurrent = comp.id === selectedCompanyId;
-                    const count = (liveModelsByCompany[comp.id] || comp.models).length;
-                    return (
-                      <div
-                        key={comp.id}
-                        className={`rounded-xl px-2 py-2 flex items-center justify-between gap-2 transition-colors ${
-                          isCurrent ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setBrowsingCompany(comp)}
-                          className="flex-1 flex items-center gap-2.5 text-start cursor-pointer min-w-0"
-                        >
-                          <span className="w-7 h-7 rounded-lg bg-white/[0.05] flex items-center justify-center shrink-0">
-                            {comp.renderLogo(17)}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white flex items-center gap-1.5 truncate">
-                              <span>{comp.name}</span>
-                              {configured && <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0" />}
-                            </div>
-                            <div className="text-[10px] text-[#7A7A85]">{count} نموذج</div>
-                          </div>
-                        </button>
-
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPickerOpen(false);
-                              openSetupForCompany(comp);
-                            }}
-                            className={`px-2 py-1 rounded-full text-[10.5px] flex items-center gap-1 cursor-pointer transition-colors ${
-                              configured
-                                ? 'bg-white/[0.07] text-[#C4C4CC] hover:bg-white hover:text-black'
-                                : 'bg-white/[0.11] text-white hover:bg-white hover:text-black'
-                            }`}
-                          >
-                            <KeyRound className="w-2.5 h-2.5" />
-                            <span>{configured ? 'تعديل' : 'مفتاح'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setBrowsingCompany(comp)}
-                            className="w-6 h-6 rounded-full hover:bg-white/[0.08] text-[#7A7A85] hover:text-white flex items-center justify-center cursor-pointer"
-                          >
-                            {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <div className="px-2 py-1.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setBrowsingCompany(null)}
-                      className="text-xs text-[#A1A1AA] hover:text-white flex items-center gap-1 cursor-pointer"
-                    >
-                      {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
-                      <span>الشركات</span>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      {browsingCompany.renderLogo(15)}
-                      <span>{browsingCompany.name}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => fetchLiveModels(browsingCompany.id, true)}
-                        title="تحديث النماذج الآن"
-                        className="w-6 h-6 rounded-full hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${liveLoadingCompany === browsingCompany.id ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPickerOpen(false);
-                          openSetupForCompany(browsingCompany);
-                        }}
-                        className="w-6 h-6 rounded-full hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer"
-                      >
-                        <KeyRound className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {browsingListRaw.length > 6 && (
-                    <div className="px-1.5">
-                      <div className="h-8 rounded-xl bg-[#121212] border border-white/[0.08] px-2.5 flex items-center gap-1.5">
-                        <Search className="w-3 h-3 text-[#7A7A85]" />
-                        <input
-                          value={modelSearch}
-                          onChange={e => setModelSearch(e.target.value)}
-                          placeholder="بحث في النماذج..."
-                          className="flex-1 bg-transparent text-[11.5px] text-white placeholder:text-[#585860] outline-none"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="max-h-[44vh] overflow-y-auto space-y-0.5">
-                    {browsingListFiltered.map(m => {
-                      const active = selectedCompanyId === browsingCompany.id && selectedModelId === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedCompanyId(browsingCompany.id);
-                            setSelectedModelId(m.id);
-                            setPickerOpen(false);
-                            setBrowsingCompany(null);
-                          }}
-                          className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
-                            active ? 'bg-white text-black font-semibold' : 'text-[#E4E4E7] hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span className="truncate">{m.label}</span>
-                          {m.tag && (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-mono-num shrink-0 ${
-                                active ? 'bg-black/15 text-black' : 'bg-white/[0.07] text-[#9E9EA8]'
-                              }`}
-                            >
-                              {m.tag}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        <AiProviderPicker
+          lang={lang}
+          pickerOpen={pickerOpen}
+          activeCompany={activeCompany}
+          activeModel={activeModel}
+          browsingCompany={browsingCompany}
+          selectedCompanyId={selectedCompanyId}
+          selectedModelId={selectedModelId}
+          modelSearch={modelSearch}
+          liveModelsByCompany={liveModelsByCompany}
+          liveLoadingCompany={liveLoadingCompany}
+          providerStatus={providerStatus}
+          onTogglePicker={() => {
+            setPickerOpen(v => !v);
+            setBrowsingCompany(null);
+            setHistoryOpen(false);
+            setPermsOpen(false);
+          }}
+          onSelectBrowsingCompany={setBrowsingCompany}
+          onModelSearchChange={setModelSearch}
+          onRefreshModels={cid => void fetchLiveModels(cid, true)}
+          onOpenSetup={comp => {
+            setPickerOpen(false);
+            openSetupForCompany(comp);
+          }}
+          onSelectModel={(cid, mid) => {
+            setSelectedCompanyId(cid);
+            setSelectedModelId(mid);
+            setPickerOpen(false);
+            setBrowsingCompany(null);
+          }}
+        />
 
         {/* Floating Permissions, History & New Chat Triggers */}
         <div className="pointer-events-auto flex items-center gap-1.5">
@@ -1130,147 +958,28 @@ export function AiView({ user, lang }: AiViewProps) {
         </div>
       </div>
 
-      {/* FLOATING LM AI DELEGATION PERMISSIONS POPOVER */}
-      {permsOpen && (
-        <div
-          onClick={e => e.stopPropagation()}
-          className="absolute top-16 end-4 z-40 w-[290px] rounded-2xl bg-[#131319]/96 backdrop-blur-2xl border border-white/[0.13] p-3 shadow-2xl space-y-2.5"
-        >
-          <div className="flex items-center justify-between text-xs pb-1.5 border-b border-white/[0.08]">
-            <span className="font-semibold text-white flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#25F4EE]" />
-              <span>صلاحيات LM AI</span>
-            </span>
-            <span className="text-[10.5px] text-[#8E8E93]">بحسابك فقط</span>
-          </div>
-          {(
-            [
-              ['autoExecuteActions', 'تنفيذ الأوامر فورًا بدون زر تأكيد'],
-              ['allowChatSearch', 'البحث داخل دردشاتك الخاصة'],
-              ['allowSendMessages', 'إرسال رسائل الدردشة باسمك'],
-              ['allowComment', 'التعليق على المنشورات باسمك'],
-              ['allowPostSocial', 'نشر منشورات المجتمع باسمك'],
-              ['allowAgentControl', 'إدارة وتوليد الوكلاء المستقلين'],
-            ] as Array<[keyof AiPermissionState, string]>
-          ).map(([k, label]) => {
-            const on = aiPerms[k];
-            return (
-              <button
-                key={k}
-                type="button"
-                onClick={() => void toggleAiPerm(k)}
-                className="w-full flex items-center justify-between gap-2 text-start text-[12px] py-1 px-1.5 rounded-xl hover:bg-white/[0.05] cursor-pointer transition-colors"
-              >
-                <span className={on ? 'text-white' : 'text-[#8E8E93]'}>{label}</span>
-                <span
-                  className={`w-8 h-4.5 rounded-full relative transition-colors shrink-0 ${
-                    on ? 'bg-[#25F4EE]/85' : 'bg-white/[0.14]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-[#121216] transition-all ${
-                      on ? 'start-4' : 'start-0.5'
-                    }`}
-                  />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <AiPermissionsPopover
+        open={permsOpen}
+        permissions={aiPerms}
+        onToggle={k => void toggleAiPerm(k)}
+      />
 
-      {/* FLOATING SAVED CONVERSATIONS HISTORY DRAWER (Tap Anywhere Outside to Close — ZERO X Button!) */}
-      {historyOpen && (
-        <div
-          onClick={e => e.stopPropagation()}
-          className="absolute top-16 end-4 z-40 w-[290px] max-h-[65vh] rounded-2xl bg-[#131319]/96 backdrop-blur-2xl border border-white/[0.13] overflow-hidden shadow-2xl flex flex-col"
-        >
-          <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex items-center justify-between text-xs">
-            <span className="font-semibold text-white">المحادثات السابقة</span>
-            <button
-              type="button"
-              onClick={() => {
-                setTurns([]);
-                setSessionId(null);
-                setHistoryOpen(false);
-              }}
-              className="text-[11px] text-[#A1A1AA] hover:text-white flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              <span>محادثة جديدة</span>
-            </button>
-          </div>
-
-          {/* Live Search Inside Saved Conversations */}
-          {sessions.length > 0 && (
-            <div className="px-2.5 py-2 border-b border-white/[0.06]">
-              <div className="h-8 rounded-xl bg-black/40 border border-white/[0.08] px-2.5 flex items-center gap-1.5">
-                <Search className="w-3.5 h-3.5 text-[#7A7A85] shrink-0" />
-                <input
-                  value={historySearch}
-                  onChange={e => setHistorySearch(e.target.value)}
-                  placeholder="بحث في المحادثات..."
-                  className="flex-1 bg-transparent text-[11.5px] text-white placeholder:text-[#666672] outline-none"
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
-            {(() => {
-              const q = historySearch.trim().toLowerCase();
-              const filtered = (q ? sessions.filter(s => s.title.toLowerCase().includes(q)) : sessions)
-                .slice()
-                .sort((a, b) => {
-                  const ap = pinnedSessionIds.includes(a.id) ? 1 : 0;
-                  const bp = pinnedSessionIds.includes(b.id) ? 1 : 0;
-                  return bp - ap;
-                });
-              if (filtered.length === 0) {
-                return (
-                  <div className="px-4 py-8 text-center text-xs text-[#7A7A85]">
-                    {sessions.length === 0 ? 'لا توجد محادثات محفوظة بعد' : 'لا توجد نتائج مطابقة'}
-                  </div>
-                );
-              }
-              return filtered.map(s => {
-                const comp = AI_COMPANIES.find(c => c.id === s.company_id) || AI_COMPANIES[0];
-                const active = s.id === sessionId;
-                const isPinned = pinnedSessionIds.includes(s.id);
-                return (
-                  <div
-                    key={s.id}
-                    onClick={() => openHistorySession(s)}
-                    className={`px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                      active ? 'bg-white/[0.09]' : 'hover:bg-white/[0.05]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="shrink-0">{comp.renderLogo(14)}</span>
-                      <span className="text-xs text-[#F2F2F5] truncate">{s.title}</span>
-                    </div>
-                    <div onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={e => togglePinSession(s.id, e)}
-                        title={isPinned ? 'إلغاء التثبيت' : 'تثبيت المحادثة'}
-                        className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                          isPinned
-                            ? 'text-[#FBBF24] bg-[#FBBF24]/15'
-                            : 'text-[#7A7A85] hover:text-white hover:bg-white/[0.08]'
-                        }`}
-                      >
-                        <Pin className="w-3 h-3" />
-                      </button>
-                      <QuickRemovePill iconOnly onRemove={() => deleteSession(s.id)} />
-                    </div>
-                  </div>
-                );
-              });
-            })()}
-          </div>
-        </div>
-      )}
+      <AiHistoryDrawer
+        open={historyOpen}
+        sessions={sessions}
+        activeSessionId={sessionId}
+        historySearch={historySearch}
+        pinnedSessionIds={pinnedSessionIds}
+        onSearchChange={setHistorySearch}
+        onNewChat={() => {
+          setTurns([]);
+          setSessionId(null);
+          setHistoryOpen(false);
+        }}
+        onSelectSession={openHistorySession}
+        onTogglePinSession={togglePinSession}
+        onDeleteSession={id => void deleteSession(id)}
+      />
 
       {/* Main ChatGPT / Gemini Open Conversation Stage */}
       <div className="flex-1 overflow-y-auto px-4 pt-20 pb-44 md:pb-52 relative z-10">
@@ -1820,50 +1529,14 @@ export function AiView({ user, lang }: AiViewProps) {
         </div>
       )}
 
-      {/* IN-PLACE COMPANY API KEY SETUP GUIDE */}
-      {setupCompany && (
-        <StudioModalOverlay onClose={() => setSetupCompany(null)}>
-          <form onSubmit={saveInlineApiKey} className="p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                {setupCompany.renderLogo(20)}
-                <span>ربط {setupCompany.name}</span>
-              </div>
-              <CloseOrbButton onClick={() => setSetupCompany(null)} />
-            </div>
-
-            <ol className="space-y-2 text-xs text-[#D4D4D8] list-decimal list-inside leading-relaxed">
-              {setupCompany.steps.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ol>
-
-            <a
-              href={setupCompany.keyUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="w-full py-2.5 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs text-white flex items-center justify-between transition-colors"
-            >
-              <span dir="ltr" className="font-mono-num truncate">{setupCompany.keyUrl}</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0 ms-2" />
-            </a>
-
-            <div className="flex items-center gap-2">
-              <input
-                type={setupCompany.id === 'ollama' ? 'text' : 'password'}
-                dir="ltr"
-                value={apiKeyDraft}
-                onChange={e => setApiKeyDraft(e.target.value)}
-                placeholder={setupCompany.placeholder}
-                className="flex-1 h-11 rounded-full bg-[#121212] border border-white/[0.12] px-4 text-xs font-mono-num text-white placeholder:text-[#585860] outline-none focus:border-white/30"
-              />
-              <ChromeArrowButton type="submit" disabled={!apiKeyDraft.trim()} size={42} />
-            </div>
-
-            {setupFeedback && <div className="text-xs text-[#22C55E] px-2">{setupFeedback}</div>}
-          </form>
-        </StudioModalOverlay>
-      )}
+      <AiSetupModal
+        setupCompany={setupCompany}
+        apiKeyDraft={apiKeyDraft}
+        setupFeedback={setupFeedback}
+        onApiKeyDraftChange={setApiKeyDraft}
+        onSubmit={saveInlineApiKey}
+        onClose={() => setSetupCompany(null)}
+      />
     </div>
   );
 }

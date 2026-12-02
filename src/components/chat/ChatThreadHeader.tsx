@@ -225,7 +225,7 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
                 initials={(activeConv.title || 'LM').slice(0, 2)}
                 avatarUrl={activeConv.avatarUrl}
                 size={34}
-                online={(activeConv.onlineText || '').includes('متصل')}
+                online={Boolean(activeConv.isOnline) || (activeConv.onlineText || '').includes('متصل') || (activeConv.onlineText || '').includes('Online')}
               />
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-white group-hover:underline truncate max-w-[165px] sm:max-w-[260px] flex items-center gap-1.5">

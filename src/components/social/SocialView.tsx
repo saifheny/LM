@@ -58,6 +58,9 @@ export function SocialView({
   const [followingIds, setFollowingIds] = useState<Record<string, boolean>>({});
   const [revealedSensitivePosts, setRevealedSensitivePosts] = useState<Record<string, boolean>>({});
   const [trendingHashtags, setTrendingHashtags] = useState<string[]>(['#LM', '#القاهرة', '#تصوير', '#تقنية', '#مباشر']);
+  const [nextBeforeRowId, setNextBeforeRowId] = useState<number | null>(null);
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [loadingMorePosts, setLoadingMorePosts] = useState(false);
 
   const [musicLibrary, setMusicLibrary] = useState<LicensedMusicTrack[]>([]);
   const [selectedMusic, setSelectedMusic] = useState<{ url: string; title: string } | null>(null);
@@ -118,10 +121,14 @@ export function SocialView({
   const loadFeed = useCallback(async () => {
     try {
       const [pRes, sRes] = await Promise.all([
-        apiGet<{ ok: boolean; posts: SocialPost[] }>(`/api/posts?userId=${encodeURIComponent(user.id)}`),
+        apiGet<{ ok: boolean; posts: SocialPost[]; hasMore?: boolean; nextBeforeRowId?: number | null }>(
+          `/api/posts?userId=${encodeURIComponent(user.id)}&limit=20`
+        ),
         apiGet<{ ok: boolean; stories: StoryItem[] }>('/api/stories'),
       ]);
       setPosts(pRes.posts || []);
+      setHasMorePosts(Boolean(pRes.hasMore));
+      setNextBeforeRowId(typeof pRes.nextBeforeRowId === 'number' ? pRes.nextBeforeRowId : null);
       setStories(sRes.stories || []);
     } catch {
       // ignore transient error
@@ -129,6 +136,27 @@ export function SocialView({
       setLoading(false);
     }
   }, [user.id]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (loadingMorePosts || !hasMorePosts || !nextBeforeRowId) return;
+    setLoadingMorePosts(true);
+    try {
+      const res = await apiGet<{ ok: boolean; posts: SocialPost[]; hasMore?: boolean; nextBeforeRowId?: number | null }>(
+        `/api/posts?userId=${encodeURIComponent(user.id)}&limit=20&beforeRowId=${nextBeforeRowId}`
+      );
+      setPosts(prev => {
+        const seen = new Set(prev.map(p => p.id));
+        const extra = (res.posts || []).filter(p => !seen.has(p.id));
+        return [...prev, ...extra];
+      });
+      setHasMorePosts(Boolean(res.hasMore));
+      setNextBeforeRowId(typeof res.nextBeforeRowId === 'number' ? res.nextBeforeRowId : null);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingMorePosts(false);
+    }
+  }, [loadingMorePosts, hasMorePosts, nextBeforeRowId, user.id]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -630,6 +658,24 @@ export function SocialView({
                 onSelectHashtag={onSelectHashtag}
               />
             ))
+          )}
+          {hasMorePosts && (
+            <div className="py-4 flex justify-center">
+              <button
+                type="button"
+                disabled={loadingMorePosts}
+                onClick={() => void loadMorePosts()}
+                className="px-5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-[#E4E4E7] cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {loadingMorePosts
+                  ? lang === 'en'
+                    ? 'Loading...'
+                    : 'جاري التحميل...'
+                  : lang === 'en'
+                    ? 'Load older posts'
+                    : 'عرض منشورات أقدم'}
+              </button>
+            </div>
           )}
         </div>
       </div>

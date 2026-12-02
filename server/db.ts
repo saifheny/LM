@@ -328,6 +328,40 @@ export function initDatabase() {
       updated_at TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS conversation_read_state (
+      conversation_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      last_read_rowid INTEGER DEFAULT 0,
+      updated_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (conversation_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_memories (
+      id TEXT PRIMARY KEY,
+      agent_id TEXT NOT NULL,
+      subject_user_id TEXT DEFAULT '',
+      kind TEXT DEFAULT 'fact',
+      memory_text TEXT NOT NULL,
+      importance INTEGER DEFAULT 5,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      endpoint TEXT UNIQUE NOT NULL,
+      keys_json TEXT NOT NULL,
+      user_agent TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS user_e2ee_keys (
+      user_id TEXT PRIMARY KEY,
+      public_jwk TEXT NOT NULL,
+      key_fingerprint TEXT NOT NULL,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS ai_sessions (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

@@ -391,6 +391,32 @@ export function createMusicRouter(): Router {
           ? matchedSurahNums
           : shuffleArray(QURAN_FULL_SURAH_CATALOG.map(s => s.num));
 
+      if (matchedSurahNums.length > 0 && matchedSurahNums.length <= 3) {
+        for (const sNum of surahPool) {
+          for (const rec of recPool) {
+            if (out.length >= limit) break;
+            if (!rec.surahs.has(sNum)) continue;
+            const sTitle = dir.suwarMap.get(sNum) || `سورة رقم ${sNum}`;
+            const padded = String(sNum).padStart(3, '0');
+            out.push({
+              id: `mp3q_${rec.id}_${sNum}`,
+              title: `سورة ${sTitle} كاملة`,
+              artist: rec.name,
+              mood: 'القرآن الكريم',
+              category: 'quran',
+              durationSec: estimateSurahSec(sNum),
+              license: 'MP3Quran',
+              accent: '#10B981',
+              artworkUrl: null,
+              isUserTrack: false,
+              kind: 'catalog',
+              url: `${rec.server}${padded}.mp3`,
+            });
+          }
+        }
+        if (out.length > 0) return out;
+      }
+
       for (let i = 0; i < surahPool.length && out.length < limit; i++) {
         const sNum = surahPool[i];
         const rec = recPool.find(r => r.surahs.has(sNum) && i >= 0) || recPool[i % recPool.length];
@@ -425,6 +451,28 @@ export function createMusicRouter(): Router {
       ? QURAN_FULL_SURAH_CATALOG.filter(s => s.name.toLowerCase().includes(clean))
       : shuffleArray(QURAN_FULL_SURAH_CATALOG);
     const list = pool.length > 0 ? pool : shuffleArray(QURAN_FULL_SURAH_CATALOG);
+    if (pool.length > 0 && pool.length <= 3) {
+      for (const s of pool) {
+        for (let rIdx = 0; rIdx < QURAN_MP3_SERVER_FALLBACKS.length && out.length < limit; rIdx++) {
+          const rec = QURAN_MP3_SERVER_FALLBACKS[rIdx];
+          out.push({
+            id: `mp3qf_${rIdx}_${s.num}`,
+            title: s.name,
+            artist: rec.name,
+            mood: 'القرآن الكريم',
+            category: 'quran',
+            durationSec: s.approxSec,
+            license: 'MP3Quran',
+            accent: '#10B981',
+            artworkUrl: null,
+            isUserTrack: false,
+            kind: 'catalog',
+            url: `${rec.server}${String(s.num).padStart(3, '0')}.mp3`,
+          });
+        }
+      }
+      return out;
+    }
     for (let i = 0; i < list.length && out.length < limit; i++) {
       const s = list[i];
       const rec = QURAN_MP3_SERVER_FALLBACKS[i % QURAN_MP3_SERVER_FALLBACKS.length];

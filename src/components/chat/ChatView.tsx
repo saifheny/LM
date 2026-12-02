@@ -52,9 +52,9 @@ export function ChatView({
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConvId, setActiveConvIdState] = useState<string>(() => {
     try {
-      return localStorage.getItem('lm_chat_conv_id') || 'c_mariam';
+      return localStorage.getItem('lm_chat_conv_id') || 'c_founders';
     } catch {
-      return 'c_mariam';
+      return 'c_founders';
     }
   });
   const [mobileShowList, setMobileShowListState] = useState<boolean>(() => {
@@ -68,6 +68,11 @@ export function ChatView({
   const [callLogs, setCallLogs] = useState<VoiceCallLogItem[]>([]);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [oldestRowId, setOldestRowId] = useState<number | null>(null);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [peerLastReadRowId, setPeerLastReadRowId] = useState<number>(0);
+  const skipAutoScrollRef = useRef(false);
   const messagesCacheRef = useRef<Record<string, ChatMessageItem[]>>({});
 
   const [replyTarget, setReplyTarget] = useState<ChatMessageItem | null>(null);
@@ -184,6 +189,9 @@ export function ChatView({
   const loadConversations = useCallback(async () => {
     const res = await apiGet<{ ok: boolean; conversations: ConversationItem[] }>(`/api/conversations?userId=${user.id}`);
     setConversations(res.conversations);
+    setActiveConvIdState(prev =>
+      res.conversations.some(c => c.id === prev) ? prev : res.conversations[0]?.id || ''
+    );
   }, [user.id]);
 
   const loadCalls = useCallback(async () => {
@@ -195,22 +203,65 @@ export function ChatView({
     }
   }, [user.id]);
 
-  const loadMessages = useCallback(async (convId: string, showLoader = false) => {
-    const cached = messagesCacheRef.current[convId];
-    if (showLoader && !cached) {
-      setMessages([]);
-      setLoadingMessages(true);
-    } else if (showLoader && cached) {
-      setMessages(cached);
-    }
+  const loadMessages = useCallback(
+    async (convId: string, showLoader = false) => {
+      const cached = messagesCacheRef.current[convId];
+      if (showLoader && !cached) {
+        setMessages([]);
+        setLoadingMessages(true);
+      } else if (showLoader && cached) {
+        setMessages(cached);
+      }
+      try {
+        const res = await apiGet<{
+          ok: boolean;
+          messages: ChatMessageItem[];
+          hasMore?: boolean;
+          oldestRowId?: number | null;
+          peerLastReadRowId?: number;
+        }>(`/api/conversations/${convId}/messages?userId=${encodeURIComponent(user.id)}&limit=50`);
+        messagesCacheRef.current[convId] = res.messages;
+        setMessages(res.messages);
+        setHasMoreMessages(Boolean(res.hasMore));
+        setOldestRowId(typeof res.oldestRowId === 'number' ? res.oldestRowId : null);
+        setPeerLastReadRowId(Number(res.peerLastReadRowId || 0));
+      } catch {
+        setMessages(cached || []);
+      } finally {
+        setLoadingMessages(false);
+      }
+    },
+    [user.id]
+  );
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!activeConvId || !oldestRowId || loadingOlderMessages) return;
+    setLoadingOlderMessages(true);
     try {
-      const res = await apiGet<{ ok: boolean; messages: ChatMessageItem[] }>(`/api/conversations/${convId}/messages`);
-      messagesCacheRef.current[convId] = res.messages;
-      setMessages(res.messages);
+      const res = await apiGet<{
+        ok: boolean;
+        messages: ChatMessageItem[];
+        hasMore?: boolean;
+        oldestRowId?: number | null;
+      }>(
+        `/api/conversations/${activeConvId}/messages?userId=${encodeURIComponent(user.id)}&beforeRowId=${oldestRowId}&limit=50`
+      );
+      if (res.messages?.length) {
+        skipAutoScrollRef.current = true;
+        setMessages(prev => {
+          const seen = new Set(prev.map(m => m.id));
+          const older = res.messages.filter(m => !seen.has(m.id));
+          return [...older, ...prev];
+        });
+      }
+      setHasMoreMessages(Boolean(res.hasMore));
+      setOldestRowId(typeof res.oldestRowId === 'number' ? res.oldestRowId : null);
+    } catch {
+      // ignore
     } finally {
-      setLoadingMessages(false);
+      setLoadingOlderMessages(false);
     }
-  }, []);
+  }, [activeConvId, oldestRowId, loadingOlderMessages, user.id]);
 
   useEffect(() => {
     loadConversations();
@@ -339,6 +390,10 @@ export function ChatView({
 
   useEffect(() => {
     if (msgSearchOpen) return;
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     if (messages.length === 0) {
       scrolledConvRef.current = null;
       return;
@@ -356,6 +411,32 @@ export function ChatView({
         setRemoteTypingName(null);
       }
       loadConversations();
+    } else if (lastWsEvent?.event === 'chat:read') {
+      const payload = lastWsEvent.payload as { conversationId?: string; userId?: string; lastReadRowId?: number };
+      if (payload.conversationId === activeConvId && payload.userId && payload.userId !== user.id) {
+        setPeerLastReadRowId(prev => Math.max(prev, Number(payload.lastReadRowId || 0)));
+      }
+    } else if (lastWsEvent?.event === 'presence:update') {
+      const payload = lastWsEvent.payload as { userId?: string; isOnline?: boolean };
+      if (payload.userId) {
+        setConversations(prev =>
+          prev.map(c =>
+            c.peerUserId === payload.userId
+              ? {
+                  ...c,
+                  isOnline: Boolean(payload.isOnline),
+                  onlineText: payload.isOnline
+                    ? lang === 'en'
+                      ? 'Online now'
+                      : 'متصل الآن'
+                    : lang === 'en'
+                      ? 'Last seen recently'
+                      : 'آخر ظهور قريباً',
+                }
+              : c
+          )
+        );
+      }
     } else if (lastWsEvent?.event === 'call:updated') {
       loadCalls();
     } else if (lastWsEvent?.event === 'chat:typing') {
@@ -969,6 +1050,28 @@ export function ChatView({
 
           {loadingMessages && <MessageListSkeleton />}
 
+          {!loadingMessages && hasMoreMessages && messages.length > 0 && (
+            <div className="flex justify-center py-1.5">
+              <button
+                type="button"
+                disabled={loadingOlderMessages}
+                onClick={e => {
+                  e.stopPropagation();
+                  void loadOlderMessages();
+                }}
+                className="px-4 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-[11.5px] font-medium text-[#D4D4D8] cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {loadingOlderMessages
+                  ? lang === 'en'
+                    ? 'Loading older...'
+                    : 'جاري تحميل الرسائل الأقدم...'
+                  : lang === 'en'
+                    ? 'Load older messages'
+                    : 'تحميل رسائل أقدم'}
+              </button>
+            </div>
+          )}
+
           {!loadingMessages && messages.length === 0 && (
             <div className="h-full min-h-[340px] flex flex-col items-center justify-center text-center px-6 py-10 space-y-4">
               <div className="relative flex items-center justify-center">
@@ -1047,6 +1150,7 @@ export function ChatView({
                 translated={translations[msg.id]}
                 isSpoilerRevealed={Boolean(revealedSpoilers[msg.id])}
                 isExpandedVideoNote={expandedVideoNote === msg.id}
+                peerLastReadRowId={peerLastReadRowId}
                 registerNode={registerMsgNode}
                 onRevealSpoiler={handleRevealSpoiler}
                 onToggleExpandVideoNote={handleToggleExpandVideoNote}

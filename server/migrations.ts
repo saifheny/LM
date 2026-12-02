@@ -362,6 +362,126 @@ export const MIGRATIONS: DbMigration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'security_read_receipts_fts5_and_memory',
+    up: database => {
+      const userCols = (database.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map(c => c.name);
+      const hasUserBio = userCols.includes('bio');
+
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS conversation_read_state (
+          conversation_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          last_read_rowid INTEGER DEFAULT 0,
+          updated_at TEXT DEFAULT (datetime('now')),
+          PRIMARY KEY (conversation_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_memories (
+          id TEXT PRIMARY KEY,
+          agent_id TEXT NOT NULL,
+          subject_user_id TEXT DEFAULT '',
+          kind TEXT DEFAULT 'fact',
+          memory_text TEXT NOT NULL,
+          importance INTEGER DEFAULT 5,
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          endpoint TEXT UNIQUE NOT NULL,
+          keys_json TEXT NOT NULL,
+          user_agent TEXT DEFAULT '',
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS user_e2ee_keys (
+          user_id TEXT PRIMARY KEY,
+          public_jwk TEXT NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_read_state_user ON conversation_read_state(user_id, conversation_id);
+        CREATE INDEX IF NOT EXISTS idx_agent_mem_lookup ON agent_memories(agent_id, subject_user_id, importance DESC);
+        CREATE INDEX IF NOT EXISTS idx_push_sub_user ON push_subscriptions(user_id);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_posts USING fts5(id UNINDEXED, content, tokenize='unicode61 remove_diacritics 2');
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_users USING fts5(id UNINDEXED, username, display_name, bio, tokenize='unicode61 remove_diacritics 2');
+        CREATE VIRTUAL TABLE IF NOT EXISTS fts_videos USING fts5(id UNINDEXED, title, tokenize='unicode61 remove_diacritics 2');
+
+        DELETE FROM fts_posts;
+        INSERT INTO fts_posts(id, content) SELECT id, COALESCE(content, '') FROM posts;
+
+        DELETE FROM fts_videos;
+        INSERT INTO fts_videos(id, title) SELECT id, COALESCE(title, '') FROM short_videos;
+
+        CREATE TRIGGER IF NOT EXISTS trg_fts_posts_ai AFTER INSERT ON posts BEGIN
+          INSERT INTO fts_posts(id, content) VALUES (NEW.id, COALESCE(NEW.content, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_fts_posts_au AFTER UPDATE OF content ON posts BEGIN
+          DELETE FROM fts_posts WHERE id = OLD.id;
+          INSERT INTO fts_posts(id, content) VALUES (NEW.id, COALESCE(NEW.content, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_fts_posts_ad AFTER DELETE ON posts BEGIN
+          DELETE FROM fts_posts WHERE id = OLD.id;
+        END;
+
+        CREATE TRIGGER IF NOT EXISTS trg_fts_videos_ai AFTER INSERT ON short_videos BEGIN
+          INSERT INTO fts_videos(id, title) VALUES (NEW.id, COALESCE(NEW.title, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_fts_videos_au AFTER UPDATE OF title ON short_videos BEGIN
+          DELETE FROM fts_videos WHERE id = OLD.id;
+          INSERT INTO fts_videos(id, title) VALUES (NEW.id, COALESCE(NEW.title, ''));
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_fts_videos_ad AFTER DELETE ON short_videos BEGIN
+          DELETE FROM fts_videos WHERE id = OLD.id;
+        END;
+      `);
+
+      database.exec(
+        hasUserBio
+          ? `
+            DELETE FROM fts_users;
+            INSERT INTO fts_users(id, username, display_name, bio)
+            SELECT id, COALESCE(username, ''), COALESCE(display_name, ''), COALESCE(bio, '') FROM users;
+
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_ai AFTER INSERT ON users BEGIN
+              INSERT INTO fts_users(id, username, display_name, bio)
+              VALUES (NEW.id, COALESCE(NEW.username, ''), COALESCE(NEW.display_name, ''), COALESCE(NEW.bio, ''));
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_au AFTER UPDATE OF username, display_name, bio ON users BEGIN
+              DELETE FROM fts_users WHERE id = OLD.id;
+              INSERT INTO fts_users(id, username, display_name, bio)
+              VALUES (NEW.id, COALESCE(NEW.username, ''), COALESCE(NEW.display_name, ''), COALESCE(NEW.bio, ''));
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_ad AFTER DELETE ON users BEGIN
+              DELETE FROM fts_users WHERE id = OLD.id;
+            END;
+          `
+          : `
+            DELETE FROM fts_users;
+            INSERT INTO fts_users(id, username, display_name, bio)
+            SELECT id, COALESCE(username, ''), COALESCE(display_name, ''), '' FROM users;
+
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_ai AFTER INSERT ON users BEGIN
+              INSERT INTO fts_users(id, username, display_name, bio)
+              VALUES (NEW.id, COALESCE(NEW.username, ''), COALESCE(NEW.display_name, ''), '');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_au AFTER UPDATE OF username, display_name ON users BEGIN
+              DELETE FROM fts_users WHERE id = OLD.id;
+              INSERT INTO fts_users(id, username, display_name, bio)
+              VALUES (NEW.id, COALESCE(NEW.username, ''), COALESCE(NEW.display_name, ''), '');
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_fts_users_ad AFTER DELETE ON users BEGIN
+              DELETE FROM fts_users WHERE id = OLD.id;
+            END;
+          `
+      );
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

@@ -20,6 +20,11 @@ import {
 import { computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
 import { broadcast } from '../services/realtime.ts';
 import {
+  AuthenticatedRequest,
+  requireAuthenticatedSession,
+} from '../services/requestSecurity.ts';
+import { searchPostIdsFts, searchUserIdsFts, searchVideoIdsFts } from '../ftsSearch.ts';
+import {
   authLimiter,
   capHashtagsInText,
   createNotification,
@@ -126,7 +131,7 @@ export function createAuthUsersRouter(): Router {
   }
 
   router.get('/api/auth/users', (_req, res) => {
-    const rows = db.prepare('SELECT * FROM users ORDER BY followers_count DESC').all() as Array<Record<string, unknown>>;
+    const rows = db.prepare('SELECT * FROM users ORDER BY followers_count DESC LIMIT 120').all() as Array<Record<string, unknown>>;
     res.json({ ok: true, users: rows.map(mapUserRow) });
   });
 
@@ -899,16 +904,30 @@ export function createAuthUsersRouter(): Router {
   // SIMPLE REAL-TIME NOTIFICATIONS
   // ============================================================
   router.get('/api/notifications', (req, res) => {
-    const userId = String(req.query.userId || '');
-    if (!userId) return res.json({ ok: true, notifications: [], unreadCount: 0 });
-    const rows = db.prepare(`
-      SELECT n.*, u.display_name as actor_name, u.avatar_initials as actor_initials, u.avatar_url as actor_avatar
-      FROM notifications n LEFT JOIN users u ON n.actor_id = u.id
-      WHERE n.user_id = ?
-      ORDER BY n.rowid DESC LIMIT 40
-    `).all(userId) as Array<Record<string, unknown>>;
+    const verified = verifySessionToken(extractRequestToken(req));
+    const requestedId = String(req.query.userId || '');
+    if (verified && requestedId && requestedId !== verified.userId) {
+      return res.status(403).json({ ok: false, error: 'لا يمكنك عرض إشعارات مستخدم آخر.' });
+    }
+    const userId = verified?.userId || requestedId;
+    if (!userId) return res.json({ ok: true, notifications: [], unreadCount: 0, hasMore: false });
 
-    const notifications = rows.map(r => ({
+    const limit = Math.min(80, Math.max(10, Number(req.query.limit || 40)));
+    const beforeRowId = Number(req.query.beforeRowId || 0);
+    const hasCursor = Number.isFinite(beforeRowId) && beforeRowId > 0;
+
+    const rows = db.prepare(`
+      SELECT n.*, n.rowid as row_id, u.display_name as actor_name, u.avatar_initials as actor_initials, u.avatar_url as actor_avatar
+      FROM notifications n LEFT JOIN users u ON n.actor_id = u.id
+      WHERE n.user_id = ? ${hasCursor ? 'AND n.rowid < ?' : ''}
+      ORDER BY n.rowid DESC LIMIT ?
+    `).all(...(hasCursor ? [userId, beforeRowId, limit + 1] : [userId, limit + 1])) as Array<Record<string, unknown>>;
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const nextBeforeRowId = pageRows.length > 0 ? Number(pageRows[pageRows.length - 1].row_id || 0) : null;
+
+    const notifications = pageRows.map(r => ({
       id: String(r.id),
       userId: String(r.user_id),
       actorId: String(r.actor_id),
@@ -922,8 +941,8 @@ export function createAuthUsersRouter(): Router {
       isRead: Boolean(r.is_read),
       createdAt: String(r.created_at || new Date().toISOString()),
     }));
-    const unreadCount = notifications.filter(n => !n.isRead).length;
-    res.json({ ok: true, notifications, unreadCount });
+    const unreadRow = db.prepare('SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND is_read = 0').get(userId) as { c?: number } | undefined;
+    res.json({ ok: true, notifications, unreadCount: Number(unreadRow?.c || 0), hasMore, nextBeforeRowId });
   });
 
   router.post('/api/notifications/read', (req, res) => {
@@ -938,34 +957,109 @@ export function createAuthUsersRouter(): Router {
   });
 
   // ============================================================
-  // SEARCH
+  // FTS5 FULL-TEXT PLATFORM SEARCH + WEB PUSH + E2EE PUBLIC KEYS
   // ============================================================
   router.get('/api/search', (req, res) => {
     const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ ok: true, users: [], posts: [], videos: [], groups: [] });
+
+    const userIds = searchUserIdsFts(q, 12);
+    const users = userIds.length
+      ? (db
+          .prepare(`SELECT * FROM users WHERE id IN (${userIds.map(() => '?').join(',')}) ORDER BY followers_count DESC LIMIT 8`)
+          .all(...userIds) as Array<Record<string, unknown>>).map(mapUserRow)
+      : [];
+
+    const postIds = searchPostIdsFts(q, 24);
+    const posts = postIds.length
+      ? db
+          .prepare(`
+            SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+            FROM posts p JOIN users u ON p.user_id = u.id
+            WHERE p.id IN (${postIds.map(() => '?').join(',')})
+            ORDER BY p.rowid DESC LIMIT 24
+          `)
+          .all(...postIds)
+      : [];
+
+    const videoIds = searchVideoIdsFts(q, 24);
+    const videos = videoIds.length
+      ? db
+          .prepare(`
+            SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+            FROM short_videos v JOIN users u ON v.user_id = u.id
+            WHERE v.id IN (${videoIds.map(() => '?').join(',')})
+            ORDER BY v.views_count DESC LIMIT 24
+          `)
+          .all(...videoIds)
+      : [];
+
     const like = `%${q}%`;
-    const users = (db.prepare(
-      'SELECT * FROM users WHERE display_name LIKE ? OR display_name_en LIKE ? OR username LIKE ? OR bio LIKE ? LIMIT 8'
-    ).all(like, like, like, like) as Array<Record<string, unknown>>).map(mapUserRow);
-
-    const posts = db.prepare(`
-      SELECT p.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
-      FROM posts p JOIN users u ON p.user_id = u.id
-      WHERE p.content LIKE ? OR u.display_name LIKE ?
-      ORDER BY p.rowid DESC LIMIT 24
-    `).all(like, like);
-
-    const videos = db.prepare(`
-      SELECT v.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
-      FROM short_videos v JOIN users u ON v.user_id = u.id
-      WHERE v.title LIKE ? OR v.description LIKE ? OR v.tags LIKE ?
-      ORDER BY v.views_count DESC LIMIT 24
-    `).all(like, like, like);
-
-    const groups = db.prepare(
-      'SELECT * FROM conversations WHERE type != ? AND (title LIKE ? OR description LIKE ?) LIMIT 8'
-    ).all('dm', like, like);
+    const groups = db
+      .prepare('SELECT * FROM conversations WHERE type != ? AND (LOWER(title) LIKE LOWER(?) OR LOWER(description) LIKE LOWER(?)) LIMIT 8')
+      .all('dm', like, like);
 
     res.json({ ok: true, users, posts, videos, groups });
+  });
+
+  router.post('/api/push/subscribe', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const { endpoint, keys } = req.body as { endpoint?: string; keys?: Record<string, string> };
+    if (!endpoint || !/^https?:\/\//i.test(endpoint) || !keys || typeof keys !== 'object') {
+      return res.status(400).json({ ok: false, error: 'بيانات اشتراك الإشعارات غير صالحة.' });
+    }
+    const ua = String(req.headers['user-agent'] || '').slice(0, 180);
+    db.prepare(`
+      INSERT INTO push_subscriptions (id, user_id, endpoint, keys_json, user_agent)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET
+        user_id = excluded.user_id,
+        keys_json = excluded.keys_json,
+        user_agent = excluded.user_agent
+    `).run(`ps_${uuid().slice(0, 8)}`, uid, endpoint.slice(0, 500), JSON.stringify(keys), ua);
+    res.json({ ok: true });
+  });
+
+  router.delete('/api/push/subscribe', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const endpoint = String(req.body?.endpoint || req.query.endpoint || '').trim();
+    if (endpoint) {
+      db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(uid, endpoint);
+    } else {
+      db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(uid);
+    }
+    res.json({ ok: true });
+  });
+
+  router.post('/api/e2ee/keys', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const { publicJwk, fingerprint } = req.body as { publicJwk?: Record<string, unknown>; fingerprint?: string };
+    if (!publicJwk || typeof publicJwk !== 'object' || !fingerprint) {
+      return res.status(400).json({ ok: false, error: 'المفتاح العام غير صالح.' });
+    }
+    db.prepare(`
+      INSERT INTO user_e2ee_keys (user_id, public_jwk, key_fingerprint, updated_at)
+      VALUES (?, ?, ?, datetime('now'))
+      ON CONFLICT(user_id) DO UPDATE SET
+        public_jwk = excluded.public_jwk,
+        key_fingerprint = excluded.key_fingerprint,
+        updated_at = datetime('now')
+    `).run(uid, JSON.stringify(publicJwk), String(fingerprint).slice(0, 64));
+    res.json({ ok: true, userId: uid, fingerprint });
+  });
+
+  router.get('/api/e2ee/keys/:userId', (req, res) => {
+    const row = db
+      .prepare('SELECT user_id, public_jwk, key_fingerprint, updated_at FROM user_e2ee_keys WHERE user_id = ?')
+      .get(req.params.userId) as { user_id: string; public_jwk: string; key_fingerprint: string; updated_at: string } | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'لا يوجد مفتاح تشفير مسجل لهذا المستخدم.' });
+    let publicJwk: unknown = null;
+    try {
+      publicJwk = JSON.parse(row.public_jwk);
+    } catch {
+      publicJwk = null;
+    }
+    res.json({ ok: true, userId: row.user_id, publicJwk, fingerprint: row.key_fingerprint, updatedAt: row.updated_at });
   });
 
   return router;

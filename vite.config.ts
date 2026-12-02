@@ -30,6 +30,7 @@ export default defineConfig({
         manualChunks: {
           'vendor-react': ['react', 'react-dom'],
           'vendor-motion': ['framer-motion'],
+          'vendor-three': ['three', 'topojson-client'],
           'vendor-media': ['swiper', 'wavesurfer.js'],
           'vendor-markdown': ['react-markdown', 'remark-gfm'],
           'vendor-icons': ['lucide-react'],
