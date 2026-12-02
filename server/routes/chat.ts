@@ -19,6 +19,7 @@ import {
 } from '../autonomousAgents.ts';
 import { runSmartPlatformPrepassAsync } from '../aiTools.ts';
 import { analyzeSemantics } from '../semanticNlp.ts';
+import { generateContextualSmartReplies, generateConversationDigest } from '../services/chatDigest.ts';
 import { broadcast, broadcastToUsers, hasConnectedUser } from '../services/realtime.ts';
 import {
   applyAiReactionToMessage,
@@ -1181,6 +1182,52 @@ export function createChatRouter(): Router {
     db.prepare('DELETE FROM messages WHERE id = ?').run(req.params.id);
     emitConversationEvent(row.conversation_id, 'chat:message', { conversationId: row.conversation_id, msgId: req.params.id, deleted: true });
     res.json({ ok: true });
+  });
+
+  router.post('/api/conversations/:id/ai-digest', async (req: AuthenticatedRequest, res) => {
+    const convId = String(req.params.id || '');
+    const conv = db
+      .prepare('SELECT id, type, dm_key, creator_id, peer_user_id FROM conversations WHERE id = ?')
+      .get(convId) as { id: string; type: string; dm_key?: string | null; creator_id?: string | null; peer_user_id?: string | null } | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+    const verified = verifySessionToken(extractRequestToken(req));
+    const reqUserId = String(req.body?.userId || req.query.userId || '');
+    if (verified && reqUserId && reqUserId !== verified.userId) {
+      return res.status(403).json({ ok: false, error: 'لا يمكنك تلخيص محادثة مستخدم آخر.' });
+    }
+    const viewerId = verified?.userId || reqUserId;
+    if (conv.type === 'dm') {
+      if (!verified) return res.status(401).json({ ok: false, error: 'تسجيل الدخول مطلوب.' });
+      const pair = conv.dm_key ? conv.dm_key.split('::').filter(Boolean) : [conv.creator_id, conv.peer_user_id].filter(Boolean);
+      if (!pair.includes(verified.userId)) {
+        return res.status(403).json({ ok: false, error: 'ليست لديك صلاحية الوصول لهذه المحادثة الخاصة.' });
+      }
+    }
+
+    const digest = await generateConversationDigest(convId, viewerId);
+    res.json({ ok: true, ...digest });
+  });
+
+  router.post('/api/conversations/:id/smart-replies', (req: AuthenticatedRequest, res) => {
+    const convId = String(req.params.id || '');
+    const conv = db
+      .prepare('SELECT id, type, dm_key, creator_id, peer_user_id FROM conversations WHERE id = ?')
+      .get(convId) as { id: string; type: string; dm_key?: string | null; creator_id?: string | null; peer_user_id?: string | null } | undefined;
+    if (!conv) return res.status(404).json({ ok: false, error: 'المحادثة غير موجودة.' });
+
+    const verified = verifySessionToken(extractRequestToken(req));
+    const viewerId = verified?.userId || String(req.body?.userId || req.query.userId || '');
+    if (conv.type === 'dm') {
+      if (!verified) return res.status(401).json({ ok: false, error: 'تسجيل الدخول مطلوب.' });
+      const pair = conv.dm_key ? conv.dm_key.split('::').filter(Boolean) : [conv.creator_id, conv.peer_user_id].filter(Boolean);
+      if (!pair.includes(verified.userId)) {
+        return res.status(403).json({ ok: false, error: 'ليست لديك صلاحية الوصول لهذه المحادثة.' });
+      }
+    }
+
+    const out = generateContextualSmartReplies(convId, viewerId);
+    res.json({ ok: true, ...out });
   });
 
   return router;

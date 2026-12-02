@@ -747,5 +747,40 @@ export function createAiProvidersRouter(): Router {
     res.json({ ok: true, message: out.message, refId: out.refId });
   });
 
+  router.get('/api/ai/memories', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const rows = db
+      .prepare(`
+        SELECT m.id, m.agent_id, m.kind, m.memory_text, m.importance, m.created_at,
+               COALESCE(u.display_name, m.agent_id) as agent_name
+        FROM agent_memories m
+        LEFT JOIN users u ON u.id = m.agent_id
+        WHERE m.subject_user_id = ?
+        ORDER BY m.importance DESC, m.rowid DESC
+        LIMIT 30
+      `)
+      .all(uid) as Array<Record<string, unknown>>;
+
+    res.json({
+      ok: true,
+      memories: rows.map(r => ({
+        id: String(r.id),
+        agentId: String(r.agent_id),
+        agentName: String(r.agent_name || 'Agent'),
+        kind: String(r.kind || 'fact'),
+        memoryText: String(r.memory_text || ''),
+        importance: Number(r.importance || 5),
+        createdAt: String(r.created_at || ''),
+      })),
+    });
+  });
+
+  router.delete('/api/ai/memories/:id', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+    const uid = req.authUserId!;
+    const memId = String(req.params.id || '');
+    db.prepare('DELETE FROM agent_memories WHERE id = ? AND subject_user_id = ?').run(memId, uid);
+    res.json({ ok: true });
+  });
+
   return router;
 }

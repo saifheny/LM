@@ -29,7 +29,7 @@ import { SplitComposerOrb } from '../layout/AppShell';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { AI_COMPANIES, AiCompanyDef, AiCompanyModel, shortenModelLabel } from './AiProvidersCatalog';
 import { AiProviderPicker } from './AiProviderPicker';
-import { AiPermissionsPopover, type AiPermissionState } from './AiPermissionsPopover';
+import { AiPermissionsPopover, type AgentMemoryItem, type AiPermissionState } from './AiPermissionsPopover';
 import { AiHistoryDrawer, type AiSessionRow } from './AiHistoryDrawer';
 import { AiSetupModal } from './AiSetupModal';
 import { api, apiGet, apiPost, apiUploadFile, getAuthToken } from '../../lib/api';
@@ -274,6 +274,8 @@ export function AiView({ user, lang }: AiViewProps) {
     allowAgentControl: true,
   });
   const [executingActionId, setExecutingActionId] = useState<string | null>(null);
+  const [agentMemories, setAgentMemories] = useState<AgentMemoryItem[]>([]);
+  const [memoriesLoading, setMemoriesLoading] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const [setupFeedback, setSetupFeedback] = useState('');
 
@@ -285,6 +287,27 @@ export function AiView({ user, lang }: AiViewProps) {
       // ignore unauthenticated read
     }
   }, []);
+
+  const loadAgentMemories = useCallback(async () => {
+    setMemoriesLoading(true);
+    try {
+      const res = await apiGet<{ ok: boolean; memories?: AgentMemoryItem[] }>('/api/ai/memories');
+      if (res.ok && res.memories) setAgentMemories(res.memories);
+    } catch {
+      // ignore
+    } finally {
+      setMemoriesLoading(false);
+    }
+  }, []);
+
+  async function deleteAgentMemory(memoryId: string) {
+    setAgentMemories(prev => prev.filter(m => m.id !== memoryId));
+    try {
+      await api(`/api/ai/memories/${encodeURIComponent(memoryId)}`, { method: 'DELETE' });
+    } catch {
+      void loadAgentMemories();
+    }
+  }
 
   useEffect(() => {
     void loadAiPermissions();
@@ -913,6 +936,7 @@ export function AiView({ user, lang }: AiViewProps) {
               setHistoryOpen(false);
               setPickerOpen(false);
               void loadAiPermissions();
+              void loadAgentMemories();
             }}
             title="صلاحيات التنفيذ التلقائي"
             className={`h-9 px-3 rounded-full bg-[#181922]/78 hover:bg-[#222430]/90 backdrop-blur-xl text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -961,7 +985,10 @@ export function AiView({ user, lang }: AiViewProps) {
       <AiPermissionsPopover
         open={permsOpen}
         permissions={aiPerms}
+        memories={agentMemories}
+        memoriesLoading={memoriesLoading}
         onToggle={k => void toggleAiPerm(k)}
+        onDeleteMemory={id => void deleteAgentMemory(id)}
       />
 
       <AiHistoryDrawer

@@ -1,9 +1,17 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { LayoutGrid, LogOut, Palette, Search, Sparkles, UserCheck, UserPlus, Users } from 'lucide-react';
 import type { ConversationItem, Lang } from '../../types';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
+import { apiPost } from '../../lib/api';
 import { CHAT_WALLPAPERS } from './chatHelpers';
+
+interface AiDigestPayload {
+  summaryBullets: string[];
+  vibe: { mood: string; emoji: string; labelAr: string; labelEn: string };
+  suggestedReplies: string[];
+  messageCountAnalyzed: number;
+}
 
 interface ChatHubSheetProps {
   open: boolean;
@@ -23,6 +31,7 @@ interface ChatHubSheetProps {
   onLeaveOrUnsubscribe: (convId: string, isChannel: boolean) => void;
   onSelectWallpaper: (wpId: string) => void;
   onSubmitAiConsent: (convId: string, decision: 'accept' | 'decline' | 'disable') => void;
+  onApplySmartReply?: (replyText: string) => void;
 }
 
 export const ChatHubSheet = React.memo(function ChatHubSheet({
@@ -43,7 +52,38 @@ export const ChatHubSheet = React.memo(function ChatHubSheet({
   onLeaveOrUnsubscribe,
   onSelectWallpaper,
   onSubmitAiConsent,
+  onApplySmartReply,
 }: ChatHubSheetProps) {
+  const [digest, setDigest] = useState<AiDigestPayload | null>(null);
+  const [digestLoading, setDigestLoading] = useState(false);
+
+  useEffect(() => {
+    setDigest(null);
+  }, [activeConv?.id, open]);
+
+  async function runAiCatchUp() {
+    if (!activeConv || digestLoading) return;
+    setDigestLoading(true);
+    try {
+      const res = await apiPost<{ ok: boolean } & AiDigestPayload>(
+        `/api/conversations/${activeConv.id}/ai-digest`,
+        { userId: currentUserId }
+      );
+      if (res.ok) {
+        setDigest({
+          summaryBullets: res.summaryBullets || [],
+          vibe: res.vibe,
+          suggestedReplies: res.suggestedReplies || [],
+          messageCountAnalyzed: res.messageCountAnalyzed || 0,
+        });
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setDigestLoading(false);
+    }
+  }
+
   return (
     <AnimatePresence>
       {open && activeConv && (
@@ -152,6 +192,68 @@ export const ChatHubSheet = React.memo(function ChatHubSheet({
                       </>
                     )}
                   </button>
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-[#1E1F28] border border-white/[0.08] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-white">
+                    <Sparkles className="w-4 h-4 text-[#C084FC]" />
+                    <span>{lang === 'en' ? 'AI Thread Catch-Up' : 'ملخص السياق الذكي'}</span>
+                  </div>
+                  {digest?.vibe && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[10.5px] font-semibold text-[#E4E4E7]">
+                      {digest.vibe.emoji} {lang === 'en' ? digest.vibe.labelEn : digest.vibe.labelAr}
+                    </span>
+                  )}
+                </div>
+
+                {!digest ? (
+                  <button
+                    type="button"
+                    disabled={digestLoading}
+                    onClick={() => void runAiCatchUp()}
+                    className="w-full h-10 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.09] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 text-[#C084FC] ${digestLoading ? 'animate-spin' : ''}`} />
+                    <span>
+                      {digestLoading
+                        ? lang === 'en'
+                          ? 'Analyzing messages...'
+                          : 'جارٍ تلخيص ما فاتك...'
+                        : lang === 'en'
+                          ? 'Summarize recent messages'
+                          : 'لخّص ما فاتني بالذكاء الاصطناعي'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="space-y-2.5">
+                    <ul className="space-y-1.5 text-[11.5px] text-[#E4E4E7] leading-relaxed">
+                      {digest.summaryBullets.map((b, i) => (
+                        <li key={i} className="flex items-start gap-2">
+                          <span className="text-[#C084FC] mt-0.5">•</span>
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {digest.suggestedReplies.length > 0 && onApplySmartReply && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {digest.suggestedReplies.map((r, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              onApplySmartReply(r);
+                              onClose();
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#25F4EE]/12 hover:bg-[#25F4EE]/22 border border-[#25F4EE]/25 text-[11px] font-medium text-[#7DD3FC] cursor-pointer transition-colors"
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 

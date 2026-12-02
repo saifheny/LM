@@ -24,14 +24,15 @@ import {
   KeyRound,
   Lock,
   EyeOff,
-  Moon,
   Contrast,
+  Sparkles,
   ArrowUp,
   RotateCw,
 } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from '../../types';
 import { LmBrandMark, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
+import { ScenicThemeToggle } from '../shared/ScenicThemeToggle';
 import {
   NavCommunityIcon,
   NavPulseIcon,
@@ -1065,35 +1066,14 @@ export function AppShell({
                   </button>
                 </div>
 
-                {/* Appearance Theme Selector (Matte Dark | Pure OLED) */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#8E8E93] px-1">
+                {/* Centered Scenic Dual-State Appearance Switch (Matte Dark | Pure OLED) */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#8E8E93]">
                     <Contrast className="w-4 h-4 text-[#25F4EE]" />
                     <span>{lang === 'en' ? 'Appearance' : 'مظهر المنصة'}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: 'dark' as const, label: lang === 'en' ? 'Matte Dark' : 'داكن مطفي', icon: Moon },
-                      { id: 'oled' as const, label: lang === 'en' ? 'Pure OLED' : 'أسود OLED', icon: Contrast },
-                    ].map(th => {
-                      const ThIcon = th.icon;
-                      const active = appTheme === th.id;
-                      return (
-                        <button
-                          key={th.id}
-                          type="button"
-                          onClick={() => setAppTheme(th.id)}
-                          className={`py-2.5 px-2 rounded-2xl text-xs font-semibold flex flex-col items-center gap-1.5 cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[#25F4EE]/18 text-[#25F4EE] border border-[#25F4EE]/45'
-                              : 'bg-white/[0.04] text-[#A1A1AA] border border-white/[0.08] hover:text-white'
-                          }`}
-                        >
-                          <ThIcon className="w-4 h-4" />
-                          <span>{th.label}</span>
-                        </button>
-                      );
-                    })}
+                  <div className="py-1 flex justify-center">
+                    <ScenicThemeToggle theme={appTheme} lang={lang} onChange={setAppTheme} />
                   </div>
                 </div>
 
@@ -1320,26 +1300,10 @@ export function AppShell({
                     )}
                   </div>
 
-                  {/* Desktop Appearance + Privacy Quick Strip */}
-                  <div className="px-4 py-3 border-b border-white/[0.08] space-y-2.5">
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {[
-                        { id: 'dark' as const, label: lang === 'en' ? 'Matte Dark' : 'داكن مطفي' },
-                        { id: 'oled' as const, label: 'Pure OLED' },
-                      ].map(th => (
-                        <button
-                          key={th.id}
-                          type="button"
-                          onClick={() => setAppTheme(th.id)}
-                          className={`py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition-colors ${
-                            appTheme === th.id
-                              ? 'bg-[#25F4EE] text-black'
-                              : 'bg-white/[0.06] text-[#C4C4CC] hover:text-white'
-                          }`}
-                        >
-                          {th.label}
-                        </button>
-                      ))}
+                  {/* Centered Desktop Scenic Appearance Switch + Privacy Quick Strip */}
+                  <div className="px-4 py-3 border-b border-white/[0.08] space-y-3">
+                    <div className="flex justify-center py-0.5">
+                      <ScenicThemeToggle theme={appTheme} lang={lang} onChange={setAppTheme} />
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -1481,13 +1445,47 @@ export function AppShell({
                   autoFocus
                   value={searchQ}
                   onChange={e => setSearchQ(e.target.value)}
-                  placeholder={lang === 'ar' ? 'ابحث في LM...' : 'Search...'}
+                  placeholder={lang === 'ar' ? 'ابحث في LM أو اكتب أمراً سريعاً (⌘K)...' : 'Search LM or quick command (⌘K)...'}
                   className="flex-1 bg-transparent text-sm text-white placeholder:text-[#8E8E93] outline-none"
                 />
                 <CloseOrbButton size="sm" onClick={() => setSearchOpen(false)} />
               </div>
 
-              {(searchRes?.users?.length || searchRes?.posts?.length || searchRes?.videos?.length) ? (
+              {!searchQ.trim() && (
+                <div className="rounded-2xl bg-[#131318]/96 border border-white/[0.1] p-2.5 flex flex-wrap items-center gap-1.5 shadow-xl">
+                  {[
+                    { label: lang === 'en' ? 'Ask LM AI ✨' : 'اسأل LM AI ✨', act: () => onSelectTab('ai') },
+                    { label: lang === 'en' ? 'Feed' : 'المجتمع', act: () => onSelectTab('social') },
+                    { label: lang === 'en' ? 'Pulse' : 'نبض', act: () => onSelectTab('videos') },
+                    { label: lang === 'en' ? 'Chat' : 'الدردشة', act: () => onSelectTab('chat') },
+                    { label: lang === 'en' ? 'Live' : 'مباشر', act: () => onSelectTab('live') },
+                    {
+                      label: appTheme === 'oled' ? (lang === 'en' ? 'Switch Matte Dark' : 'تبديل: داكن مطفي') : (lang === 'en' ? 'Switch Pure OLED' : 'تبديل: أسود OLED'),
+                      act: () => setAppTheme(appTheme === 'oled' ? 'dark' : 'oled'),
+                      accent: true,
+                    },
+                  ].map((cmd, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        cmd.act();
+                        if (!cmd.accent) setSearchOpen(false);
+                      }}
+                      className={`px-3 py-1.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        cmd.accent
+                          ? 'bg-[#25F4EE]/15 text-[#25F4EE] border border-[#25F4EE]/35 hover:bg-[#25F4EE]/25'
+                          : 'bg-white/[0.06] text-[#E4E4E7] hover:bg-white/[0.12]'
+                      }`}
+                    >
+                      {cmd.accent && <Sparkles className="w-3 h-3" />}
+                      <span>{cmd.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {(searchRes?.users?.length || searchRes?.posts?.length || searchRes?.videos?.length || searchRes?.groups?.length) ? (
                 <div className="bg-[#131318] border border-white/[0.12] rounded-2xl overflow-hidden text-start max-h-[44vh] md:max-h-[60vh] overflow-y-auto divide-y divide-white/[0.08] shadow-2xl">
                   {searchRes?.users && searchRes.users.length > 0 && (
                     <div className="py-2">
@@ -1534,6 +1532,31 @@ export function AppShell({
                           عرض المزيد من المنشورات ({searchRes.posts.length - searchVisiblePosts})
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {searchRes?.groups && searchRes.groups.length > 0 && (
+                    <div className="py-2">
+                      {searchRes.groups.slice(0, 5).map(g => (
+                        <button
+                          key={String(g.id)}
+                          type="button"
+                          onClick={() => {
+                            try {
+                              localStorage.setItem('lm_chat_conv_id', String(g.id));
+                              localStorage.setItem('lm_chat_in_thread', '1');
+                            } catch {
+                              // ignore
+                            }
+                            onSelectTab('chat');
+                            setSearchOpen(false);
+                          }}
+                          className="w-full px-4 py-2 hover:bg-white/[0.04] cursor-pointer text-start flex items-center justify-between gap-2"
+                        >
+                          <div className="text-xs font-semibold text-white truncate">{String(g.title || '')}</div>
+                          <span className="text-[10.5px] text-[#25F4EE] shrink-0">دردشة</span>
+                        </button>
+                      ))}
                     </div>
                   )}
 

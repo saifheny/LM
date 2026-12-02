@@ -1322,6 +1322,7 @@ export function ChatView({
         onLeaveOrUnsubscribe={leaveOrUnsubscribeConv}
         onSelectWallpaper={setChatWallpaper}
         onSubmitAiConsent={submitAiCompanionConsent}
+        onApplySmartReply={replyText => setPrefillDraft({ key: Date.now(), text: replyText })}
       />
 
       <ChatModalsAndOverlays

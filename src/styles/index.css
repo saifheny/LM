@@ -349,6 +349,22 @@ html[data-theme='oled'] .lm-msg-out {
   border-color: rgba(254, 44, 85, 0.28);
 }
 
+/* Smooth cinematic cross-theme blend triggered explicitly when switching themes */
+html.lm-theme-animating,
+html.lm-theme-animating body,
+html.lm-theme-animating #root,
+html.lm-theme-animating main,
+html.lm-theme-animating aside,
+html.lm-theme-animating nav,
+html.lm-theme-animating section,
+html.lm-theme-animating .lm-chat-backdrop,
+html.lm-theme-animating .lm-msg-in,
+html.lm-theme-animating .lm-msg-out {
+  transition: background-color 720ms cubic-bezier(0.22, 1, 0.36, 1),
+              background 720ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 540ms ease !important;
+}
+
 /* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */
 @media (max-width: 380px) {
   .lm-mobile-dock {

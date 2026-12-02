@@ -300,5 +300,53 @@ describe('HTTP API + Scoped WebSocket Integration Suite', () => {
     const recalled = recallAgentMemories('u_agent_1', 'u_karim', 6);
     expect(recalled.length).toBeGreaterThanOrEqual(2);
     expect(formatAgentMemoriesPrompt('u_agent_1', 'u_karim')).toContain('ذاكرتك طويلة المدى');
+
+    // Transparent AI Memory inspection & deletion API
+    const unauthMem = await fetch(`${baseUrl}/api/ai/memories`);
+    expect(unauthMem.status).toBe(401);
+    const memListRes = await fetch(`${baseUrl}/api/ai/memories`, {
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    const memList = (await memListRes.json()) as { ok: boolean; memories: Array<{ id: string }> };
+    expect(memList.ok).toBe(true);
+    expect(memList.memories.some(m => m.id === memId)).toBe(true);
+    const delMemRes = await fetch(`${baseUrl}/api/ai/memories/${memId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    expect(delMemRes.status).toBe(200);
+
+    // Scoped AI Conversation Catch-Up Digest & Smart Co-Pilot Replies
+    const intruderDigest = await fetch(`${baseUrl}/api/conversations/${privateDmId}/ai-digest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokYoussef}` },
+      body: JSON.stringify({ userId: 'u_youssef' }),
+    });
+    expect(intruderDigest.status).toBe(403);
+
+    const digestRes = await fetch(`${baseUrl}/api/conversations/${privateDmId}/ai-digest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim' }),
+    });
+    const digest = (await digestRes.json()) as {
+      ok: boolean;
+      summaryBullets: string[];
+      vibe: { mood: string; emoji: string };
+      suggestedReplies: string[];
+    };
+    expect(digest.ok).toBe(true);
+    expect(digest.summaryBullets.length).toBeGreaterThan(0);
+    expect(digest.suggestedReplies.length).toBeGreaterThan(0);
+    expect(digest.vibe.emoji).toBeTruthy();
+
+    const repliesRes = await fetch(`${baseUrl}/api/conversations/${privateDmId}/smart-replies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim' }),
+    });
+    const repliesBody = (await repliesRes.json()) as { ok: boolean; replies: string[]; vibe: { mood: string } };
+    expect(repliesBody.ok).toBe(true);
+    expect(repliesBody.replies.length).toBe(3);
   });
 });
