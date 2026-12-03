@@ -103,7 +103,7 @@ export function LmErrorState404({ mode = '404', lang = 'ar', onGoHome }: LmError
         <button
           type="button"
           onClick={onGoHome}
-          className="lm-blend-btn lm-blend-white mt-6 sm:mt-7 h-11 px-6 text-xs sm:text-sm font-bold text-[#1B253B] inline-flex items-center gap-2 cursor-pointer shadow-[0_12px_28px_rgba(32,60,104,0.16)]"
+          className="lm-blend-btn lm-blend-white mt-6 sm:mt-7 h-11 px-6 text-xs sm:text-sm font-bold text-[#1B253B] inline-flex items-center gap-2 cursor-pointer"
         >
           {isEn ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
           <span>{isEn ? 'Back to home' : 'العودة إلى الرئيسية'}</span>

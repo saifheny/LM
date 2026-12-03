@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
 import { db } from '../db.ts';
@@ -549,7 +551,13 @@ export function createSocialRouter(): Router {
     const id = `p_${uuid().slice(0, 8)}`;
     const urlsJson = JSON.stringify(cleanMedia);
     const firstMedia = cleanMedia[0] || null;
-    const finalMusicTitle = musicUrl ? formatLmAudioTitle(musicTitle, 'post', musicUrl) : null;
+    const normalizedMusicUrl =
+      musicUrl === '/uploads/seed/music_sunset_nile.wav' &&
+      /(تملي\s*معاك|عمرو\s*دياب|tamally|amr\s*diab)/i.test(`${musicTitle || ''} ${content || ''}`) &&
+      fs.existsSync(path.join(process.cwd(), 'uploads/seed/tamally_maak_preview.m4a'))
+        ? '/uploads/seed/tamally_maak_preview.m4a'
+        : musicUrl || null;
+    const finalMusicTitle = normalizedMusicUrl ? formatLmAudioTitle(musicTitle, 'post', normalizedMusicUrl) : null;
     const cleanMusicTranscript = musicTranscript && String(musicTranscript).trim() ? String(musicTranscript).trim().slice(0, 1200) : null;
 
     let pollJson: string | null = null;
@@ -574,7 +582,7 @@ export function createSocialRouter(): Router {
       capHashtagsInText(content || '', 5),
       firstMedia,
       urlsJson,
-      musicUrl || null,
+      normalizedMusicUrl,
       finalMusicTitle,
       cleanMusicTranscript,
       validQuotedId,

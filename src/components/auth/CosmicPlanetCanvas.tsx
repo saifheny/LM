@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import land110m from 'world-atlas/land-110m.json';
+import { GLOBAL_NETWORK_ARCS } from './globeNetworkData';
 
 interface HubPoint {
   lat: number;
@@ -249,10 +250,10 @@ export function CosmicPlanetCanvas() {
     scene.add(starField);
 
     // ------------------------------------------------------------------
-    // 2. OUTER SOLAR-ECLIPSE VIOLET ATMOSPHERIC HALO (Exact Volumetric BackSide Sphere)
+    // 2. RESTRAINED DEEP-SPACE ATMOSPHERIC RIM HALO (Subtle Thin Horizon Aura)
     // ------------------------------------------------------------------
-    const HALO_SCALE = 1.28;
-    const haloCosEdge = Math.sqrt(1 - 1 / (HALO_SCALE * HALO_SCALE)); // ~0.6242 right at exact planet silhouette
+    const HALO_SCALE = 1.13;
+    const haloCosEdge = Math.sqrt(1 - 1 / (HALO_SCALE * HALO_SCALE));
     const haloGeo = new THREE.SphereGeometry(GLOBE_RADIUS * HALO_SCALE, 96, 96);
     const haloMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -283,32 +284,27 @@ export function CosmicPlanetCanvas() {
         void main() {
           vec3 N = normalize(vNormalView);
           vec3 V = normalize(vViewPos);
-          // On BackSide wall: c == uCosEdge at exact planet silhouette, c == 0.0 at outer edge 1.28R
           float c = clamp(dot(-N, V), 0.0, 1.0);
           float outDist = clamp(1.0 - (c / uCosEdge), 0.0, 1.0);
-          float outerFade = smoothstep(1.0, 0.58, outDist);
+          float outerFade = smoothstep(1.0, 0.52, outDist);
 
-          // Luminous upper-horizon crown boost (blazing brightest across top arc, gracefully wrapping flanks)
           float dirY = vObjNormal.y;
-          float crownBoost = 0.54 + 0.66 * smoothstep(-0.42, 0.90, dirY);
-          float zenithFlare = pow(max(0.0, dirY), 2.2) * 0.55;
+          float crownBoost = 0.45 + 0.38 * smoothstep(-0.35, 0.90, dirY);
 
-          float tightRim = exp(-outDist * 13.5);
-          float midHalo  = exp(-outDist * 4.6);
-          float wideAura = exp(-outDist * 2.1);
+          float tightRim = exp(-outDist * 16.0);
+          float midHalo  = exp(-outDist * 6.5);
+          float wideAura = exp(-outDist * 3.0);
 
-          vec3 colWhite  = vec3(1.00, 0.96, 1.00);
-          vec3 colOrchid = vec3(0.76, 0.42, 1.00);
-          vec3 colViolet = vec3(0.48, 0.16, 0.96);
-          vec3 colDeep   = vec3(0.24, 0.05, 0.60);
+          vec3 colSlate  = vec3(0.55, 0.68, 0.96);
+          vec3 colIndigo = vec3(0.36, 0.28, 0.82);
+          vec3 colDeep   = vec3(0.14, 0.12, 0.44);
 
           vec3 color =
-            colWhite  * tightRim * (1.05 + zenithFlare) +
-            colOrchid * midHalo  * 0.78 +
-            colViolet * wideAura * 0.48 +
-            colDeep   * wideAura * 0.25;
+            colSlate  * tightRim * 0.42 +
+            colIndigo * midHalo  * 0.24 +
+            colDeep   * wideAura * 0.14;
 
-          float alpha = clamp((tightRim * 1.05 + midHalo * 0.62 + wideAura * 0.30) * crownBoost * outerFade, 0.0, 1.0);
+          float alpha = clamp((tightRim * 0.38 + midHalo * 0.20 + wideAura * 0.09) * crownBoost * outerFade, 0.0, 0.55);
           gl_FragColor = vec4(color * crownBoost * outerFade, alpha);
         }
       `,
@@ -353,28 +349,23 @@ export function CosmicPlanetCanvas() {
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
           float edge = 1.0 - ndotv;
 
-          // Upper hemisphere atmospheric wash & blazing top-crown horizon
+          // Restrained cool slate-indigo rim lighting (crisp obsidian globe edge without neon wash)
           float topGrad = smoothstep(-0.32, 0.96, N.y);
-          float crownFocus = pow(max(0.0, N.y), 2.1);
+          float crownFocus = pow(max(0.0, N.y), 2.2);
 
-          // Multi-band Fresnel profile:
-          // Deep pure pitch-black center -> deep indigo -> vibrant electric violet -> white-hot horizon rim
-          float deepWash = pow(edge, 2.2) * (0.55 + 0.55 * topGrad);
-          float brightRim = pow(edge, 4.4) * (0.68 + 0.62 * topGrad);
-          float hotEdge = pow(edge, 10.5) * (0.72 + 0.78 * topGrad);
-          float topInnerGlow = smoothstep(0.28, 0.98, N.y) * pow(edge, 1.35) * 0.42;
+          float deepWash = pow(edge, 2.6) * (0.28 + 0.24 * topGrad);
+          float brightRim = pow(edge, 5.2) * (0.34 + 0.28 * topGrad);
+          float hotEdge = pow(edge, 11.0) * (0.36 + 0.32 * topGrad);
 
-          vec3 colObsidian = vec3(0.014, 0.008, 0.032);
-          vec3 colIndigo   = vec3(0.22, 0.06, 0.52);
-          vec3 colViolet   = vec3(0.54, 0.21, 0.96);
-          vec3 colOrchid   = vec3(0.78, 0.48, 1.00);
-          vec3 colWhite    = vec3(1.00, 0.96, 1.00);
+          vec3 colObsidian = vec3(0.015, 0.018, 0.036);
+          vec3 colIndigo   = vec3(0.14, 0.16, 0.42);
+          vec3 colViolet   = vec3(0.32, 0.30, 0.72);
+          vec3 colCyanRim  = vec3(0.55, 0.72, 0.98);
 
           vec3 col = colObsidian;
-          col += colIndigo * deepWash * 1.15;
-          col += colViolet * (brightRim * 1.25 + topInnerGlow);
-          col += colOrchid * pow(edge, 6.2) * (0.85 + 0.55 * crownFocus);
-          col += colWhite * hotEdge * (1.2 + 0.65 * crownFocus);
+          col += colIndigo * deepWash;
+          col += colViolet * brightRim;
+          col += colCyanRim * hotEdge * (0.52 + 0.24 * crownFocus);
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -537,115 +528,16 @@ export function CosmicPlanetCanvas() {
       hubMeshes.push({ mesh: decal, unitDir, baseOpacity: 0.42 * h.intensity });
     }
 
-    // 3D. Six Unmistakable Luminous 3D Orbital Signal Arcs + Moving Comet Pulses + Dual Orbital Rings!
+    // 3D. Connected Real-City Global Data Transfer Network Arcs + Synchronized Packet Pulses
     const beaconTex = createBeaconRingTexture();
     const cometTex = createRadialGlowTexture(
       'rgba(255, 255, 255, 1.0)',
-      'rgba(216, 180, 254, 0.90)',
-      'rgba(96, 165, 250, 0.28)'
+      'rgba(125, 211, 252, 0.88)',
+      'rgba(56, 189, 248, 0.22)'
     );
-    const arcSpecs = [
-      // Arc 1: Atlantic horizon sweeping cleanly into Cairo / Mediterranean
-      { from: { lat: 12, lon: -58 }, to: { lat: 30, lon: 31 }, altitude: 1.28, speed: 0.27, phase: 0.0 },
-      // Arc 2: Europe (London/Paris) sweeping gracefully into Riyadh / Mumbai
-      { from: { lat: 50, lon: 2 }, to: { lat: 19, lon: 73 }, altitude: 1.25, speed: 0.24, phase: 0.35 },
-      // Arc 3: Asia-Pacific sweeping cleanly from Mumbai to Tokyo
-      { from: { lat: 19, lon: 73 }, to: { lat: 36, lon: 140 }, altitude: 1.27, speed: 0.26, phase: 0.65 },
-      // Arc 4: Americas to Europe across North Atlantic
-      { from: { lat: 41, lon: -74 }, to: { lat: 51, lon: 0 }, altitude: 1.26, speed: 0.23, phase: 0.18 },
-      // Arc 5: Cairo to Nairobi / Southern Africa
-      { from: { lat: 30, lon: 31 }, to: { lat: -26, lon: 28 }, altitude: 1.24, speed: 0.25, phase: 0.52 },
-      // Arc 6: Tokyo to Sydney across Western Pacific
-      { from: { lat: 36, lon: 140 }, to: { lat: -34, lon: 151 }, altitude: 1.25, speed: 0.22, phase: 0.82 },
-    ];
+    const arcSpecs = GLOBAL_NETWORK_ARCS;
 
     const arcDisposables: Array<{ dispose: () => void }> = [cometTex];
-
-    // Next-Gen Futuristic Dual Tilted 3D Orbital Energy Rings + 180 Orbiting Micro-Satellites!
-    const orbitalRig = new THREE.Group();
-    orbitalRig.position.set(0, GLOBE_Y_OFFSET, 0);
-    scene.add(orbitalRig);
-
-    const ringSpecs = [
-      { radius: GLOBE_RADIUS * 1.24, tube: 0.0085, color: 0xa78bfa, opacity: 0.26, tiltX: 1.24, tiltZ: 0.28 },
-      { radius: GLOBE_RADIUS * 1.38, tube: 0.0065, color: 0x60a5fa, opacity: 0.19, tiltX: 1.82, tiltZ: -0.34 },
-    ];
-    const orbitalRings: THREE.Mesh[] = [];
-    for (const rs of ringSpecs) {
-      const rGeo = new THREE.TorusGeometry(rs.radius, rs.tube, 8, 128);
-      const rMat = new THREE.MeshBasicMaterial({
-        color: rs.color,
-        transparent: true,
-        opacity: rs.opacity,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const rMesh = new THREE.Mesh(rGeo, rMat);
-      rMesh.rotation.x = rs.tiltX;
-      rMesh.rotation.z = rs.tiltZ;
-      orbitalRig.add(rMesh);
-      orbitalRings.push(rMesh);
-      arcDisposables.push(rGeo, rMat);
-    }
-
-    const ORBIT_PARTICLES = 180;
-    const orbitPos = new Float32Array(ORBIT_PARTICLES * 3);
-    const orbitSizes = new Float32Array(ORBIT_PARTICLES);
-    const orbitPhases = new Float32Array(ORBIT_PARTICLES);
-    for (let i = 0; i < ORBIT_PARTICLES; i++) {
-      const angle = (i / ORBIT_PARTICLES) * Math.PI * 2;
-      const onOuter = i % 2 === 1;
-      const r = GLOBE_RADIUS * (onOuter ? 1.38 : 1.24) + (Math.random() - 0.5) * 0.12;
-      const ySpread = (Math.random() - 0.5) * 0.18;
-      const x = Math.cos(angle) * r;
-      const z = Math.sin(angle) * r;
-      // Tilt particle ring harmoniously with primary orbital plane
-      const tilt = onOuter ? -0.36 : 0.32;
-      orbitPos[i * 3] = x;
-      orbitPos[i * 3 + 1] = ySpread * Math.cos(tilt) - z * Math.sin(tilt);
-      orbitPos[i * 3 + 2] = ySpread * Math.sin(tilt) + z * Math.cos(tilt);
-      orbitSizes[i] = i % 11 === 0 ? 3.2 : 1.5 + Math.random() * 1.1;
-      orbitPhases[i] = Math.random() * Math.PI * 2;
-    }
-    const orbitParticlesGeo = new THREE.BufferGeometry();
-    orbitParticlesGeo.setAttribute('position', new THREE.BufferAttribute(orbitPos, 3));
-    orbitParticlesGeo.setAttribute('aSize', new THREE.BufferAttribute(orbitSizes, 1));
-    orbitParticlesGeo.setAttribute('aPhase', new THREE.BufferAttribute(orbitPhases, 1));
-    const orbitParticlesMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: dpr },
-      },
-      vertexShader: `
-        attribute float aSize;
-        attribute float aPhase;
-        uniform float uTime;
-        uniform float uPixelRatio;
-        varying float vAlpha;
-        void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mv;
-          vAlpha = 0.45 + 0.55 * sin(uTime * 2.2 + aPhase);
-          gl_PointSize = aSize * uPixelRatio * (11.0 / max(-mv.z, 2.0));
-        }
-      `,
-      fragmentShader: `
-        varying float vAlpha;
-        void main() {
-          float d = length(gl_PointCoord - vec2(0.5));
-          if (d > 0.5) discard;
-          float core = smoothstep(0.5, 0.08, d);
-          vec3 col = mix(vec3(0.55, 0.68, 1.0), vec3(0.96, 0.90, 1.0), core);
-          gl_FragColor = vec4(col, pow(core, 1.5) * vAlpha * 0.85);
-        }
-      `,
-    });
-    const orbitParticles = new THREE.Points(orbitParticlesGeo, orbitParticlesMat);
-    orbitalRig.add(orbitParticles);
-    arcDisposables.push(orbitParticlesGeo, orbitParticlesMat);
     const arcBeacons: Array<{ sprite: THREE.Sprite; unitDir: THREE.Vector3; phase: number }> = [];
     const arcComets: Array<{ sprite: THREE.Sprite; curve: THREE.CatmullRomCurve3; speed: number; phase: number }> = [];
     const arcPulseMaterials: THREE.ShaderMaterial[] = [];
@@ -762,7 +654,6 @@ export function CosmicPlanetCanvas() {
       const targetGlobeY = isMobilePortrait ? -2.15 : GLOBE_Y_OFFSET;
       globeRoot.position.y = targetGlobeY;
       haloMesh.position.y = targetGlobeY;
-      orbitalRig.position.y = targetGlobeY;
 
       camera.position.set(0, 0, responsiveZ);
       camera.updateProjectionMatrix();
@@ -833,37 +724,31 @@ export function CosmicPlanetCanvas() {
         globeRoot.rotation.x = Math.max(-0.48, Math.min(0.82, globeRoot.rotation.x + drag.velX));
       }
 
-      // Smooth futuristic orbital ring precession & micro-satellite flow
-      orbitalRig.rotation.y = t * 0.095;
-      if (orbitalRings[0]) orbitalRings[0].rotation.z = 0.28 + Math.sin(t * 0.25) * 0.06;
-      if (orbitalRings[1]) orbitalRings[1].rotation.z = -0.34 + Math.cos(t * 0.22) * 0.06;
-      orbitParticlesMat.uniforms.uTime.value = t;
-
       starMat.uniforms.uTime.value = t;
       dotsMat.uniforms.uTime.value = t;
       for (const m of arcPulseMaterials) {
         m.uniforms.uTime.value = t;
       }
 
-      // Smoothly attenuate hub glows & beacon rings as they approach the globe's horizon
+      // Smoothly attenuate hub glows & city beacon rings as they approach the globe's horizon
       const rotQuat = globeRoot.quaternion;
       for (const h of hubMeshes) {
         worldDirTmp.copy(h.unitDir).applyQuaternion(rotQuat);
         const ndotv = worldDirTmp.dot(camDirTmp);
         const vis = THREE.MathUtils.smoothstep(ndotv, 0.06, 0.45);
-        (h.mesh.material as THREE.MeshBasicMaterial).opacity = h.baseOpacity * vis;
+        (h.mesh.material as THREE.MeshBasicMaterial).opacity = h.baseOpacity * 0.32 * vis;
       }
 
       for (const b of arcBeacons) {
         worldDirTmp.copy(b.unitDir).applyQuaternion(rotQuat);
         const ndotv = worldDirTmp.dot(camDirTmp);
         const vis = THREE.MathUtils.smoothstep(ndotv, 0.05, 0.3);
-        const pulse = 0.86 + 0.2 * Math.sin(t * 2.8 + b.phase);
-        b.sprite.scale.setScalar(0.28 * pulse);
-        (b.sprite.material as THREE.SpriteMaterial).opacity = 0.96 * vis;
+        const pulse = 0.88 + 0.16 * Math.sin(t * 2.6 + b.phase);
+        b.sprite.scale.setScalar(0.19 * pulse);
+        (b.sprite.material as THREE.SpriteMaterial).opacity = 0.88 * vis;
       }
 
-      // Advance glowing comet beads smoothly along each 3D orbital arc!
+      // Advance glowing data packets smoothly along each connected city-to-city arc!
       for (const c of arcComets) {
         const u = (t * c.speed + c.phase) % 1;
         const pt = c.curve.getPointAt(u);
@@ -872,7 +757,7 @@ export function CosmicPlanetCanvas() {
         const ndotv = worldDirTmp.dot(camDirTmp);
         const edgeFade = Math.sin(u * Math.PI);
         const vis = THREE.MathUtils.smoothstep(ndotv, -0.15, 0.2) * edgeFade;
-        (c.sprite.material as THREE.SpriteMaterial).opacity = 0.96 * vis;
+        (c.sprite.material as THREE.SpriteMaterial).opacity = 0.92 * vis;
       }
 
       renderer.render(scene, camera);

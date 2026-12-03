@@ -293,9 +293,12 @@ export function SocialView({
       const audio = new Audio(musicUrl);
       audio.loop = true;
       audio.onended = () => setPlayingPostMusicId(null);
+      audio.onerror = () => setPlayingPostMusicId(null);
       postMusicAudioRef.current = audio;
       setPlayingPostMusicId(postId);
-      void audio.play().catch(() => {});
+      void audio.play().catch(() => {
+        setPlayingPostMusicId(null);
+      });
     },
     [playingPostMusicId, stopAllAudio]
   );

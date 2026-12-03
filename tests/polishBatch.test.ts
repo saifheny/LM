@@ -16,6 +16,12 @@ import {
   buildHumanMoodFallbackReply,
 } from '../server/services/lmAiMoodTracker.ts';
 import { cleanAiOutputFormatting } from '../server/aiGateway.ts';
+import { transliteratePersonName } from '../server/services/postTranslate.ts';
+import { hasTranslatablePostContent } from '../src/components/shared/PostTranslateOverlay.tsx';
+import { GLOBAL_NETWORK_ARCS, GLOBAL_NETWORK_CITIES } from '../src/components/auth/globeNetworkData.ts';
+import { MIGRATIONS } from '../server/migrations.ts';
+import { feature } from 'topojson-client';
+import land110m from 'world-atlas/land-110m.json';
 
 function createTempMemoryDb() {
   const mem = new DatabaseSync(':memory:');
@@ -235,4 +241,104 @@ describe('404 Route Detection & LM AI Human Mood State', () => {
     expect(cleanAiOutputFormatting('سعيد بمساعدتك!\nتم تنفيذ طلبك.')).toBe('تم تنفيذ طلبك.');
   });
 });
+
+describe('Post Translation Bundle & Transliteration + Audio Seed Repair + Landmass Globe', () => {
+  it('transliterates Arabic and English person names cleanly without literal mistranslation', () => {
+    expect(transliteratePersonName('ندى تست', 'en')).toBe('Nada Test');
+    expect(transliteratePersonName('مريم الشريف', 'en')).toBe('Mariam El-Sherif');
+    expect(transliteratePersonName('أدهم زين', 'en')).toBe('Adham Zein');
+    expect(transliteratePersonName('Nada', 'ar')).toBe('ندى');
+  });
+
+  it('detects translatable post content only when script differs from target language', () => {
+    const arPost = {
+      id: 'p1',
+      userId: 'u1',
+      displayName: 'ندى تست',
+      username: 'nada',
+      avatarColor: '#111',
+      avatarInitials: 'نت',
+      avatarUrl: null,
+      verified: false,
+      topic: 'عام',
+      content: 'أغنية تملي معاك - عمرو دياب مع الغروب',
+      mediaUrl: null,
+      mediaUrls: [],
+      location: 'Cairo',
+      poll: null,
+      score: 1,
+      myVote: 0 as const,
+      likesCount: 1,
+      commentsCount: 0,
+      sharesCount: 0,
+      likedByMe: false,
+      createdAt: new Date().toISOString(),
+    };
+    expect(hasTranslatablePostContent(arPost, 'en')).toBe(true);
+    expect(hasTranslatablePostContent(arPost, 'ar')).toBe(false);
+
+    const enPost = { ...arPost, displayName: 'Alex Vance', content: 'Shipping new WebGL network arcs tonight!' };
+    expect(hasTranslatablePostContent(enPost, 'ar')).toBe(true);
+    expect(hasTranslatablePostContent(enPost, 'en')).toBe(false);
+  });
+
+  it('repairs broken sunset Amr Diab audio seed posts to real playable preview via v12 migration', () => {
+    const mem = new DatabaseSync(':memory:');
+    mem.exec('CREATE TABLE posts (id TEXT PRIMARY KEY, content TEXT, music_url TEXT, music_title TEXT)');
+    mem.prepare('INSERT INTO posts VALUES (?, ?, ?, ?)').run(
+      'p_broken',
+      'أغنية تملي معاك - عمرو دياب مع الغروب',
+      '/uploads/seed/music_sunset_nile.wav',
+      'عمرو دياب - تملي معاك · LM'
+    );
+    const v12 = MIGRATIONS.find(m => m.version === 12);
+    expect(v12).toBeDefined();
+    v12!.up(mem);
+    const fixed = mem.prepare('SELECT music_url FROM posts WHERE id = ?').get('p_broken') as { music_url: string };
+    expect(fixed.music_url).toBe('/uploads/seed/tamally_maak_preview.m4a');
+  });
+
+  it('places every 3D globe network hub and arc endpoint strictly inside Natural Earth landmasses', () => {
+    const topoObj = land110m as unknown as Parameters<typeof feature>[0];
+    const landObj = (land110m as unknown as { objects: { land: Parameters<typeof feature>[1] } }).objects.land;
+    const geo = feature(topoObj, landObj) as { type: string; features?: Array<{ geometry?: { type: string; coordinates: unknown } }> };
+
+    const pointInRing = (pt: [number, number], ring: number[][]) => {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / ((yj - yi) || 1e-12) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+
+    const isOnLand = (lat: number, lon: number) => {
+      for (const f of geo.features || []) {
+        const g = f.geometry;
+        if (!g) continue;
+        const polys = g.type === 'Polygon' ? [g.coordinates as number[][][]] : (g.coordinates as number[][][][]);
+        for (const p of polys) {
+          if (pointInRing([lon, lat], p[0])) {
+            const inHole = p.slice(1).some(hole => pointInRing([lon, lat], hole));
+            if (!inHole) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (const city of Object.values(GLOBAL_NETWORK_CITIES)) {
+      expect(isOnLand(city.lat, city.lon), `${city.name} must be on land`).toBe(true);
+    }
+    expect(GLOBAL_NETWORK_ARCS.length).toBeGreaterThanOrEqual(12);
+    for (const arc of GLOBAL_NETWORK_ARCS) {
+      expect(isOnLand(arc.from.lat, arc.from.lon), `arc.from ${arc.from.name}`).toBe(true);
+      expect(isOnLand(arc.to.lat, arc.to.lon), `arc.to ${arc.to.name}`).toBe(true);
+    }
+  });
+});
+
 

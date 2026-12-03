@@ -71,37 +71,37 @@ select {
 }
 .lm-blend-rose {
   background: radial-gradient(125% 130% at 50% 50%, rgba(204, 16, 62, 0.98) 24%, rgba(254, 44, 85, 0.96) 72%, rgba(255, 134, 162, 0.92) 100%);
-  box-shadow: inset 0 2px 6px rgba(255, 206, 218, 0.56), inset 0 -3px 8px rgba(124, 8, 36, 0.54), 0 10px 24px -6px rgba(254, 44, 85, 0.54);
-  border: 1px solid rgba(255, 182, 198, 0.38);
+  box-shadow: inset 0 2px 6px rgba(255, 206, 218, 0.56), inset 0 -3px 8px rgba(124, 8, 36, 0.54);
+  border: 1px solid rgba(255, 182, 198, 0.36);
   color: #FFFFFF;
 }
 .lm-blend-emerald {
   background: radial-gradient(125% 130% at 50% 50%, rgba(6, 134, 92, 0.98) 24%, rgba(16, 185, 129, 0.96) 72%, rgba(110, 231, 183, 0.92) 100%);
-  box-shadow: inset 0 2px 6px rgba(196, 255, 234, 0.54), inset 0 -3px 8px rgba(4, 78, 54, 0.52), 0 10px 24px -6px rgba(16, 185, 129, 0.46);
-  border: 1px solid rgba(167, 243, 208, 0.42);
+  box-shadow: inset 0 2px 6px rgba(196, 255, 234, 0.54), inset 0 -3px 8px rgba(4, 78, 54, 0.52);
+  border: 1px solid rgba(167, 243, 208, 0.4);
   color: #081510;
 }
 .lm-blend-cyan {
   background: radial-gradient(125% 130% at 50% 50%, rgba(8, 160, 174, 0.96) 24%, rgba(37, 244, 238, 0.94) 72%, rgba(178, 252, 250, 0.92) 100%);
-  box-shadow: inset 0 2px 6px rgba(226, 255, 255, 0.62), inset 0 -3px 8px rgba(8, 90, 106, 0.48), 0 10px 24px -6px rgba(37, 244, 238, 0.42);
-  border: 1px solid rgba(178, 252, 250, 0.44);
+  box-shadow: inset 0 2px 6px rgba(226, 255, 255, 0.62), inset 0 -3px 8px rgba(8, 90, 106, 0.48);
+  border: 1px solid rgba(178, 252, 250, 0.42);
   color: #071318;
 }
 .lm-blend-white {
   background: radial-gradient(125% 130% at 50% 50%, #E2E5EC 18%, #F4F6FA 68%, #FFFFFF 100%);
-  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.96), inset 0 -3px 7px rgba(148, 163, 184, 0.34), 0 10px 24px -6px rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.96), inset 0 -3px 7px rgba(148, 163, 184, 0.34);
   border: 1px solid rgba(255, 255, 255, 0.72);
   color: #0B0B10;
 }
 .lm-blend-dark {
   background: radial-gradient(125% 130% at 50% 50%, #151720 22%, #232634 76%, #313548 100%);
-  box-shadow: inset 0 1.5px 4px rgba(255, 255, 255, 0.22), inset 0 -3px 7px rgba(0, 0, 0, 0.65), 0 8px 20px -5px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1.5px 4px rgba(255, 255, 255, 0.22), inset 0 -3px 7px rgba(0, 0, 0, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #FFFFFF;
 }
 .lm-blend-red {
   background: radial-gradient(125% 130% at 50% 50%, rgba(182, 24, 24, 0.98) 24%, rgba(239, 68, 68, 0.96) 74%, rgba(252, 165, 165, 0.9) 100%);
-  box-shadow: inset 0 2px 6px rgba(254, 202, 202, 0.54), inset 0 -3px 8px rgba(127, 29, 29, 0.58), 0 10px 24px -6px rgba(239, 68, 68, 0.52);
+  box-shadow: inset 0 2px 6px rgba(254, 202, 202, 0.54), inset 0 -3px 8px rgba(127, 29, 29, 0.58);
   border: 1px solid rgba(254, 202, 202, 0.36);
   color: #FFFFFF;
 }
@@ -445,6 +445,83 @@ html[data-theme='oled'] .lm-composer-glass {
 .lm-spoiler-text-hidden {
   color: transparent !important;
   text-shadow: 0 0 11px rgba(255, 255, 255, 0.65);
+}
+
+@keyframes lmTranslateCollideLeft {
+  0% {
+    transform: translate(-30px, 5px) scale(0.92) rotate(-14deg);
+    opacity: 0.72;
+  }
+  44% {
+    transform: translate(-4px, -2px) scale(1.12) rotate(4deg);
+    opacity: 1;
+  }
+  52% {
+    transform: translate(0px, 0px) scale(1.2, 0.88) rotate(8deg);
+    opacity: 1;
+  }
+  74% {
+    transform: translate(-22px, -6px) scale(0.98) rotate(-10deg);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(-30px, 5px) scale(0.92) rotate(-14deg);
+    opacity: 0.72;
+  }
+}
+
+@keyframes lmTranslateCollideRight {
+  0% {
+    transform: translate(30px, -5px) scale(0.92) rotate(14deg);
+    opacity: 0.72;
+  }
+  44% {
+    transform: translate(4px, 2px) scale(1.12) rotate(-4deg);
+    opacity: 1;
+  }
+  52% {
+    transform: translate(0px, 0px) scale(1.2, 0.88) rotate(-8deg);
+    opacity: 1;
+  }
+  74% {
+    transform: translate(22px, 6px) scale(0.98) rotate(10deg);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(30px, -5px) scale(0.92) rotate(14deg);
+    opacity: 0.72;
+  }
+}
+
+@keyframes lmTranslateImpactRipple {
+  0%, 42% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  52% {
+    transform: scale(0.85);
+    opacity: 0.72;
+  }
+  84% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.lm-translate-collide-left {
+  animation: lmTranslateCollideLeft 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.lm-translate-collide-right {
+  animation: lmTranslateCollideRight 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.lm-translate-impact-ripple {
+  animation: lmTranslateImpactRipple 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 /* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */

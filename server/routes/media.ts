@@ -11,6 +11,7 @@ import { enforceCanonicalExtension, verifyUploadedFile } from '../uploadSecurity
 import { warmExplicitMediaCheck } from '../explicitMediaDetector.ts';
 import { getWsClientCount } from '../services/realtime.ts';
 import { transcribeAudioFile, upload, uploadLimiter } from '../services/common.ts';
+import { translatePostBundle, type TranslatePostInput } from '../services/postTranslate.ts';
 
 export function createMediaRouter(): Router {
   const router = Router();
@@ -245,6 +246,35 @@ export function createMediaRouter(): Router {
       tr: `[TR Çeviri]: ${clean}`,
     };
     return res.json({ ok: true, translated: fallbackLabels[lang] || clean, targetLang: lang });
+  });
+
+  router.post('/api/translate/post', async (req, res) => {
+    const body = (req.body || {}) as Partial<TranslatePostInput>;
+    const targetLang: 'ar' | 'en' = body.targetLang === 'en' ? 'en' : 'ar';
+    const hasAnyText = Boolean(
+      body.displayName?.trim() ||
+        body.content?.trim() ||
+        body.musicTitle?.trim() ||
+        body.pollQuestion?.trim() ||
+        body.quotedContent?.trim()
+    );
+    if (!hasAnyText) {
+      return res.status(400).json({ ok: false, error: 'لا يوجد نص لترجمته في هذا المنشور.' });
+    }
+    const translated = await translatePostBundle({
+      targetLang,
+      displayName: body.displayName,
+      repostedByDisplayName: body.repostedByDisplayName,
+      content: body.content,
+      musicTitle: body.musicTitle,
+      pollQuestion: body.pollQuestion,
+      pollOptions: body.pollOptions,
+      quotedDisplayName: body.quotedDisplayName,
+      quotedContent: body.quotedContent,
+      quotedMusicTitle: body.quotedMusicTitle,
+      previewComments: body.previewComments,
+    });
+    return res.json({ ok: true, targetLang, translated });
   });
 
 

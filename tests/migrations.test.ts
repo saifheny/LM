@@ -78,8 +78,8 @@ describe('Incremental Database Migrations & Indexes', () => {
     ).run();
 
     const first = runMigrations(db);
-    expect(first.currentVersion).toBe(11);
-    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(first.currentVersion).toBe(12);
+    expect(first.newlyApplied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
     // Idempotent second run must apply zero new migrations
     const second = runMigrations(db);
@@ -124,7 +124,7 @@ describe('Incremental Database Migrations & Indexes', () => {
     expect(idxNames.has('idx_post_comments_post_id')).toBe(true);
 
     const status = getMigrationStatus(db);
-    expect(status.migrationVersion).toBe(11);
+    expect(status.migrationVersion).toBe(12);
     expect(status.indexCount).toBeGreaterThanOrEqual(45);
 
     const ftsHit = db.prepare("SELECT id FROM fts_posts WHERE fts_posts MATCH 'Hello'").all() as Array<{ id: string }>;

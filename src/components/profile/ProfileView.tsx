@@ -512,8 +512,8 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={toggleFollow}
-                className={`lm-blend-btn h-8 px-4 text-xs font-bold cursor-pointer shrink-0 ${
-                  isFollowing ? 'lm-blend-dark' : 'lm-blend-rose'
+                className={`h-8 px-4 rounded-full text-xs font-bold cursor-pointer shrink-0 transition-colors ${
+                  isFollowing ? 'bg-white/[0.08] text-[#E4E4E7] hover:bg-white/[0.12]' : 'bg-[#FE2C55] text-white hover:bg-[#EA284E]'
                 }`}
               >
                 {isFollowing ? (lang === 'ar' ? 'إلغاء المتابعة' : 'Unfollow') : lang === 'ar' ? 'متابعة' : 'Follow'}
@@ -632,8 +632,10 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={toggleFollow}
-                    className={`lm-blend-btn h-10 px-5 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                      isFollowing ? 'lm-blend-dark' : 'lm-blend-rose'
+                    className={`h-10 px-5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      isFollowing
+                        ? 'bg-white/[0.08] text-[#E4E4E7] border border-white/[0.1] hover:bg-white/[0.12]'
+                        : 'bg-[#FE2C55] text-white hover:bg-[#EA284E]'
                     }`}
                   >
                     {isFollowing ? <UserCheck className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
@@ -643,7 +645,7 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={() => onMessageUser(profileUser.id)}
-                    className="lm-blend-btn lm-blend-dark h-10 px-4 text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer"
+                    className="h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>{lang === 'ar' ? 'مراسلة' : 'Message'}</span>

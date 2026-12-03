@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { hashPassword, isHashedPassword } from './authSecurity.ts';
 
@@ -489,6 +491,44 @@ export const MIGRATIONS: DbMigration[] = [
       addColumnIfMissing(db, 'posts', 'auto_sensitive', 'INTEGER DEFAULT 0');
       addColumnIfMissing(db, 'short_videos', 'auto_sensitive', 'INTEGER DEFAULT 0');
       addColumnIfMissing(db, 'messages', 'auto_sensitive', 'INTEGER DEFAULT 0');
+    },
+  },
+  {
+    version: 12,
+    name: 'v12_repair_missing_audio_seeds',
+    up: database => {
+      const tamallyLocal = '/uploads/seed/tamally_maak_preview.m4a';
+      const fallbackStudio = '/uploads/music/nile_oud.wav';
+      const hasTamally = fs.existsSync(path.join(process.cwd(), 'uploads/seed/tamally_maak_preview.m4a'));
+      const hasStudio = fs.existsSync(path.join(process.cwd(), 'uploads/music/nile_oud.wav'));
+
+      if (hasTamally) {
+        database
+          .prepare(`
+            UPDATE posts
+            SET music_url = ?
+            WHERE music_url = '/uploads/seed/music_sunset_nile.wav'
+              AND (
+                COALESCE(music_title, '') LIKE '%تملي معاك%'
+                OR COALESCE(music_title, '') LIKE '%عمرو دياب%'
+                OR COALESCE(content, '') LIKE '%تملي معاك%'
+                OR COALESCE(content, '') LIKE '%عمرو دياب%'
+              )
+          `)
+          .run(tamallyLocal);
+      }
+
+      if (hasStudio) {
+        const localAudioPosts = database
+          .prepare("SELECT id, music_url FROM posts WHERE music_url LIKE '/uploads/%'")
+          .all() as Array<{ id: string; music_url: string }>;
+        for (const row of localAudioPosts) {
+          const absPath = path.join(process.cwd(), String(row.music_url).replace(/^\/+/, ''));
+          if (!fs.existsSync(absPath)) {
+            database.prepare('UPDATE posts SET music_url = ? WHERE id = ?').run(fallbackStudio, row.id);
+          }
+        }
+      }
     },
   },
 ];

@@ -32,6 +32,11 @@ import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
 import { ActionMenuOrb, QuickRemovePill } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveCommentShield, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal } from '../shared/TranslateSheetModal';
+import {
+  PostTranslateIconButton,
+  PostTranslateSpoilerVeil,
+  usePostTranslation,
+} from '../shared/PostTranslateOverlay';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
 import { useBackLayer } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
@@ -79,7 +84,7 @@ interface SocialPostDetailModalProps {
  * - Borderless floating bottom comment composer pill (ZERO bottom bar container!)
  */
 export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
-  post,
+  post: rawPost,
   postId,
   user,
   lang,
@@ -110,6 +115,15 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   onSelectHashtag,
 }: SocialPostDetailModalProps) {
   useRelativeTimeTick(30_000);
+
+  const {
+    phase: translatePhase,
+    isTranslated,
+    canTranslate,
+    displayPost,
+    toggleTranslate,
+  } = usePostTranslation(rawPost, lang);
+  const post = displayPost || rawPost;
 
   const [commentsByPost, setCommentsByPost] = useState<Record<string, PostCommentItem[]>>({});
   const [loadingCommentsByPost, setLoadingCommentsByPost] = useState<Record<string, boolean>>({});
@@ -888,7 +902,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
                   onEdit={() => {
                     handleClose();
-                    onEditPost(post);
+                    if (rawPost) onEditPost(rawPost);
                   }}
                   onRemove={() => {
                     onDeletePost(post.id);
@@ -909,7 +923,8 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
               </div>
             ) : (
               <>
-                <article className="pb-4 border-b border-white/[0.08] space-y-3.5">
+                <article className="relative pb-4 border-b border-white/[0.08] space-y-3.5">
+                  <PostTranslateSpoilerVeil phase={translatePhase} />
                   {post.repostedBy && (
                     <button
                       type="button"
@@ -929,26 +944,36 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   )}
 
                   <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleClose();
-                        onOpenProfile?.(post.userId);
-                      }}
-                      className="flex items-center gap-2.5 min-w-0 text-start cursor-pointer group"
-                    >
-                      <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={42} />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-white group-hover:underline truncate">
-                          <span className="truncate">{post.displayName}</span>
-                          {post.verified && <VerifiedIcon />}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleClose();
+                          onOpenProfile?.(post.userId);
+                        }}
+                        className="flex items-center gap-2.5 min-w-0 text-start cursor-pointer group"
+                      >
+                        <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={42} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-white truncate">
+                            <span className="truncate group-hover:underline">{post.displayName}</span>
+                            {post.verified && <VerifiedIcon />}
+                          </div>
+                          <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
+                            {formatRelativeTime(post.createdAt, lang)}
+                            {post.isEdited ? ' · (معدّل)' : ''}
+                          </div>
                         </div>
-                        <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
-                          {formatRelativeTime(post.createdAt, lang)}
-                          {post.isEdited ? ' · (معدّل)' : ''}
-                        </div>
-                      </div>
-                    </button>
+                      </button>
+                      {canTranslate && (
+                        <PostTranslateIconButton
+                          active={isTranslated}
+                          loading={translatePhase !== 'idle'}
+                          lang={lang}
+                          onClick={toggleTranslate}
+                        />
+                      )}
+                    </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       {post.userId !== user.id && (

@@ -1291,7 +1291,7 @@ export function AppShell({
                     setAccountOpen(false);
                     onLogout();
                   }}
-                  className="w-full py-3 rounded-2xl bg-[#EF4444]/10 border border-[#EF4444]/25 text-sm font-semibold text-[#F87171] flex items-center justify-center gap-2 cursor-pointer"
+                  className="lm-blend-btn lm-blend-red w-full py-3 text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>{t(lang, 'logout')}</span>
@@ -1491,9 +1491,10 @@ export function AppShell({
                         onLogout();
                       }}
                       title={t(lang, 'logout')}
-                      className="px-3 py-2 rounded-xl hover:bg-white/[0.05] text-xs text-[#EF4444] flex items-center gap-1 cursor-pointer"
+                      className="lm-blend-btn lm-blend-red px-3.5 py-2 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       <LogOut className="w-3.5 h-3.5" />
+                      <span>{t(lang, 'logout')}</span>
                     </button>
                   </div>
                 </div>

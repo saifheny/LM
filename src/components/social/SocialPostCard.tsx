@@ -19,6 +19,11 @@ import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton, resolveReaction } from '../shared/TelegramReactions';
 import { ActionMenuOrb } from '../shared/ActionOrb2026';
 import { SensitiveMediaShield } from '../shared/SensitiveShield';
+import {
+  PostTranslateIconButton,
+  PostTranslateSpoilerVeil,
+  usePostTranslation,
+} from '../shared/PostTranslateOverlay';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { formatRelativeTime } from '../../lib/time';
 import { countTags, formatCount, isVideoMediaUrl, QuotedPostCard } from './socialHelpers';
@@ -55,7 +60,7 @@ interface SocialPostCardProps {
  * Interacting with one post does not re-render any other card in the feed.
  */
 export const SocialPostCard = React.memo(function SocialPostCard({
-  post,
+  post: rawPost,
   currentUserId,
   lang,
   isFollowingAuthor,
@@ -80,6 +85,15 @@ export const SocialPostCard = React.memo(function SocialPostCard({
   onOpenProfileByUsername,
   onSelectHashtag,
 }: SocialPostCardProps) {
+  const {
+    phase: translatePhase,
+    isTranslated,
+    canTranslate,
+    displayPost,
+    toggleTranslate,
+  } = usePostTranslation(rawPost, lang);
+  const post = displayPost || rawPost;
+
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
   const [doubleTapFlash, setDoubleTapFlash] = useState(false);
@@ -88,10 +102,10 @@ export const SocialPostCard = React.memo(function SocialPostCard({
 
   useEffect(() => {
     if (startEditSignal > 0) {
-      setEditText(post.content);
+      setEditText(rawPost.content);
       setEditing(true);
     }
-  }, [startEditSignal]);
+  }, [startEditSignal, rawPost.content]);
 
   function handleMediaTap(mediaIndex: number) {
     const now = Date.now();
@@ -122,7 +136,8 @@ export const SocialPostCard = React.memo(function SocialPostCard({
   const isPostSensitiveHidden = Boolean(post.isSensitive) && !isSensitiveRevealed;
 
   return (
-    <article className="px-3.5 sm:px-4 py-4 max-w-full overflow-x-clip">
+    <article className="relative px-3.5 sm:px-4 py-4 max-w-full overflow-x-clip">
+      <PostTranslateSpoilerVeil phase={translatePhase} />
       {post.repostedBy && (
         <button
           type="button"
@@ -176,6 +191,14 @@ export const SocialPostCard = React.memo(function SocialPostCard({
               <span className="text-[#585860]">·</span>
               <span className="text-xs text-[#7A7A85]">{formatRelativeTime(post.createdAt, lang)}</span>
               {post.isEdited && <span className="text-[10.5px] text-[#7A7A85]">(معدّل)</span>}
+              {canTranslate && !editing && (
+                <PostTranslateIconButton
+                  active={isTranslated}
+                  loading={translatePhase !== 'idle'}
+                  lang={lang}
+                  onClick={toggleTranslate}
+                />
+              )}
             </div>
 
             <div onClick={e => e.stopPropagation()} className="flex items-center gap-2 shrink-0">
@@ -210,7 +233,7 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                   editLabel={lang === 'en' ? 'Edit post' : 'تعديل المنشور'}
                   removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
                   onEdit={() => {
-                    setEditText(post.content);
+                    setEditText(rawPost.content);
                     setEditing(true);
                   }}
                   onRemove={() => onDelete(post.id)}

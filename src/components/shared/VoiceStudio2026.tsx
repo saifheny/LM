@@ -151,6 +151,9 @@ export function SmartVoicePill({
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.paused) {
+      if (audio.error) {
+        audio.load();
+      }
       audio.playbackRate = speed;
       if (pendingSeekSecRef.current !== null && Number.isFinite(audio.duration) && audio.duration > 0) {
         audio.currentTime = Math.min(audio.duration, Math.max(0, pendingSeekSecRef.current));
