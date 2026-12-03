@@ -1,15 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, Image as ImageIcon, MessageCircle, Plus, Send, Type } from 'lucide-react';
+import { Eye, MessageCircle, Plus, Send } from 'lucide-react';
 import type { Lang, StoryItem, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { REACTION_LIST, resolveReaction } from '../shared/TelegramReactions';
 import { QuickRemovePill } from '../shared/ActionOrb2026';
-import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shared/ModalChrome2026';
+import { CloseOrbButton } from '../shared/ModalChrome2026';
 import { useBackLayer } from '../../context/LayoutContext';
-import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
+import { api, apiGet, apiPost } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/time';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { isVideoMediaUrl } from './socialHelpers';
+import { STORY_BG_PRESETS, StoryCreatorFullPage } from './StoryCreatorFullPage';
 
 interface SocialStoriesSectionProps {
   user: UserProfile;
@@ -24,14 +26,6 @@ interface SocialStoriesSectionProps {
   onMessageUser?: (userId: string) => void;
 }
 
-const STORY_BG_PRESETS = [
-  { id: 'sunset', label: 'شفق', grad: 'from-[#3B0D1E] via-[#7A1638] to-[#14080E]', swatch: '#E11D48' },
-  { id: 'obsidian', label: 'أوبسيديان', grad: 'from-[#1C1F2B] via-[#12131A] to-[#08090C]', swatch: '#27272A' },
-  { id: 'cyan', label: 'محيط', grad: 'from-[#092C38] via-[#0E4A5A] to-[#07151C]', swatch: '#06B6D4' },
-  { id: 'amber', label: 'ذهبي', grad: 'from-[#422306] via-[#6E3E0B] to-[#1A0D03]', swatch: '#F59E0B' },
-  { id: 'emerald', label: 'زمردي', grad: 'from-[#073327] via-[#0B523F] to-[#051813]', swatch: '#10B981' },
-] as const;
-
 function resolveStoryBgGradient(mediaUrl: string): string {
   const key = mediaUrl.replace(/^text:/, '');
   return STORY_BG_PRESETS.find(p => p.id === key)?.grad || STORY_BG_PRESETS[0].grad;
@@ -39,7 +33,7 @@ function resolveStoryBgGradient(mediaUrl: string): string {
 
 /**
  * Self-contained Stories Strip + Full-Screen Story Viewer (60ms progress timer, reactions,
- * viewers list, DM reply) + Modern Story Studio Modal (24h auto-expiry).
+ * viewers list, DM reply) + Full-Page Instagram/WhatsApp Story Studio (24h auto-expiry).
  */
 export const SocialStoriesSection = React.memo(function SocialStoriesSection({
   user,
@@ -76,13 +70,6 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
   const [storyParticles, setStoryParticles] = useState<Array<{ id: number; reaction: string; xPct: number; drift: number }>>([]);
 
   const [storyStudioOpen, setStoryStudioOpen] = useState(false);
-  const [storyMode, setStoryMode] = useState<'media' | 'text'>('media');
-  const [storyBgPreset, setStoryBgPreset] = useState<string>('sunset');
-  const [storyMediaUrl, setStoryMediaUrl] = useState<string | null>(null);
-  const [storyCaption, setStoryCaption] = useState('');
-  const [uploadingStory, setUploadingStory] = useState(false);
-  const [publishingStory, setPublishingStory] = useState(false);
-  const storyFileRef = useRef<HTMLInputElement | null>(null);
 
   useBackLayer(Boolean(activeStory), 'soc_story', () => setActiveStory(null));
   useBackLayer(storyStudioOpen, 'soc_story_studio', () => setStoryStudioOpen(false));
@@ -212,43 +199,6 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
     }
   }
 
-  async function handleStoryFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setUploadingStory(true);
-    try {
-      const up = await apiUploadFile(f, 'story');
-      setStoryMediaUrl(up.url);
-    } catch (err) {
-      onUploadError(err);
-    } finally {
-      setUploadingStory(false);
-      e.target.value = '';
-    }
-  }
-
-  async function publishStory(e: React.FormEvent) {
-    e.preventDefault();
-    const isTextMode = storyMode === 'text';
-    const targetMedia = isTextMode ? `text:${storyBgPreset}` : storyMediaUrl;
-    if (!targetMedia || (isTextMode && !storyCaption.trim()) || publishingStory) return;
-    setPublishingStory(true);
-    try {
-      await apiPost('/api/stories', {
-        userId: user.id,
-        mediaUrl: targetMedia,
-        caption: storyCaption.trim(),
-      });
-      setStoryStudioOpen(false);
-      setStoryMediaUrl(null);
-      setStoryCaption('');
-      setStoryMode('media');
-      await onReloadFeed();
-    } finally {
-      setPublishingStory(false);
-    }
-  }
-
   async function deleteStory(storyId: string) {
     await api(`/api/stories/${storyId}?userId=${user.id}`, { method: 'DELETE' });
     setActiveStory(null);
@@ -269,14 +219,6 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
 
   return (
     <>
-      <input
-        ref={storyFileRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
-        onChange={handleStoryFile}
-        className="hidden"
-      />
-
       {/* Stories Strip */}
       <div
         style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
@@ -290,8 +232,6 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                 if (myLatestStory) {
                   setActiveStory(myLatestStory);
                 } else {
-                  setStoryMediaUrl(null);
-                  setStoryCaption('');
                   setStoryStudioOpen(true);
                 }
               }}
@@ -303,8 +243,6 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
               type="button"
               onClick={e => {
                 e.stopPropagation();
-                setStoryMediaUrl(null);
-                setStoryCaption('');
                 setStoryStudioOpen(true);
               }}
               title="نشر قصة جديدة"
@@ -340,7 +278,7 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                 )}
               </div>
               <span className="text-[11px] text-[#C4C4CC] group-hover:text-white max-w-[64px] truncate transition-colors">
-                {st.displayName.split(' ')[0]}
+                {formatShortDisplayName(st.displayName, 2, 14)}
               </span>
             </button>
           );
@@ -692,143 +630,15 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
         </div>
       )}
 
-      {/* Story Studio Upload Modal */}
-      {storyStudioOpen && (
-        <StudioModalOverlay onClose={() => setStoryStudioOpen(false)}>
-          <form onSubmit={publishStory}>
-            <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-white">إنشاء قصة</span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.08] text-[10px] font-semibold text-[#A6A7B2]">
-                  24 ساعة
-                </span>
-              </div>
-              <CloseOrbButton onClick={() => setStoryStudioOpen(false)} />
-            </div>
-
-            <div className="p-4 space-y-3.5">
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#0C0C10] border border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={() => setStoryMode('media')}
-                  className={`h-8 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    storyMode === 'media' ? 'bg-white text-black' : 'text-[#9E9EA8] hover:text-white'
-                  }`}
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>صورة / فيديو</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStoryMode('text')}
-                  className={`h-8 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                    storyMode === 'text' ? 'bg-white text-black' : 'text-[#9E9EA8] hover:text-white'
-                  }`}
-                >
-                  <Type className="w-3.5 h-3.5" />
-                  <span>قصة نصية</span>
-                </button>
-              </div>
-
-              {storyMode === 'text' ? (
-                <div className="space-y-3">
-                  <div
-                    className={`relative aspect-[9/13] max-h-[46vh] mx-auto rounded-[24px] overflow-hidden border border-white/[0.14] bg-gradient-to-br ${resolveStoryBgGradient(
-                      `text:${storyBgPreset}`
-                    )} flex items-center justify-center p-6`}
-                  >
-                    <textarea
-                      value={storyCaption}
-                      onChange={e => setStoryCaption(e.target.value)}
-                      maxLength={220}
-                      rows={4}
-                      placeholder="اكتب قصتك..."
-                      className="w-full bg-transparent text-center text-lg sm:text-xl font-bold text-white placeholder:text-white/45 outline-none resize-none leading-relaxed"
-                    />
-                  </div>
-                  <div className="flex items-center justify-center gap-2.5">
-                    {STORY_BG_PRESETS.map(p => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setStoryBgPreset(p.id)}
-                        title={p.label}
-                        style={{ backgroundColor: p.swatch }}
-                        className={`w-7 h-7 rounded-full border-2 cursor-pointer transition-transform ${
-                          storyBgPreset === p.id ? 'border-white scale-115 shadow-lg' : 'border-white/25 hover:scale-105'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {storyMediaUrl ? (
-                    <div className="relative aspect-[9/13] max-h-[46vh] mx-auto rounded-[24px] overflow-hidden border border-white/[0.12] bg-black">
-                      {isVideoMediaUrl(storyMediaUrl) ? (
-                        <video src={storyMediaUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
-                      ) : (
-                        <img src={storyMediaUrl} alt="" className="w-full h-full object-cover" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => storyFileRef.current?.click()}
-                        className="absolute top-3 end-3 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/15 text-[11px] font-medium text-white hover:bg-white hover:text-black transition-colors cursor-pointer"
-                      >
-                        تغيير
-                      </button>
-                      {storyCaption && (
-                        <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/85 to-transparent text-xs text-white text-center">
-                          {storyCaption}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={uploadingStory}
-                      onClick={() => storyFileRef.current?.click()}
-                      className="w-full aspect-[9/11] max-h-[40vh] rounded-[24px] border border-dashed border-white/[0.18] hover:border-[#FB7185]/60 bg-[#0B0B0F] flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors group"
-                    >
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#F59E0B]/20 via-[#FB7185]/20 to-[#FF2D55]/20 border border-[#FB7185]/35 flex items-center justify-center text-[#FB7185] group-hover:scale-105 transition-transform">
-                        <ImageIcon className="w-6 h-6" />
-                      </div>
-                      <div className="text-xs font-semibold text-white">
-                        {uploadingStory ? 'جارٍ الرفع...' : 'اختر صورة أو فيديو'}
-                      </div>
-                    </button>
-                  )}
-
-                  <input
-                    value={storyCaption}
-                    onChange={e => setStoryCaption(e.target.value)}
-                    placeholder="تعليق مختصر (اختياري)..."
-                    className="w-full h-11 rounded-2xl bg-[#0A0A0D] border border-white/[0.1] focus:border-[#FB7185]/50 px-3.5 text-xs text-white placeholder:text-[#63636C] outline-none transition-colors"
-                  />
-                </>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setStoryStudioOpen(false)}
-                  className="h-9 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs text-[#C4C4CC] hover:text-white cursor-pointer transition-colors"
-                >
-                  إلغاء
-                </button>
-                <PublishActionButton
-                  type="submit"
-                  variant="rose"
-                  loading={publishingStory}
-                  disabled={storyMode === 'text' ? !storyCaption.trim() : !storyMediaUrl}
-                  label="نشر القصة"
-                  loadingLabel="جارٍ النشر..."
-                />
-              </div>
-            </div>
-          </form>
-        </StudioModalOverlay>
-      )}
+      {/* Full-Page Instagram + WhatsApp Story Creator Studio */}
+      <StoryCreatorFullPage
+        open={storyStudioOpen}
+        user={user}
+        lang={lang}
+        onClose={() => setStoryStudioOpen(false)}
+        onPublished={onReloadFeed}
+        onUploadError={onUploadError}
+      />
     </>
   );
 });

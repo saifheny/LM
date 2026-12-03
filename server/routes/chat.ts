@@ -725,7 +725,7 @@ export function createChatRouter(): Router {
           rowId: Number(r.msg_rowid || 0),
           conversationId: r.conversation_id,
           senderId: r.sender_id,
-          displayName: r.sender_id === 'lm_ai' ? 'AI' : (r.display_name || 'مستخدم'),
+          displayName: r.sender_id === 'lm_ai' ? 'AI' : (r.display_name || 'عضو سابق'),
           username: r.sender_id === 'lm_ai' ? 'ai' : (r.username || 'user'),
           avatarColor: '#27272A',
           avatarInitials: r.sender_id === 'lm_ai' ? 'AI' : (r.avatar_initials || 'LM'),

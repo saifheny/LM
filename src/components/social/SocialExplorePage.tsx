@@ -102,7 +102,7 @@ export const SocialExplorePage = React.memo(function SocialExplorePage({
             type="button"
             onClick={() => onSelectHashtag(null)}
             title={lang === 'en' ? 'Back' : 'رجوع'}
-            className="w-9 h-9 rounded-full bg-[#1B1C22]/85 backdrop-blur-xl border border-white/[0.1] text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer shrink-0 shadow-lg transition-colors"
+            className="lm-blend-nav-btn w-9 h-9 flex items-center justify-center cursor-pointer shrink-0"
           >
             {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
           </button>

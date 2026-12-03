@@ -116,7 +116,7 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
                 onCloseSearch();
               }}
               title={t(lang, 'back')}
-              className="w-8 h-8 rounded-full hover:bg-white/[0.1] text-white flex items-center justify-center cursor-pointer shrink-0"
+              className="lm-blend-nav-btn w-8 h-8 flex items-center justify-center cursor-pointer shrink-0"
             >
               <BackIcon className="w-4 h-4" />
             </button>
@@ -211,7 +211,8 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
             <button
               type="button"
               onClick={onCloseThreadMobile}
-              className="lg:hidden w-7 h-7 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white cursor-pointer shrink-0"
+              aria-label={t(lang, 'back')}
+              className="lg:hidden lm-blend-nav-btn w-8 h-8 flex items-center justify-center text-white cursor-pointer shrink-0"
             >
               <BackIcon className="w-4 h-4" />
             </button>
@@ -260,9 +261,16 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>متابعة</span>
                 </button>
-              ) : activeConv.isFriend || activeConv.peerFollowsMe ? (
-                <span className="px-2 text-[10.5px] font-semibold text-[#34D399]">أصدقاء</span>
-              ) : null)}
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleFollow(activeConv.peerUserId!)}
+                  title={lang === 'en' ? 'Unfollow' : 'إلغاء المتابعة'}
+                  className="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-[#FE2C55]/18 border border-white/[0.12] hover:border-[#FE2C55]/45 text-[10.5px] font-bold text-[#D4D4D8] hover:text-[#FDA4AF] cursor-pointer transition-colors"
+                >
+                  {lang === 'en' ? 'Unfollow' : 'إلغاء المتابعة'}
+                </button>
+              ))}
             <button
               type="button"
               onClick={onOpenHub}

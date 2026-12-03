@@ -193,7 +193,7 @@ export const ChatGroupInfoView = React.memo(function ChatGroupInfoView({
         <button
           type="button"
           onClick={onClose}
-          className="pointer-events-auto h-10 ps-2.5 pe-4 rounded-full bg-[#181920]/84 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+          className="pointer-events-auto lm-blend-nav-btn h-10 ps-2.5 pe-4 text-white inline-flex items-center gap-2 cursor-pointer"
         >
           <BackIcon className="w-4 h-4" />
           <span className="text-xs font-bold">

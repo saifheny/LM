@@ -56,9 +56,9 @@ export function ChatView({
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConvId, setActiveConvIdState] = useState<string>(() => {
     try {
-      return localStorage.getItem('lm_chat_conv_id') || 'c_founders';
+      return localStorage.getItem('lm_chat_conv_id') || '';
     } catch {
-      return 'c_founders';
+      return '';
     }
   });
   const [mobileShowList, setMobileShowListState] = useState<boolean>(() => {
@@ -349,7 +349,7 @@ export function ChatView({
   }, [openConvId, loadConversations, setActiveConvId, setMobileShowList, onConsumedOpenConv]);
 
   useEffect(() => {
-    if (activeConvId) {
+    if (activeConvId && conversations.some(c => c.id === activeConvId)) {
       loadMessages(activeConvId, true);
       setMsgSearchOpen(false);
       setEditingMsg(null);

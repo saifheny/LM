@@ -139,7 +139,17 @@ export function SocialView({
       }
     };
     window.addEventListener('lm:quick-create', onQuickCreate);
-    return () => window.removeEventListener('lm:quick-create', onQuickCreate);
+    const onFollowChanged = (e: Event) => {
+      const det = (e as CustomEvent<{ userId?: string; following?: boolean }>).detail;
+      if (det?.userId) {
+        setFollowingIds(prev => ({ ...prev, [det.userId!]: Boolean(det.following) }));
+      }
+    };
+    window.addEventListener('lm:follow-changed', onFollowChanged);
+    return () => {
+      window.removeEventListener('lm:quick-create', onQuickCreate);
+      window.removeEventListener('lm:follow-changed', onFollowChanged);
+    };
   }, []);
 
   const loadFeed = useCallback(async () => {
@@ -317,6 +327,9 @@ export function SocialView({
           { followerId: user.id }
         );
         setFollowingIds(prev => ({ ...prev, [authorId]: Boolean(res.following) }));
+        window.dispatchEvent(
+          new CustomEvent('lm:follow-changed', { detail: { userId: authorId, following: Boolean(res.following) } })
+        );
       } catch {
         setFollowingIds(prev => ({ ...prev, [authorId]: prevState }));
       }

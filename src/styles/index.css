@@ -106,6 +106,95 @@ select {
   color: #FFFFFF;
 }
 
+/* Close (X) & Back navigation circular pill using Figma Gradient Blend + Soft Luminous Glow (Zero spin) */
+.lm-blend-nav-btn {
+  position: relative;
+  border-radius: 9999px;
+  background: radial-gradient(125% 130% at 50% 42%, #1B1D29 18%, #282C3E 70%, #3E4560 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.38),
+    inset 0 -3px 7px rgba(0, 0, 0, 0.68),
+    0 0 13px rgba(167, 139, 250, 0.22),
+    0 3px 10px rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #F8FAFC;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms ease, box-shadow 200ms ease;
+}
+.lm-blend-nav-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.5),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.68),
+    0 0 18px rgba(167, 139, 250, 0.36),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+  color: #FFFFFF;
+}
+.lm-blend-nav-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* Mirror-Reflection Sweep Across Full Hashtag Width (Adapts cleanly to short or multi-word tags) */
+@keyframes lmHashtagMirrorRtl {
+  0% {
+    background-position: 0% 50%;
+  }
+  72% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes lmHashtagMirrorLtr {
+  0% {
+    background-position: 100% 50%;
+  }
+  72% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.lm-hashtag-mirror {
+  display: inline-block;
+  vertical-align: baseline;
+  white-space: nowrap;
+  font-weight: 600;
+  color: transparent !important;
+  background-image: linear-gradient(
+    112deg,
+    #8E96A4 0%,
+    #8E96A4 40%,
+    #FFFFFF 48%,
+    #E0F7FA 50%,
+    #FFFFFF 52%,
+    #8E96A4 60%,
+    #8E96A4 100%
+  );
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: lmHashtagMirrorRtl 3.1s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+[dir='ltr'] .lm-hashtag-mirror {
+  animation-name: lmHashtagMirrorLtr;
+}
+.lm-hashtag-mirror:hover {
+  background-image: linear-gradient(
+    112deg,
+    #CBD5E1 0%,
+    #CBD5E1 38%,
+    #FFFFFF 48%,
+    #25F4EE 50%,
+    #FFFFFF 52%,
+    #CBD5E1 62%,
+    #CBD5E1 100%
+  );
+}
+
 /* ============================================================
    SIGNATURE LM COSMIC SPACE CHAT WALLPAPER SYSTEM
    (Exclusive Calm Celestial Line-Art: Saturn, Orbits, Constellations, Moons & Satellites — ZERO Rainbow Colors!)

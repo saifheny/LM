@@ -10,17 +10,14 @@ import {
   ExternalLink,
   Flag,
   Heart,
-  Image as ImageIcon,
   Languages,
   MessageCircle,
-  Mic,
   Music,
   Pin,
   Plus,
   Repeat2,
   Share2,
   Sparkles,
-  Sticker,
   Volume2,
   VolumeX,
   X,
@@ -28,7 +25,6 @@ import {
 import type { Lang, PostCommentItem, SocialPost, UserProfile } from '../../types';
 import { AiSummonBadge, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
-import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { LiveVoiceRecorder, SmartVoicePill } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton } from '../shared/TelegramReactions';
 import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
@@ -36,11 +32,10 @@ import { ActionMenuOrb, QuickRemovePill } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveCommentShield, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal } from '../shared/TranslateSheetModal';
 import { StickerAttachment } from '../shared/StickerAttachment';
-import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import {
   CommentCreatorMetaBadges,
-  CommentImagePreviewChip,
   CommentMediaAttachmentView,
+  TikTokCommentComposer,
   uploadCommentImageFile,
 } from '../shared/RichCommentExtras';
 import {
@@ -54,6 +49,7 @@ import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { aiReactionToEmoji, reconcileSubmittedComments } from '../../lib/commentSync';
 import { t } from '../../lib/i18n';
 import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { countTags, formatCount, QuotedPostCard } from './socialHelpers';
 
 interface SocialPostDetailModalProps {
@@ -169,8 +165,6 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
   const [commentImageUrl, setCommentImageUrl] = useState<string | null>(null);
   const [uploadingCommentImg, setUploadingCommentImg] = useState(false);
-  const [commentStickerOpen, setCommentStickerOpen] = useState(false);
-  const commentImgInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleClose = useCallback(() => {
     setRecordingPostId(null);
@@ -789,7 +783,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 text-xs flex-wrap mb-0.5">
             {c.isAi ? (
-              <span className="font-bold text-white">{c.displayName}</span>
+              <span className="font-bold text-white">{formatShortDisplayName(c.displayName)}</span>
             ) : (
               <button
                 type="button"
@@ -797,9 +791,9 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   handleClose();
                   onOpenProfile?.(c.userId);
                 }}
-                className="font-bold text-white hover:underline cursor-pointer"
+                className="font-bold text-white hover:underline cursor-pointer truncate max-w-[180px]"
               >
-                {c.displayName}
+                {formatShortDisplayName(c.displayName)}
               </button>
             )}
             {c.verified && <VerifiedIcon />}
@@ -867,7 +861,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                     <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed whitespace-pre-wrap select-text">
                       <RichMessageText
                         text={displayContent}
-                        maxChars={420}
+                        maxChars={180}
                         lang={lang}
                         onMentionClick={username => {
                           handleClose();
@@ -884,6 +878,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   imageUrl={c.imageUrl}
                   stickerUrl={c.stickerUrl}
                   stickerAudioUrl={c.stickerAudioUrl}
+                  currentUserId={user.id}
                   onOpenImage={img =>
                     onOpenLightbox({
                       urls: [img],
@@ -1045,11 +1040,11 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
             type="button"
             onClick={handleClose}
             aria-label={t(lang, 'back')}
-            className="pointer-events-auto h-10 ps-2 pe-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.1] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+            className="pointer-events-auto lm-blend-nav-btn h-10 ps-2.5 pe-4 text-white inline-flex items-center gap-2 cursor-pointer"
           >
             <BackArrow className="w-4 h-4 shrink-0" />
             <span className="text-xs font-bold truncate max-w-[170px]">
-              {post ? post.displayName : lang === 'en' ? 'Post' : 'المنشور'}
+              {post ? formatShortDisplayName(post.displayName) : lang === 'en' ? 'Post' : 'المنشور'}
             </span>
           </button>
 
@@ -1123,7 +1118,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={42} />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-white truncate">
-                            <span className="truncate group-hover:underline">{post.displayName}</span>
+                            <span className="truncate group-hover:underline max-w-[180px]">{formatShortDisplayName(post.displayName)}</span>
                             {post.verified && <VerifiedIcon />}
                           </div>
                           <div className="text-[11.5px] text-[#8DA2BC] font-mono-num">
@@ -1147,8 +1142,10 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         <button
                           type="button"
                           onClick={() => onToggleFollow(post.userId)}
-                          className={`px-1 py-0.5 text-[12px] font-bold cursor-pointer transition-colors ${
-                            isFollowingAuthor ? 'text-[#8E8E93] hover:text-[#FDA4AF]' : 'text-[#FE2C55] hover:text-[#FB7185]'
+                          className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold cursor-pointer transition-colors border ${
+                            isFollowingAuthor
+                              ? 'bg-white/[0.06] border-white/[0.14] text-[#D4D4D8] hover:border-[#FE2C55]/45 hover:text-[#FDA4AF]'
+                              : 'bg-[#FE2C55]/14 border-[#FE2C55]/35 text-[#FE2C55] hover:bg-[#FE2C55]/22 hover:text-[#FB7185]'
                           }`}
                         >
                           {isFollowingAuthor
@@ -1201,7 +1198,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
 
                   {post.stickerUrl && (
                     <div className="pt-1">
-                      <StickerAttachment imageUrl={post.stickerUrl} audioUrl={post.stickerAudioUrl} size="post" alt="ملصق" />
+                      <StickerAttachment imageUrl={post.stickerUrl} audioUrl={post.stickerAudioUrl} currentUserId={user.id} size="post" alt="ملصق" />
                     </div>
                   )}
 
@@ -1334,24 +1331,15 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   })()}
 
                   <div className="pt-1 w-full flex items-center justify-between gap-2 text-[#A6A7B2]">
-                    <div className="inline-flex items-center gap-1">
+                    <div className="inline-flex items-center">
                       <FacebookReactionButton
                         reactions={post.reactions}
                         myReaction={post.myReaction}
                         totalCount={post.score}
                         onReact={rxId => onReact(post.id, rxId)}
+                        onOpenReactors={() => onOpenReactors(post)}
                         lang={lang}
                       />
-                      {post.score > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenReactors(post)}
-                          title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
-                          className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
-                        >
-                          •••
-                        </button>
-                      )}
                     </div>
 
                     <div className="flex items-center gap-2 text-[13px] text-[#E4E4E7]">
@@ -1565,119 +1553,34 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                 </div>
               )}
 
-              <CommentImagePreviewChip
-                imageUrl={commentImageUrl}
-                uploading={uploadingCommentImg}
-                onRemove={() => setCommentImageUrl(null)}
-              />
-
-              <input
-                ref={commentImgInputRef}
-                type="file"
-                accept="image/*"
-                onChange={e => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void handleCommentImagePick(f);
-                }}
-                className="hidden"
-              />
-
               {recordingPostId === activePostId ? (
                 <LiveVoiceRecorder
                   onCancel={() => setRecordingPostId(null)}
                   onSend={(file, sec, transcript) => sendVoiceComment(activePostId, file, sec, transcript)}
                 />
               ) : (
-                <ObsidianComposerPill
+                <TikTokCommentComposer
+                  userId={user.id}
+                  lang={lang}
                   value={draftValue}
                   onChange={v => setReplyDraft(activePostId, v)}
                   onSubmit={e => sendTextComment(e, activePostId)}
-                  onPaste={e => {
-                    const items = Array.from(e.clipboardData?.items || []);
-                    for (const item of items) {
-                      if (item.type.startsWith('image/')) {
-                        const f = item.getAsFile();
-                        if (f) {
-                          e.preventDefault();
-                          void handleCommentImagePick(f);
-                        }
-                        break;
-                      }
-                    }
-                  }}
-                  placeholder={aiModeActive ? 'اسأل LM AI عن هذا المنشور...' : 'اكتب تعليقًا...'}
-                  extraEnd={
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => commentImgInputRef.current?.click()}
-                        title={lang === 'en' ? 'Attach image reply' : 'إرفاق صورة للتعليق'}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                          commentImageUrl ? 'text-[#25F4EE]' : 'text-[#A1A1AA] hover:text-white'
-                        }`}
-                      >
-                        <ImageIcon className="w-[15px] h-[15px]" strokeWidth={1.9} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCommentStickerOpen(true)}
-                        title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-[#25F4EE] cursor-pointer transition-colors shrink-0"
-                      >
-                        <Sticker className="w-[15px] h-[15px]" strokeWidth={1.9} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: !prev[activePostId] }))}
-                        title="تفعيل أو إيقاف رد الذكاء الاصطناعي"
-                        className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
-                          aiModeActive
-                            ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
-                            : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
-                        }`}
-                      >
-                        <NavAiIcon active={aiModeActive} className="w-3.5 h-3.5" />
-                        <span>AI</span>
-                      </button>
-                    </div>
-                  }
-                  customAction={
-                    draftValue.trim() || commentImageUrl ? (
-                      <ChromeArrowButton
-                        type="submit"
-                        disabled={submittingCommentPost === activePostId || countTags(draftValue) > 5 || uploadingCommentImg}
-                        size={36}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setRecordingPostId(activePostId)}
-                        title="رد صوتي"
-                        className="chrome-rim-btn w-[36px] h-[36px] shrink-0 cursor-pointer"
-                      >
-                        <span className="chrome-rim-btn-inner text-[#D7E3F0] hover:text-white transition-colors">
-                          <Mic className="w-[16px] h-[16px]" strokeWidth={1.9} />
-                        </span>
-                      </button>
-                    )
-                  }
+                  imageUrl={commentImageUrl}
+                  uploadingImage={uploadingCommentImg}
+                  onPickImageFile={f => void handleCommentImagePick(f)}
+                  onClearImage={() => setCommentImageUrl(null)}
+                  onSelectSticker={s => void sendStickerComment(activePostId, s)}
+                  aiMode={aiModeActive}
+                  onToggleAiMode={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: !prev[activePostId] }))}
+                  onStartVoice={() => setRecordingPostId(activePostId)}
+                  disabled={submittingCommentPost === activePostId || countTags(draftValue) > 5}
+                  placeholder={aiModeActive ? 'اسأل LM AI عن هذا المنشور...' : lang === 'ar' ? 'أضف تعليقًا...' : 'Add comment...'}
                 />
               )}
             </div>
           </div>
         )}
       </div>
-
-      <StickerPickerSheet
-        open={commentStickerOpen}
-        userId={user.id}
-        lang={lang}
-        onClose={() => setCommentStickerOpen(false)}
-        onSelectSticker={s => {
-          void sendStickerComment(activePostId, s);
-        }}
-      />
 
       <TranslateSheetModal
         open={Boolean(translateTargetComment)}

@@ -11,6 +11,8 @@ import {
   type PendingAiAction,
 } from '../aiTools.ts';
 import { aiLimiter, transcribeAudioFile } from '../services/common.ts';
+import { broadcastToUsers } from '../services/realtime.ts';
+import { isExplicitWebOrGeneralQuery } from '../webSearch.ts';
 import {
   AuthenticatedRequest,
   extractRequestToken,
@@ -20,6 +22,11 @@ import {
 } from '../services/requestSecurity.ts';
 
 export const AI_SESSION_MAX_MESSAGES = 30;
+
+const activeAiGenerations = new Map<
+  string,
+  { assistantMsgId: string; statusText: string; partialText: string; updatedAt: number }
+>();
 
 export function getAiSessionUsage(database: typeof db, sessionId?: string | null) {
   if (!sessionId) {
@@ -94,9 +101,12 @@ export function createAiProvidersRouter(): Router {
       'SELECT * FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC'
     ).all(sid);
     const usage = getAiSessionUsage(db, sid);
+    const pendingGen = activeAiGenerations.get(sid) || null;
     res.json({
       ok: true,
       messages: rows,
+      inProgress: Boolean(pendingGen),
+      pendingGeneration: pendingGen,
       sessionMessageCount: usage.count,
       sessionMaxMessages: usage.max,
       sessionLimitReached: usage.limitReached,
@@ -221,7 +231,9 @@ export function createAiProvidersRouter(): Router {
         ? await runSmartPlatformPrepassAsync(actorUserId, effectivePrompt)
         : null;
 
-    const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
+    const mentionedAccounts = isExplicitWebOrGeneralQuery(effectivePrompt)
+      ? ''
+      : buildMentionedPlatformAccountsContext(effectivePrompt);
     const combinedAiCtx =
       [prepass?.toolContextText, mentionedAccounts, sessionHistoryContext || req.body.sharedContext]
         .filter(Boolean)
@@ -308,12 +320,23 @@ export function createAiProvidersRouter(): Router {
     res.flushHeaders?.();
 
     const sendEvent = (obj: Record<string, unknown>) => {
-      res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      try {
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(`data: ${JSON.stringify(obj)}\n\n`);
+        }
+      } catch {
+        // client closed/navigated away -> keep background AI generation running cleanly!
+      }
     };
 
+    let activeSessionId: string | null = sessionId || null;
+    let userMsgId: string | null = null;
+    const isPersistentTabSession = req.body.source === 'ai_tab' && Boolean(userId);
+    const pendingGenId = `aim_${uuid().slice(0, 8)}`;
+
     try {
-      if (req.body.source === 'ai_tab' && sessionId) {
-        const preUsage = getAiSessionUsage(db, sessionId);
+      if (isPersistentTabSession && activeSessionId) {
+        const preUsage = getAiSessionUsage(db, activeSessionId);
         if (preUsage.limitReached) {
           sendEvent({
             type: 'error',
@@ -322,7 +345,7 @@ export function createAiProvidersRouter(): Router {
             sessionMaxMessages: preUsage.max,
             message: 'وصلت هذه المحادثة إلى الحد الأقصى للرسائل. يمكنك المتابعة في محادثة جديدة.',
           });
-          res.end();
+          if (!res.writableEnded) res.end();
           return;
         }
       }
@@ -339,10 +362,10 @@ export function createAiProvidersRouter(): Router {
 
       let sessionHistoryContext: string | undefined;
       let sessionHistoryTurns: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-      if (sessionId) {
+      if (activeSessionId) {
         const prevRows = db.prepare(
           'SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 16'
-        ).all(sessionId) as Array<{ role: string; content: string; transcript?: string | null }>;
+        ).all(activeSessionId) as Array<{ role: string; content: string; transcript?: string | null }>;
         if (prevRows.length > 0) {
           const ordered = [...prevRows].reverse();
           sessionHistoryTurns = ordered.map(r => ({
@@ -356,38 +379,8 @@ export function createAiProvidersRouter(): Router {
         }
       }
 
-      const actorUserId = req.authUserId || '';
-      const prepass =
-        actorUserId && actorUserId !== 'lm_ai'
-          ? await runSmartPlatformPrepassAsync(actorUserId, effectivePrompt)
-          : null;
-
-      const mentionedAccounts = buildMentionedPlatformAccountsContext(effectivePrompt);
-      const combinedStreamCtx =
-        [prepass?.toolContextText, mentionedAccounts, sessionHistoryContext || req.body.sharedContext]
-          .filter(Boolean)
-          .join('\n\n') || undefined;
-
-      const result = await streamLmAi(
-        {
-          ...req.body,
-          prompt: effectivePrompt,
-          sessionHistory: sessionHistoryTurns,
-          attachmentUrl: safeAiImageUrl,
-          attachmentName: safeAiImageUrl ? attachmentName : null,
-          sharedContext: combinedStreamCtx,
-        },
-        delta => {
-          sendEvent({ type: 'delta', text: delta });
-        },
-        statusText => {
-          sendEvent({ type: 'status', text: statusText });
-        }
-      );
-
-      let activeSessionId = sessionId || null;
-      let userMsgId: string | null = null;
-      if (req.body.source === 'ai_tab' && userId && (effectivePrompt || audioUrl || safeAiImageUrl)) {
+      // Persist session + user prompt BEFORE streaming begins so leaving chat completes answer cleanly
+      if (isPersistentTabSession && (effectivePrompt || audioUrl || safeAiImageUrl)) {
         const nowIso = new Date().toISOString();
         if (!activeSessionId) {
           activeSessionId = `ais_${uuid().slice(0, 8)}`;
@@ -408,7 +401,7 @@ export function createAiProvidersRouter(): Router {
           userMsgId,
           activeSessionId,
           'user',
-          (prompt || '').trim(),
+          (prompt || '').trim() || (audioUrl ? 'رسالة صوتية' : effectivePrompt),
           audioUrl || null,
           resolvedTranscript,
           safeAiImageUrl,
@@ -416,9 +409,80 @@ export function createAiProvidersRouter(): Router {
           model || ''
         );
 
+        activeAiGenerations.set(activeSessionId, {
+          assistantMsgId: pendingGenId,
+          statusText: 'جارٍ تجهيز الإجابة...',
+          partialText: '',
+          updatedAt: Date.now(),
+        });
+        sendEvent({ type: 'session', sessionId: activeSessionId, userMsgId });
+      }
+
+      const actorUserId = req.authUserId || '';
+      const prepass =
+        actorUserId && actorUserId !== 'lm_ai'
+          ? await runSmartPlatformPrepassAsync(actorUserId, effectivePrompt)
+          : null;
+
+      const mentionedAccounts = isExplicitWebOrGeneralQuery(effectivePrompt)
+        ? ''
+        : buildMentionedPlatformAccountsContext(effectivePrompt);
+      const combinedStreamCtx =
+        [prepass?.toolContextText, mentionedAccounts, sessionHistoryContext || req.body.sharedContext]
+          .filter(Boolean)
+          .join('\n\n') || undefined;
+
+      const result = await streamLmAi(
+        {
+          ...req.body,
+          prompt: effectivePrompt,
+          sessionHistory: sessionHistoryTurns,
+          attachmentUrl: safeAiImageUrl,
+          attachmentName: safeAiImageUrl ? attachmentName : null,
+          sharedContext: combinedStreamCtx,
+        },
+        delta => {
+          if (activeSessionId) {
+            const cur = activeAiGenerations.get(activeSessionId);
+            if (cur) {
+              cur.partialText += delta;
+              cur.updatedAt = Date.now();
+            }
+          }
+          sendEvent({ type: 'delta', text: delta });
+        },
+        statusText => {
+          if (activeSessionId) {
+            const cur = activeAiGenerations.get(activeSessionId);
+            if (cur) {
+              cur.statusText = statusText;
+              cur.updatedAt = Date.now();
+            }
+          }
+          sendEvent({ type: 'status', text: statusText });
+        }
+      );
+
+      if (isPersistentTabSession && activeSessionId) {
         db.prepare(
           'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(`aim_${uuid().slice(0, 8)}`, activeSessionId, 'assistant', result.reply, provider || 'gemini', result.modelUsed || model || '');
+        ).run(
+          pendingGenId,
+          activeSessionId,
+          'assistant',
+          result.reply,
+          provider || 'gemini',
+          result.modelUsed || model || ''
+        );
+        db.prepare('UPDATE ai_sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), activeSessionId);
+        activeAiGenerations.delete(activeSessionId);
+        if (userId) {
+          broadcastToUsers([userId], 'ai:session_updated', {
+            sessionId: activeSessionId,
+            messageId: pendingGenId,
+            status: 'done',
+          });
+        }
       }
 
       const streamUsage = getAiSessionUsage(db, activeSessionId);
@@ -443,12 +507,13 @@ export function createAiProvidersRouter(): Router {
         permissionPrompt: prepass?.permissionPrompt || null,
       });
     } catch (err) {
+      if (activeSessionId) activeAiGenerations.delete(activeSessionId);
       sendEvent({
         type: 'error',
         message: err instanceof Error ? err.message : 'تعذر البث المباشر للرد.',
       });
     } finally {
-      res.end();
+      if (!res.writableEnded) res.end();
     }
   });
 

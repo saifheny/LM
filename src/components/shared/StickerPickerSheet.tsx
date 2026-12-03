@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Sparkles, Trash2, Volume2, X } from 'lucide-react';
+import { Image as ImageIcon, Plus, Star, Trash2, Volume2, X } from 'lucide-react';
 import type { Lang } from '../../types';
-import { api, apiGet } from '../../lib/api';
+import { api, apiGet, apiPost } from '../../lib/api';
 import { useBackLayer } from '../../context/LayoutContext';
+import { isVideoStickerUrl } from './StickerAttachment';
 import { StickerStudioModal, type StickerSoundPreset } from './StickerStudioModal';
 
 export interface SavedStickerItem {
@@ -14,51 +15,51 @@ export interface SavedStickerItem {
   audioUrl: string | null;
   audioDurationSec: number;
   shape: string;
-  isStarter?: boolean;
-}
-
-interface StickerPickerSheetProps {
-  open: boolean;
-  userId: string;
-  lang: Lang;
-  onClose: () => void;
-  onSelectSticker: (sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) => void;
+  mediaType?: 'image' | 'video';
+  favorited?: boolean;
 }
 
 /**
- * Reusable WhatsApp/TikTok-style Sticker Picker with instant Starter Pack (silent & sound-enabled),
- * personal saved stickers drawer, and one-tap launch into the full LM Sticker Studio.
+ * TikTok-style Sticker Grid Panel:
+ * - Zero system-created icon packs — contains ONLY user-created stickers, favorited stickers,
+ *   the `+` full-page Creator button, and an optional Photo Reply shortcut for Comments.
  */
-export function StickerPickerSheet({
-  open,
+export function StickerTrayPanel({
   userId,
   lang,
-  onClose,
+  active,
+  onPickPhoto,
   onSelectSticker,
-}: StickerPickerSheetProps) {
+  onOpenFullStudio,
+  compact = false,
+}: {
+  userId: string;
+  lang: Lang;
+  active: boolean;
+  onPickPhoto?: () => void;
+  onSelectSticker: (sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) => void;
+  onOpenFullStudio: () => void;
+  compact?: boolean;
+}) {
   const [myStickers, setMyStickers] = useState<SavedStickerItem[]>([]);
-  const [starterStickers, setStarterStickers] = useState<SavedStickerItem[]>([]);
-  const [soundPresets, setSoundPresets] = useState<StickerSoundPreset[]>([]);
+  const [favoriteStickers, setFavoriteStickers] = useState<SavedStickerItem[]>([]);
+  const [tab, setTab] = useState<'mine' | 'favorites'>('mine');
   const [loading, setLoading] = useState(false);
-  const [studioOpen, setStudioOpen] = useState(false);
-
-  useBackLayer(open && !studioOpen, 'sticker_picker', onClose);
 
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     let cancelled = false;
     setLoading(true);
     apiGet<{
       ok: boolean;
       myStickers: SavedStickerItem[];
-      starterStickers: SavedStickerItem[];
+      favoriteStickers: SavedStickerItem[];
       soundPresets: StickerSoundPreset[];
     }>(`/api/stickers?userId=${encodeURIComponent(userId)}`)
       .then(res => {
         if (cancelled) return;
         setMyStickers(res.myStickers || []);
-        setStarterStickers(res.starterStickers || []);
-        setSoundPresets(res.soundPresets || []);
+        setFavoriteStickers(res.favoriteStickers || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -67,25 +68,172 @@ export function StickerPickerSheet({
     return () => {
       cancelled = true;
     };
-  }, [open, userId]);
+  }, [active, userId]);
 
-  async function handleDeleteMySticker(e: React.MouseEvent, id: string) {
+  async function removeMySticker(e: React.MouseEvent, id: string) {
     e.stopPropagation();
     setMyStickers(prev => prev.filter(s => s.id !== id));
     try {
-      await api(`/api/stickers/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, {
-        method: 'DELETE',
-      });
+      await api(`/api/stickers/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: 'DELETE' });
     } catch {
-      // ignore non-fatal delete error
+      // ignore
     }
   }
 
-  function previewSound(e: React.MouseEvent, url: string) {
+  async function removeFavoriteSticker(e: React.MouseEvent, stickerUrl: string) {
     e.stopPropagation();
-    const audio = new Audio(url);
-    void audio.play().catch(() => {});
+    setFavoriteStickers(prev => prev.filter(s => s.imageUrl !== stickerUrl));
+    try {
+      await apiPost('/api/stickers/favorite', {
+        userId,
+        stickerUrl,
+        forceState: 'remove',
+      });
+    } catch {
+      // ignore
+    }
   }
+
+  const list = tab === 'mine' ? myStickers : favoriteStickers;
+
+  return (
+    <div className={`space-y-2.5 ${compact ? '' : 'p-3.5'}`}>
+      {/* Top TikTok Segmented Tabs + Photo Reply Button */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setTab('mine')}
+            className={`h-8 px-3 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+              tab === 'mine' ? 'bg-white text-black' : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
+            }`}
+          >
+            {lang === 'en' ? `My Stickers (${myStickers.length})` : `ملصقاتي (${myStickers.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('favorites')}
+            className={`h-8 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              tab === 'favorites' ? 'bg-[#FACC15] text-black' : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
+            }`}
+          >
+            <Star className={`w-3 h-3 ${tab === 'favorites' ? 'fill-current' : ''}`} />
+            <span>{lang === 'en' ? `Favorites (${favoriteStickers.length})` : `المفضلة (${favoriteStickers.length})`}</span>
+          </button>
+        </div>
+
+        {onPickPhoto && (
+          <button
+            type="button"
+            onClick={onPickPhoto}
+            className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+          >
+            <ImageIcon className="w-3.5 h-3.5 text-[#25F4EE]" />
+            <span>{lang === 'en' ? 'Photo' : 'صورة'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Grid: First slot in My Stickers is always "+ إنشاء" */}
+      <div className={`${compact ? 'max-h-[210px]' : 'max-h-[300px]'} overflow-y-auto`}>
+        {loading && list.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#8E8E93]">
+            {lang === 'en' ? 'Loading...' : 'جارٍ التحميل...'}
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+            {tab === 'mine' && (
+              <button
+                type="button"
+                onClick={onOpenFullStudio}
+                className="aspect-square rounded-2xl border border-dashed border-white/[0.22] bg-white/[0.04] hover:bg-white/[0.09] flex flex-col items-center justify-center gap-1 text-xs font-bold text-white cursor-pointer transition-colors"
+              >
+                <Plus className="w-5 h-5 text-[#FE2C55]" strokeWidth={2.5} />
+                <span className="text-[11px]">{lang === 'en' ? 'Create' : 'إنشاء'}</span>
+              </button>
+            )}
+
+            {list.map(s => {
+              const isVid = s.mediaType === 'video' || isVideoStickerUrl(s.imageUrl);
+              return (
+                <div
+                  key={`${tab}_${s.id}_${s.imageUrl}`}
+                  onClick={() => onSelectSticker({ imageUrl: s.imageUrl, audioUrl: s.audioUrl, title: s.title })}
+                  className="group relative aspect-square rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] p-1 flex items-center justify-center cursor-pointer overflow-hidden transition-colors"
+                >
+                  {isVid ? (
+                    <video
+                      src={s.imageUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover rounded-xl pointer-events-none"
+                    />
+                  ) : (
+                    <img src={s.imageUrl} alt={s.title} className="w-full h-full object-contain pointer-events-none" />
+                  )}
+
+                  {s.audioUrl && (
+                    <span className="absolute bottom-1 end-1 w-4.5 h-4.5 rounded-full bg-black/75 text-[#25F4EE] flex items-center justify-center pointer-events-none">
+                      <Volume2 className="w-2.5 h-2.5" />
+                    </span>
+                  )}
+
+                  {tab === 'mine' ? (
+                    <button
+                      type="button"
+                      onClick={e => void removeMySticker(e, s.id)}
+                      title={lang === 'en' ? 'Delete' : 'حذف'}
+                      className="opacity-0 group-hover:opacity-100 absolute top-1 start-1 w-5 h-5 rounded-full bg-black/80 text-[#F87171] flex items-center justify-center cursor-pointer transition-opacity"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={e => void removeFavoriteSticker(e, s.imageUrl)}
+                      title={lang === 'en' ? 'Remove favorite' : 'إزالة من المفضلة'}
+                      className="opacity-0 group-hover:opacity-100 absolute top-1 start-1 w-5 h-5 rounded-full bg-black/80 text-[#FACC15] flex items-center justify-center cursor-pointer transition-opacity"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {!loading && tab === 'favorites' && favoriteStickers.length === 0 && (
+          <div className="py-7 text-center text-xs text-[#8E8E93]">
+            {lang === 'en' ? 'Star any sticker in comments or chat to save it here' : 'اضغط نجمة على أي ملصق لحفظه في المفضلة'}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Reusable Modal Sheet wrapper for Chat (uses the exact same TikTok StickerTrayPanel & launches Full-Page Studio).
+ */
+export function StickerPickerSheet({
+  open,
+  userId,
+  lang,
+  onClose,
+  onSelectSticker,
+}: {
+  open: boolean;
+  userId: string;
+  lang: Lang;
+  onClose: () => void;
+  onSelectSticker: (sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) => void;
+}) {
+  const [studioOpen, setStudioOpen] = useState(false);
+
+  useBackLayer(open && !studioOpen, 'sticker_picker', onClose);
 
   if (!open && !studioOpen) return null;
 
@@ -98,16 +246,12 @@ export function StickerPickerSheet({
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] bg-[#16171F] border border-white/[0.1] shadow-2xl overflow-hidden max-h-[82vh] flex flex-col"
+            className="w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] bg-[#16171F] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col"
           >
-            {/* Header */}
-            <div className="px-4 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-4 h-4 text-[#25F4EE] shrink-0" />
-                <span className="text-sm font-bold text-white truncate">
-                  {lang === 'en' ? 'Stickers & Sound Stickers' : 'الملصقات والملصقات الصوتية'}
-                </span>
-              </div>
+            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-white">
+                {lang === 'en' ? 'Stickers' : 'الملصقات'}
+              </span>
               <button
                 type="button"
                 onClick={onClose}
@@ -117,104 +261,16 @@ export function StickerPickerSheet({
               </button>
             </div>
 
-            {/* Studio Hero Trigger */}
-            <div className="p-3.5 border-b border-white/[0.06]">
-              <button
-                type="button"
-                onClick={() => setStudioOpen(true)}
-                className="lm-blend-btn lm-blend-rose w-full h-11 px-4 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>
-                  {lang === 'en'
-                    ? 'Open Sticker Studio (Custom Art + Optional Sound)'
-                    : 'صنع ملصق جديد في الاستوديو (صورة + قص + صوت اختياري)'}
-                </span>
-              </button>
-            </div>
-
-            {/* Grid Body */}
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-              {loading && starterStickers.length === 0 && (
-                <div className="py-10 text-center text-xs text-[#8E8E93]">
-                  {lang === 'en' ? 'Loading stickers...' : 'جارٍ تحميل الملصقات...'}
-                </div>
-              )}
-
-              {myStickers.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-[11.5px] font-bold text-[#A1A1AA] px-1">
-                    {lang === 'en' ? `My Studio Stickers (${myStickers.length})` : `ملصقاتي المصنوعة (${myStickers.length})`}
-                  </div>
-                  <div className="grid grid-cols-4 gap-2.5">
-                    {myStickers.map(s => (
-                      <div
-                        key={s.id}
-                        onClick={() => {
-                          onSelectSticker({ imageUrl: s.imageUrl, audioUrl: s.audioUrl, title: s.title });
-                          onClose();
-                        }}
-                        className="group relative aspect-square rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] p-1.5 flex items-center justify-center cursor-pointer transition-all"
-                      >
-                        <img src={s.imageUrl} alt={s.title} className="w-full h-full object-contain" />
-                        {s.audioUrl && (
-                          <button
-                            type="button"
-                            onClick={e => previewSound(e, s.audioUrl!)}
-                            title={lang === 'en' ? 'Preview sound' : 'استماع للصوت'}
-                            className="absolute bottom-1 end-1 w-5 h-5 rounded-full bg-[#25F4EE] text-black flex items-center justify-center shadow"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={e => handleDeleteMySticker(e, s.id)}
-                          title={lang === 'en' ? 'Delete' : 'حذف'}
-                          className="opacity-0 group-hover:opacity-100 absolute top-1 start-1 w-5 h-5 rounded-full bg-black/80 text-[#F87171] flex items-center justify-center transition-opacity"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="text-[11.5px] font-bold text-[#A1A1AA] px-1">
-                  {lang === 'en' ? 'Ready LM Pack' : 'حزمة LM الجاهزة (صوتية وصامتة)'}
-                </div>
-                <div className="grid grid-cols-4 gap-2.5">
-                  {starterStickers.map(s => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectSticker({
-                          imageUrl: s.imageUrl,
-                          audioUrl: s.audioUrl,
-                          title: lang === 'en' ? s.titleEn || s.title : s.title,
-                        });
-                        onClose();
-                      }}
-                      className="relative aspect-square rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] p-1.5 flex items-center justify-center cursor-pointer transition-all active:scale-95"
-                    >
-                      <img src={s.imageUrl} alt={s.title} className="w-full h-full object-contain" />
-                      {s.audioUrl && (
-                        <span
-                          onClick={e => previewSound(e, s.audioUrl!)}
-                          title={lang === 'en' ? 'Sound sticker' : 'ملصق صوتي'}
-                          className="absolute bottom-1 end-1 w-5 h-5 rounded-full bg-[#25F4EE] text-black flex items-center justify-center shadow"
-                        >
-                          <Volume2 className="w-3 h-3" />
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <StickerTrayPanel
+              userId={userId}
+              lang={lang}
+              active={open && !studioOpen}
+              onSelectSticker={s => {
+                onSelectSticker(s);
+                onClose();
+              }}
+              onOpenFullStudio={() => setStudioOpen(true)}
+            />
           </div>
         </div>
       )}
@@ -223,16 +279,10 @@ export function StickerPickerSheet({
         open={studioOpen}
         userId={userId}
         lang={lang}
-        soundPresets={soundPresets}
         onClose={() => setStudioOpen(false)}
-        onCreated={saved => {
-          setMyStickers(prev => [saved, ...prev]);
+        onCreated={stk => {
           setStudioOpen(false);
-          onSelectSticker({
-            imageUrl: saved.imageUrl,
-            audioUrl: saved.audioUrl,
-            title: saved.title,
-          });
+          onSelectSticker({ imageUrl: stk.imageUrl, audioUrl: stk.audioUrl, title: stk.title });
           onClose();
         }}
       />

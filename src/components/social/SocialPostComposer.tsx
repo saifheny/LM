@@ -1,10 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart2, Image as ImageIcon, Maximize2, Minimize2, Music, Pause, Play, Sticker, X } from 'lucide-react';
+import { BarChart2, Image as ImageIcon, Maximize2, Minimize2, Music, Pause, Play, X } from 'lucide-react';
 import type { Lang, UserProfile } from '../../types';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { PublishActionButton } from '../shared/ModalChrome2026';
-import { StickerAttachment } from '../shared/StickerAttachment';
-import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import { useBackLayer } from '../../context/LayoutContext';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { countTags } from './socialHelpers';
@@ -52,8 +50,6 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
   const [draft, setDraft] = useState('');
   const [composerActive, setComposerActive] = useState(false);
   const [uploadedMediaUrls, setUploadedMediaUrls] = useState<string[]>([]);
-  const [selectedSticker, setSelectedSticker] = useState<{ imageUrl: string; audioUrl?: string | null; title?: string } | null>(null);
-  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
   const [showPollBuilder, setShowPollBuilder] = useState(false);
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOpts, setPollOpts] = useState(['', '']);
@@ -176,7 +172,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
   async function submitPost(e: React.FormEvent) {
     e.preventDefault();
     const rawContent = draft.trim() || pollQuestion.trim() || '';
-    if (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic && !selectedSticker) return;
+    if (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic) return;
     if (countTags(rawContent) > 5) {
       onUploadError('الحد الأقصى المسموح به هو 5 هاشتاجات فقط.');
       return;
@@ -195,12 +191,9 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
         poll: validPoll,
         musicUrl: selectedMusic?.url || null,
         musicTitle: selectedMusic?.title || null,
-        stickerUrl: selectedSticker?.imageUrl || null,
-        stickerAudioUrl: selectedSticker?.audioUrl || null,
       });
       setDraft('');
       setUploadedMediaUrls([]);
-      setSelectedSticker(null);
       onClearSelectedMusic();
       setShowPollBuilder(false);
       setPollQuestion('');
@@ -213,7 +206,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
     }
   }
 
-  const showExpandIcon = composerActive || draft.length > 0 || uploadedMediaUrls.length > 0 || Boolean(selectedSticker);
+  const showExpandIcon = composerActive || draft.length > 0 || uploadedMediaUrls.length > 0;
 
   return (
     <>
@@ -362,19 +355,6 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
             </div>
           )}
 
-          {selectedSticker && (
-            <div className="mt-2.5 relative inline-flex items-center">
-              <StickerAttachment imageUrl={selectedSticker.imageUrl} audioUrl={selectedSticker.audioUrl} size="comment" />
-              <button
-                type="button"
-                onClick={() => setSelectedSticker(null)}
-                className="absolute -top-1 -end-1 w-6 h-6 rounded-full bg-black/85 border border-white/20 text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
           {showPollBuilder && (
             <div className="mt-2.5 pt-2.5 border-t border-white/[0.07] space-y-2">
               <input
@@ -456,16 +436,6 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
                 >
                   <BarChart2 className="w-5 h-5" strokeWidth={1.85} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setStickerPickerOpen(true)}
-                  title={lang === 'en' ? 'Add sticker or sound sticker' : 'إضافة ملصق أو ملصق صوتي'}
-                  className={`w-9 h-9 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
-                    selectedSticker ? 'text-[#25F4EE]' : 'text-[#A6A7B2] hover:text-white'
-                  }`}
-                >
-                  <Sticker className="w-5 h-5" strokeWidth={1.85} />
-                </button>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -479,7 +449,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
                   type="submit"
                   variant="luminous"
                   loading={publishing}
-                  disabled={(!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic && !selectedSticker) || countTags(draft) > 5}
+                  disabled={(!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic) || countTags(draft) > 5}
                   label={lang === 'ar' ? 'نشر' : 'Post'}
                   loadingLabel="جارٍ النشر..."
                 />
@@ -519,7 +489,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
 
             <button
               type="submit"
-              disabled={publishing || (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic && !selectedSticker)}
+              disabled={publishing || (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic)}
               className="lm-blend-btn lm-blend-rose h-9 px-5 text-xs font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
             >
               {publishing ? 'جارٍ النشر...' : 'نشر'}
@@ -641,31 +611,10 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
               >
                 <BarChart2 className="w-5 h-5" strokeWidth={1.9} />
               </button>
-              <button
-                type="button"
-                onClick={() => setStickerPickerOpen(true)}
-                title={lang === 'en' ? 'Add sticker or sound sticker' : 'إضافة ملصق أو ملصق صوتي'}
-                className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                  selectedSticker ? 'text-[#25F4EE] bg-[#25F4EE]/12' : 'text-[#D4D4D8] hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                <Sticker className="w-5 h-5" strokeWidth={1.9} />
-              </button>
             </div>
           </div>
         </form>
       )}
-
-      <StickerPickerSheet
-        open={stickerPickerOpen}
-        userId={user.id}
-        lang={lang}
-        onClose={() => setStickerPickerOpen(false)}
-        onSelectSticker={s => {
-          setSelectedSticker(s);
-          setComposerActive(true);
-        }}
-      />
     </>
   );
 });

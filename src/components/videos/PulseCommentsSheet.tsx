@@ -6,29 +6,24 @@ import {
   CornerDownLeft,
   Flag,
   Heart,
-  Image as ImageIcon,
   Languages,
   MessageCircle,
-  Mic,
   Pin,
   Sparkles,
-  Sticker,
   X,
 } from 'lucide-react';
 import type { Lang, ShortVideoItem, UserProfile, VideoCommentItem } from '../../types';
 import { AiSummonBadge, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
-import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { LiveVoiceRecorder, SmartVoicePill } from '../shared/VoiceStudio2026';
 import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
 import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveCommentShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal } from '../shared/TranslateSheetModal';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
-import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import {
   CommentCreatorMetaBadges,
-  CommentImagePreviewChip,
   CommentMediaAttachmentView,
+  TikTokCommentComposer,
   uploadCommentImageFile,
 } from '../shared/RichCommentExtras';
 import { useBackLayer } from '../../context/LayoutContext';
@@ -36,6 +31,7 @@ import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { aiReactionToEmoji, reconcileSubmittedComments } from '../../lib/commentSync';
 import { t } from '../../lib/i18n';
 import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { PULSE_TRANSLATE_LANGS } from './pulseHelpers';
 
 interface PulseCommentsSheetProps {
@@ -93,15 +89,12 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
   const [commentImageUrl, setCommentImageUrl] = useState<string | null>(null);
   const [uploadingCommentImg, setUploadingCommentImg] = useState(false);
-  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
-  const imgInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleClose = useCallback(() => {
     setRecordingVoice(false);
     setExpandedReplyCounts({});
     setCommentImageUrl(null);
-    setStickerPickerOpen(false);
     setPreviewImageUrl(null);
     onClose();
   }, [onClose]);
@@ -116,7 +109,6 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
     setReplyTo(null);
     setEditingCommentId(null);
     setCommentImageUrl(null);
-    setStickerPickerOpen(false);
     setPreviewImageUrl(null);
 
     const cached = commentsCacheRef.current[video.id];
@@ -652,7 +644,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-xs flex-wrap">
                           {c.isAi ? (
-                            <span className="font-semibold text-[#F2F2F5]">{c.displayName}</span>
+                            <span className="font-semibold text-[#F2F2F5]">{formatShortDisplayName(c.displayName)}</span>
                           ) : (
                             <button
                               type="button"
@@ -660,9 +652,9 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                 handleClose();
                                 onOpenProfile?.(c.userId);
                               }}
-                              className="font-semibold text-[#F2F2F5] hover:underline cursor-pointer"
+                              className="font-semibold text-[#F2F2F5] hover:underline cursor-pointer truncate max-w-[180px]"
                             >
-                              {c.displayName}
+                              {formatShortDisplayName(c.displayName)}
                             </button>
                           )}
                           {c.verified && <VerifiedIcon />}
@@ -732,7 +724,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                 <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
                                   <RichMessageText
                                     text={c.content}
-                                    maxChars={200}
+                                    maxChars={180}
                                     lang={lang}
                                     onMentionClick={handle => {
                                       handleClose();
@@ -749,6 +741,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                 imageUrl={c.imageUrl}
                                 stickerUrl={c.stickerUrl}
                                 stickerAudioUrl={c.stickerAudioUrl}
+                                currentUserId={user.id}
                                 onOpenImage={img => setPreviewImageUrl(img)}
                               />
                             </>
@@ -1016,6 +1009,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                           imageUrl={rep.imageUrl}
                                           stickerUrl={rep.stickerUrl}
                                           stickerAudioUrl={rep.stickerAudioUrl}
+                                          currentUserId={user.id}
                                           onOpenImage={img => setPreviewImageUrl(img)}
                                         />
                                       </>
@@ -1250,111 +1244,32 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
               </div>
             )}
 
-            <div className="pointer-events-auto space-y-2">
-              <CommentImagePreviewChip
-                imageUrl={commentImageUrl}
-                uploading={uploadingCommentImg}
-                onRemove={() => setCommentImageUrl(null)}
-              />
-
-              <input
-                ref={imgInputRef}
-                type="file"
-                accept="image/*"
-                onChange={e => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void handleCommentImagePick(f);
-                }}
-                className="hidden"
-              />
-
+            <div className="pointer-events-auto">
               {recordingVoice ? (
                 <LiveVoiceRecorder onCancel={() => setRecordingVoice(false)} onSend={submitVoiceComment} />
               ) : (
-                <ObsidianComposerPill
+                <TikTokCommentComposer
+                  userId={user.id}
+                  lang={lang}
                   value={commentDraft}
                   onChange={setCommentDraft}
                   onSubmit={submitTextComment}
-                  onPaste={e => {
-                    const items = Array.from(e.clipboardData?.items || []);
-                    for (const item of items) {
-                      if (item.type.startsWith('image/')) {
-                        const f = item.getAsFile();
-                        if (f) {
-                          e.preventDefault();
-                          void handleCommentImagePick(f);
-                        }
-                        break;
-                      }
-                    }
-                  }}
+                  imageUrl={commentImageUrl}
+                  uploadingImage={uploadingCommentImg}
+                  onPickImageFile={f => void handleCommentImagePick(f)}
+                  onClearImage={() => setCommentImageUrl(null)}
+                  onSelectSticker={s => void sendStickerComment(s)}
+                  aiMode={aiMode}
+                  onToggleAiMode={() => setAiMode(v => !v)}
+                  onStartVoice={() => setRecordingVoice(true)}
+                  disabled={submittingComment}
                   placeholder={aiMode ? 'اسأل LM AI عن هذا الفيديو...' : lang === 'ar' ? 'أضف تعليقًا...' : 'Add comment...'}
-                  extraEnd={
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => imgInputRef.current?.click()}
-                        title={lang === 'en' ? 'Attach image reply' : 'إرفاق صورة للتعليق'}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                          commentImageUrl ? 'text-[#25F4EE]' : 'text-[#A1A1AA] hover:text-white'
-                        }`}
-                      >
-                        <ImageIcon className="w-[15px] h-[15px]" strokeWidth={1.9} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStickerPickerOpen(true)}
-                        title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-[#25F4EE] cursor-pointer transition-colors shrink-0"
-                      >
-                        <Sticker className="w-[15px] h-[15px]" strokeWidth={1.9} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAiMode(v => !v)}
-                        title="تفعيل أو إيقاف الذكاء الاصطناعي"
-                        className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
-                          aiMode
-                            ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
-                            : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
-                        }`}
-                      >
-                        <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />
-                        <span>AI</span>
-                      </button>
-                    </div>
-                  }
-                  customAction={
-                    commentDraft.trim() || commentImageUrl ? (
-                      <ChromeArrowButton type="submit" disabled={submittingComment || uploadingCommentImg} size={36} />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setRecordingVoice(true)}
-                        title="رد صوتي"
-                        className="chrome-rim-btn w-[36px] h-[36px] shrink-0 cursor-pointer"
-                      >
-                        <span className="chrome-rim-btn-inner text-[#D4D4D8] hover:text-white transition-colors">
-                          <Mic className="w-[16px] h-[16px]" strokeWidth={1.9} />
-                        </span>
-                      </button>
-                    )
-                  }
                 />
               )}
             </div>
           </div>
         </div>
       </div>
-
-      <StickerPickerSheet
-        open={stickerPickerOpen}
-        userId={user.id}
-        lang={lang}
-        onClose={() => setStickerPickerOpen(false)}
-        onSelectSticker={s => void sendStickerComment(s)}
-      />
 
       {previewImageUrl && (
         <div

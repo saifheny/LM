@@ -167,7 +167,7 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
                     onClose();
                   }}
                   aria-label={t(lang, 'back')}
-                  className="w-10 h-10 rounded-full bg-black/40 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition-colors"
+                  className="lm-blend-nav-btn w-10 h-10 flex items-center justify-center cursor-pointer"
                 >
                   {lang === 'en' ? <ArrowLeft className="w-5 h-5" /> : <ArrowRight className="w-5 h-5" />}
                 </button>
@@ -312,7 +312,8 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(false)}
-                      className="w-8 h-8 rounded-full bg-white/[0.08] text-white flex items-center justify-center cursor-pointer"
+                      aria-label="إغلاق"
+                      className="lm-blend-nav-btn w-8 h-8 flex items-center justify-center cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>

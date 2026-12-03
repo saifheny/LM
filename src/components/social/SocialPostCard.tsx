@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { Lang, SocialPost } from '../../types';
 import { AiSummonBadge, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
-import { NavAiIcon } from '../shared/Icons2026Pro';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { StickerAttachment } from '../shared/StickerAttachment';
 import { PreviewCommentVoiceButton, SmartVoicePill } from '../shared/VoiceStudio2026';
@@ -28,6 +27,7 @@ import {
 } from '../shared/PostTranslateOverlay';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { formatRelativeTime } from '../../lib/time';
+import { formatShortDisplayName, shortenCommentPreview } from '../../lib/nameFormat';
 import { countTags, formatCount, isVideoMediaUrl, QuotedPostCard } from './socialHelpers';
 
 interface SocialPostCardProps {
@@ -195,9 +195,9 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                   e.stopPropagation();
                   onOpenProfile?.(post.userId);
                 }}
-                className="text-[14px] font-semibold text-[#F2F2F5] hover:underline truncate cursor-pointer"
+                className="text-[14px] font-semibold text-[#F2F2F5] hover:underline truncate max-w-[175px] cursor-pointer"
               >
-                {post.displayName}
+                {formatShortDisplayName(post.displayName)}
               </button>
               {post.verified && <VerifiedIcon />}
               <span className="text-[#585860]">·</span>
@@ -213,13 +213,15 @@ export const SocialPostCard = React.memo(function SocialPostCard({
               )}
             </div>
 
-            <div onClick={e => e.stopPropagation()} className="flex items-center gap-2 shrink-0">
+            <div onClick={e => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
               {post.userId !== currentUserId && (
                 <button
                   type="button"
                   onClick={() => onToggleFollow(post.userId)}
-                  className={`px-1 py-0.5 text-[12px] font-bold cursor-pointer transition-colors ${
-                    isFollowingAuthor ? 'text-[#8E8E93] hover:text-[#FDA4AF]' : 'text-[#FE2C55] hover:text-[#FB7185]'
+                  className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold cursor-pointer transition-colors border ${
+                    isFollowingAuthor
+                      ? 'bg-white/[0.06] border-white/[0.14] text-[#D4D4D8] hover:border-[#FE2C55]/45 hover:text-[#FDA4AF]'
+                      : 'bg-[#FE2C55]/14 border-[#FE2C55]/35 text-[#FE2C55] hover:bg-[#FE2C55]/22 hover:text-[#FB7185]'
                   }`}
                 >
                   {isFollowingAuthor
@@ -233,11 +235,21 @@ export const SocialPostCard = React.memo(function SocialPostCard({
               )}
               <button
                 type="button"
+                onClick={() => onToggleSave(post.id)}
+                title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
+                className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  post.savedByMe ? 'text-[#FACC15]' : 'text-[#A6A7B2] hover:text-white'
+                }`}
+              >
+                <Bookmark className={`w-[18px] h-[18px] ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.9} />
+              </button>
+              <button
+                type="button"
                 onClick={() => onSharePost(post)}
                 title={lang === 'en' ? 'Share post' : 'مشاركة المنشور'}
-                className="w-9 h-9 rounded-full text-[#A6A7B2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                className="w-8 h-8 rounded-full text-[#A6A7B2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Share2 className="w-[19px] h-[19px]" strokeWidth={1.9} />
+                <Share2 className="w-[18px] h-[18px]" strokeWidth={1.9} />
               </button>
 
               {(post.userId === currentUserId || (extraMenuItems && extraMenuItems.length > 0)) && (
@@ -507,19 +519,6 @@ export const SocialPostCard = React.memo(function SocialPostCard({
               type="button"
               onClick={e => {
                 e.stopPropagation();
-                onOpenDetail(post.id, undefined, true);
-              }}
-              title={lang === 'en' ? 'Ask LM AI in comments' : 'اسأل LM AI في التعليقات'}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer min-h-[32px] shrink-0"
-            >
-              <NavAiIcon active className="w-3.5 h-3.5 text-[#A78BFA]" />
-              <span>AI</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={e => {
-                e.stopPropagation();
                 onOpenQuote(post);
               }}
               title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
@@ -529,20 +528,6 @@ export const SocialPostCard = React.memo(function SocialPostCard({
             >
               <Repeat2 className="w-[19px] h-[19px] sm:w-5 sm:h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
               <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={e => {
-                e.stopPropagation();
-                onToggleSave(post.id);
-              }}
-              title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
-              className={`p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                post.savedByMe ? 'text-[#FACC15]' : 'hover:text-white'
-              }`}
-            >
-              <Bookmark className={`w-[19px] h-[19px] sm:w-5 sm:h-5 ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.85} />
             </button>
           </div>
 
@@ -564,19 +549,21 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 >
                   <UserAvatar initials={pc.avatarInitials} avatarUrl={pc.avatarUrl} size={22} />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-[11.5px]">
-                      <span className="font-semibold text-white group-hover/pc:underline truncate">{pc.displayName}</span>
+                    <div className="flex items-center gap-1.5 text-[11.5px] min-w-0">
+                      <span className="font-semibold text-white group-hover/pc:underline truncate max-w-[140px]">
+                        {formatShortDisplayName(pc.displayName)}
+                      </span>
                       {pc.isAi && <AiSummonBadge label="AI" compact />}
-                      <span className="text-[10px] text-[#7A7A85]">· {formatRelativeTime(pc.createdAt, lang)}</span>
+                      <span className="text-[10px] text-[#7A7A85] shrink-0">· {formatRelativeTime(pc.createdAt, lang)}</span>
                     </div>
                     {pc.audioUrl ? (
-                      <div onClick={e => e.stopPropagation()} className="mt-1">
-                        <PreviewCommentVoiceButton url={pc.audioUrl} isAi={Boolean(pc.isAi)} />
+                      <div onClick={e => e.stopPropagation()} className="mt-1.5">
+                        <PreviewCommentVoiceButton url={pc.audioUrl} durationSec={pc.audioDurationSec} isAi={Boolean(pc.isAi)} />
                       </div>
                     ) : (
                       <div className="mt-0.5 space-y-1">
                         {pc.content?.trim() && (
-                          <div className="text-[12.5px] text-[#D4D4D8] truncate">{pc.content}</div>
+                          <div className="text-[12.5px] text-[#D4D4D8] truncate">{shortenCommentPreview(pc.content)}</div>
                         )}
                         {pc.imageUrl && (
                           <img
@@ -591,6 +578,7 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                             <StickerAttachment
                               imageUrl={pc.stickerUrl}
                               audioUrl={pc.stickerAudioUrl}
+                              currentUserId={currentUserId}
                               size="preview"
                             />
                           </div>

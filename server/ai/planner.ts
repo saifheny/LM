@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig } from '../db.ts';
 import { executeScopedAction } from './actions.ts';
 import { getAiPermissions, type PendingAiAction, type ScopedToolName } from './permissions.ts';
+import { isExplicitWebOrGeneralQuery, isInternalPlatformQuery } from '../webSearch.ts';
 import {
   buildFullUserPlatformSnapshot,
   detectPlatformSearchScope,
@@ -14,6 +15,7 @@ import {
 
 /**
  * Inspects user's prompt for platform read lookups & actionable user commands.
+ * NEVER triggers LM community search when user asks a web, weather, tech, or general question!
  */
 export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
   toolContextText: string | null;
@@ -22,6 +24,18 @@ export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
 } {
   const clean = (prompt || '').trim();
   if (!clean || !actorUserId) return { toolContextText: null, preparedActions: [], autoExecutedSummaries: [] };
+
+  // When query is explicitly about Web search / Weather / World Tech & NOT asking about LM internally:
+  // skip LM platform snapshot completely so unrelated community posts ("محمد ريم كامل" etc.) are NEVER cited!
+  const webOrGeneralOnly = isExplicitWebOrGeneralQuery(clean) && !isInternalPlatformQuery(clean);
+  if (webOrGeneralOnly) {
+    return {
+      toolContextText:
+        '[توجيه السياق — بحث ويب/معلومة عامة]: هذا السؤال موجه للمعرفة الحية والإنترنت أو الطقس. أجب مباشرة ودقيقًا من بيانات الويب والطقس الحية فقط، ولا تذكر أي منشورات أو مستخدمين من مجتمع LM إطلاقًا.',
+      preparedActions: [],
+      autoExecutedSummaries: [],
+    };
+  }
 
   const contexts: string[] = [];
   const preparedActions: PendingAiAction[] = [];
@@ -48,9 +62,13 @@ export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
 
   const wantsChatSearch = /(ابحث.*دردش|في الدردشة|المحادثات|رسائل|شات|ابعت\s*ل|ابعث\s*ل|أرسل\s*ل|راسل|كلم\s)/i.test(clean);
   const wantsMusicOrMediaLookup = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|صوت|فويس|مقطع|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|تامر\s*عاشور|فيروز|أم\s*كلثوم|اديل|ويكند|اد\s*شيران|تايلور|بيلي\s*ايليش)/i.test(clean);
+  const hasExternalSearchTarget = /(?:على|في|من|عبر)\s*(?:ال)?(?:إنترنت|انترنت|نت|جوجل|ويب)/i.test(clean);
   const wantsPlatformLookup =
-    wantsMusicOrMediaLookup ||
-    /(ابحث|دور|هل\s+موجود|موجود\s*(?:عند|في|هنا)?|منشور|بوست|تعليق|فيديو|نبض|لايف|بث|حساب|ملف|مريم|يوسف|كريم|نور|عمر|ساهر|ميار|زين|سيرين|الوكلاء|الشخصيات|في المنصة|حظر|بلوك)/i.test(clean);
+    !hasExternalSearchTarget &&
+    (wantsMusicOrMediaLookup ||
+      /(?:ابحث\s*(?:في|داخل)?\s*(?:المنصة|المجتمع|نبض|المكتبة|الدردشة)|دور\s*(?:في|عندكم)|هل\s+موجود|موجود\s*(?:عند|في|هنا)|منشور|بوست|تعليق|فيديو|نبض|لايف|بث|حساب|ملف|مريم|يوسف|كريم|نور|عمر|ساهر|ميار|زين|سيرين|الوكلاء|الشخصيات|في المنصة|حظر|بلوك)/i.test(
+        clean
+      ));
   const wantsAgentsInfo = /(الشخصيات|الوكلاء|agents|الـ\s*ai\s*اللي|توليد شخصي|تحكم\s*في|اللي عملي|عملولي حظر)/i.test(clean);
 
   if (wantsChatSearch && perms.allow_chat_search) {
@@ -418,9 +436,22 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
   const permissionPrompt = !perms.auto_execute_actions
     ? { autoExecuteEnabled: false, ctaLabel: 'تفعيل الصلاحيات الكاملة' }
     : null;
+  const webOrGeneralOnly = isExplicitWebOrGeneralQuery(clean) && !isInternalPlatformQuery(clean);
+  if (webOrGeneralOnly) {
+    return {
+      toolContextText: base.toolContextText,
+      preparedActions: [],
+      autoExecutedSummaries: [],
+      platformResults: [],
+      permissionPrompt: null,
+    };
+  }
+
   const searchScope = detectPlatformSearchScope(clean);
+  const hasExternalSearchTarget = /(?:على|في|من|عبر)\s*(?:ال)?(?:إنترنت|انترنت|نت|جوجل|ويب)/i.test(clean);
   const wantsDeepLookup =
-    /(هل\s+موجود|موجود|ابحث|دور|فين|وريني|هات|عندكم|أغنية|اغنية|أغاني|اغاني|موسيقى|المكتبة|فويس|صوت|منشور|بوست|فيديو|نبض|بث|لايف|تعليق|محادثة|دردشة|حساب|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند)/i.test(
+    !hasExternalSearchTarget &&
+    /(هل\s+موجود|موجود|ابحث\s*(?:في|داخل)?\s*(?:المنصة|المجتمع|نبض|المكتبة|الدردشة)|دور\s*(?:في|عندكم)|فين|وريني|هات|عندكم|أغنية|اغنية|أغاني|اغاني|موسيقى|المكتبة|فويس|صوت|منشور|بوست|فيديو|نبض|بث|لايف|تعليق|محادثة|دردشة|حساب|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند)/i.test(
       clean
     );
   const hasMusicIntent = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|المكتبة|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند|شيران|بيلي\s*ايليش)/i.test(

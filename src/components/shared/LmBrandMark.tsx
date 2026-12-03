@@ -314,12 +314,12 @@ function renderTextWithRichEntities(
               e.stopPropagation();
               onHashtagClick(tag);
             }}
-            className="inline font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:underline cursor-pointer transition-colors"
+            className="lm-hashtag-mirror inline-block cursor-pointer"
           >
             {matchText}
           </button>
         ) : (
-          <span key={`${keyPrefix}-tag-${tokenIdx++}`} className="font-medium text-[#9CA3AF]">
+          <span key={`${keyPrefix}-tag-${tokenIdx++}`} className="lm-hashtag-mirror inline-block">
             {matchText}
           </span>
         )

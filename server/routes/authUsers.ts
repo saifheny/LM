@@ -294,13 +294,21 @@ export function createAuthUsersRouter(): Router {
       return res.status(400).json({ ok: false, error: 'يجب الموافقة على شروط استخدام الصور والمحتوى داخل المنصة لإتمام التسجيل.' });
     }
     if (!username || !displayName) return res.status(400).json({ ok: false, error: 'الاسم واسم المستخدم مطلوبان.' });
+    const cleanDisplayName = displayName.trim().replace(/\s+/g, ' ');
+    const displayWords = cleanDisplayName.split(' ').filter(Boolean);
+    if (displayWords.length === 0 || displayWords.length > 3) {
+      return res.status(400).json({ ok: false, error: 'الحد الأقصى للاسم الظاهر هو 3 أسماء فقط.' });
+    }
+    if (cleanDisplayName.length > 48) {
+      return res.status(400).json({ ok: false, error: 'الاسم طويل جداً (الحد الأقصى 48 حرفًا).' });
+    }
     const cleanUser = username.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
     if (cleanUser.length < 3) return res.status(400).json({ ok: false, error: 'اسم المستخدم 3 أحرف على الأقل.' });
     const exists = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUser);
     if (exists) return res.status(409).json({ ok: false, error: 'اسم المستخدم مسجل بالفعل.' });
 
     const id = `u_${uuid().slice(0, 8)}`;
-    const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join('') || 'LM';
+    const initials = displayWords.slice(0, 2).map(p => p[0]).join('') || 'LM';
     const hashedPw = hashPassword((password || '123456').trim() || '123456');
     const aiConsentFlag = aiConsentAccepted === false ? 0 : 1;
     const mediaReuseFlag = 1;
@@ -308,9 +316,9 @@ export function createAuthUsersRouter(): Router {
     db.prepare(`
       INSERT INTO users (id, username, password, display_name, display_name_en, bio, avatar_color, avatar_initials, country, demo_balance_egp, ai_consent_accepted, media_reuse_consent)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, cleanUser, hashedPw, displayName.trim(), displayName.trim(), 'عضو في LM', '#27272A', initials, country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
+    `).run(id, cleanUser, hashedPw, cleanDisplayName, cleanDisplayName, 'عضو في LM', '#27272A', initials, country || 'EG', 10000, aiConsentFlag, mediaReuseFlag);
 
-    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, displayName.trim()) : null;
+    const aiCompanion = aiConsentFlag ? provisionAiCompanionForUser(id, cleanDisplayName) : null;
     const user = getUserOrNull(id);
     const token = bindDeviceToUser(req, res, id);
     res.json({ ok: true, user, token, aiCompanion });
@@ -830,8 +838,9 @@ export function createAuthUsersRouter(): Router {
 
   router.patch('/api/users/:id', (req, res) => {
     const targetId = req.params.id;
-    const { displayName, bio, avatarUrl, coverUrl, location, website } = req.body as {
+    const { displayName, username, bio, avatarUrl, coverUrl, location, website } = req.body as {
       displayName?: string;
+      username?: string;
       bio?: string;
       avatarUrl?: string | null;
       coverUrl?: string | null;
@@ -841,24 +850,60 @@ export function createAuthUsersRouter(): Router {
     const existing = getUserOrNull(targetId);
     if (!existing) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
 
-    const nextName = (displayName ?? existing.displayName).trim() || existing.displayName;
+    const rawNextName = (displayName ?? existing.displayName).trim().replace(/\s+/g, ' ');
+    const nameWords = rawNextName.split(' ').filter(Boolean);
+    if (nameWords.length === 0) {
+      return res.status(400).json({ ok: false, error: 'الاسم مطلوب.' });
+    }
+    if (nameWords.length > 3) {
+      return res.status(400).json({ ok: false, error: 'الحد الأقصى للاسم هو 3 أسماء فقط.' });
+    }
+    if (rawNextName.length > 48) {
+      return res.status(400).json({ ok: false, error: 'الاسم طويل جداً (الحد الأقصى 48 حرفًا).' });
+    }
+
+    let nextUsername = existing.username;
+    if (username !== undefined) {
+      const cleanedHandle = String(username)
+        .trim()
+        .replace(/^@+/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '');
+      if (cleanedHandle.length < 3 || cleanedHandle.length > 24) {
+        return res.status(400).json({
+          ok: false,
+          error: 'اسم المستخدم (@username) يجب أن يكون من 3 إلى 24 حرفًا بالإنجليزية أو الأرقام.',
+        });
+      }
+      const conflict = db
+        .prepare('SELECT id FROM users WHERE LOWER(username) = ? AND id != ?')
+        .get(cleanedHandle, targetId);
+      if (conflict) {
+        return res.status(409).json({
+          ok: false,
+          error: 'اسم المستخدم هذا مسجل لحساب آخر بالفعل.',
+        });
+      }
+      nextUsername = cleanedHandle;
+    }
+
+    const nextName = rawNextName;
     const nextBio = (bio ?? existing.bio).trim();
     const nextAvatar = avatarUrl !== undefined ? avatarUrl : existing.avatarUrl;
     const nextCover = coverUrl !== undefined ? coverUrl : (existing.coverUrl ?? null);
     const nextLocation = (location ?? existing.location ?? '').trim();
     const nextWebsite = (website ?? existing.website ?? '').trim();
     const nextInitials =
-      nextName
-        .split(/\s+/)
+      nameWords
         .slice(0, 2)
         .map(p => p[0])
         .join('') || existing.avatarInitials;
 
     db.prepare(`
       UPDATE users
-      SET display_name = ?, bio = ?, avatar_url = ?, cover_url = ?, location = ?, website = ?, avatar_initials = ?
+      SET display_name = ?, username = ?, bio = ?, avatar_url = ?, cover_url = ?, location = ?, website = ?, avatar_initials = ?
       WHERE id = ?
-    `).run(nextName, nextBio, nextAvatar, nextCover, nextLocation, nextWebsite, nextInitials, targetId);
+    `).run(nextName, nextUsername, nextBio, nextAvatar, nextCover, nextLocation, nextWebsite, nextInitials, targetId);
 
     // Keep DM conversation display names/avatars synced if user updated their profile
     db.prepare(`

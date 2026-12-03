@@ -1017,10 +1017,10 @@ export function AppShell({
               >
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.9 }}
+                  whileTap={{ scale: 0.92 }}
                   onClick={() => setAccountOpen(false)}
                   aria-label={t(lang, 'back')}
-                  className="pointer-events-auto h-10 px-3.5 rounded-full bg-[#181920]/82 backdrop-blur-xl border border-white/[0.14] text-white inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+                  className="pointer-events-auto lm-blend-nav-btn h-10 px-3.5 text-white inline-flex items-center gap-2 cursor-pointer"
                 >
                   {lang === 'ar' ? <ArrowRight className="w-[17px] h-[17px]" /> : <ArrowLeft className="w-[17px] h-[17px]" />}
                   <span className="text-xs font-bold">{t(lang, 'account_hub')}</span>

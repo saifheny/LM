@@ -10,6 +10,7 @@ import { StickerAttachment } from '../shared/StickerAttachment';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
 import { SensitiveMediaShield } from '../shared/SensitiveShield';
 import { formatClockTime } from '../../lib/time';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { extractChatRichEmbed, isMostlyLatin } from './chatHelpers';
 import type { FloatingVoiceState } from './ChatThreadHeader';
 
@@ -315,6 +316,8 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   <StickerAttachment
                     imageUrl={msg.mediaUrl}
                     audioUrl={msg.stickerAudioUrl}
+                    currentUserId={currentUserId}
+                    title={msg.content || 'ملصق'}
                     alt={msg.content || 'ملصق'}
                     size="chat"
                   />
@@ -516,9 +519,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                         e.stopPropagation();
                         onOpenProfile?.(msg.senderId);
                       }}
-                      className="mb-1 block text-[11px] font-semibold text-[#60A5FA] hover:underline cursor-pointer"
+                      className="mb-1 block text-[11px] font-semibold text-[#60A5FA] hover:underline cursor-pointer truncate max-w-[180px]"
                     >
-                      {msg.displayName}
+                      {formatShortDisplayName(msg.displayName)}
                     </button>
                   )}
                   <SmartVoicePill

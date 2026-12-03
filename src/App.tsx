@@ -386,7 +386,19 @@ export function App() {
 
   const selectUser = useCallback((u: UserProfile) => {
     setLoggedOut(false);
-    setCurrentUser(u);
+    setCurrentUser(prev => {
+      if (prev && prev.id !== u.id) {
+        try {
+          localStorage.removeItem('lm_chat_conv_id');
+          localStorage.removeItem('lm_chat_in_thread');
+        } catch {
+          // ignore
+        }
+        setActiveChatConvId('');
+        setPendingChatConvId(null);
+      }
+      return u;
+    });
     try {
       localStorage.setItem('lm_current_user_id', u.id);
     } catch {
@@ -714,9 +726,15 @@ export function App() {
           setAuthToken(null);
           try {
             localStorage.removeItem('lm_current_user_id');
+            localStorage.removeItem('lm_chat_conv_id');
+            localStorage.removeItem('lm_chat_in_thread');
+            localStorage.removeItem('lm_profile_user_id');
           } catch {
             // ignore
           }
+          setActiveChatConvId('');
+          setPendingChatConvId(null);
+          setProfileUserId('');
           setCurrentUser(null);
           setLoggedOut(true);
         }}
@@ -808,6 +826,7 @@ export function App() {
               <AiView
                 user={currentUser}
                 lang={lang}
+                lastWsEvent={lastWsEvent}
                 onUseAudioInSocial={music => {
                   setPendingSocialAudio({ ...music, key: Date.now() });
                   setActiveTab('social');

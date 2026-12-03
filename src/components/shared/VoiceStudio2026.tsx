@@ -414,20 +414,20 @@ export function SmartVoicePill({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-[10.5px] font-mono-num text-[#9E9EA8] ps-10 gap-2">
+        <div dir="ltr" className={`flex items-center justify-between text-[10.5px] font-mono-num text-[#9E9EA8] ${compact ? 'pl-[42px]' : 'pl-[46px]'} gap-2`}>
             <span>
               {playing || curSec > 0
                 ? `${fmtAudioSec(curSec)}${totalSec > 0 ? ` / ${fmtAudioSec(totalSec)}` : ''}`
                 : totalSec > 0
                   ? fmtAudioSec(totalSec)
-                  : 'صوتي'}
+                  : '0:00'}
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={cycleSpeed}
                 title="تغيير سرعة التشغيل (إبطاء / تسريع)"
-                className="px-0.5 text-[11px] text-[#E4E4E7] hover:text-white font-semibold cursor-pointer transition-colors"
+                className="px-1.5 py-0.5 rounded-md bg-white/[0.06] text-[10.5px] text-[#E4E4E7] hover:text-white font-semibold cursor-pointer transition-colors"
               >
                 {speed}x
               </button>
@@ -854,8 +854,8 @@ export function PreviewCommentVoiceButton({
     <div
       dir="ltr"
       onClick={e => e.stopPropagation()}
-      className={`mt-1 inline-flex items-center gap-2 rounded-full px-2.5 py-1 border max-w-[235px] ${
-        isAi ? 'bg-[#7C5CFF]/12 border-[#7C5CFF]/30' : 'bg-white/[0.06] border-white/[0.09]'
+      className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 border min-w-[172px] max-w-[248px] ${
+        isAi ? 'bg-[#7C5CFF]/14 border-[#7C5CFF]/32' : 'bg-white/[0.07] border-white/[0.11]'
       }`}
     >
       <audio
@@ -886,9 +886,13 @@ export function PreviewCommentVoiceButton({
           playing ? 'bg-[#25F4EE] text-black' : 'bg-white text-black hover:scale-105'
         }`}
       >
-        {playing ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ms-0.5" />}
+        {playing ? (
+          <Pause className="w-3 h-3 fill-current" />
+        ) : (
+          <Play className="w-3 h-3 fill-current translate-x-[0.5px]" />
+        )}
       </button>
-      <div className="flex items-center gap-[2px] h-4 flex-1 min-w-[68px]">
+      <div className="flex items-center justify-between gap-[2.5px] h-4 flex-1 min-w-[80px]">
         {miniBars.map((h, i) => {
           const active = (i + 1) / miniBars.length <= ratio;
           return (
@@ -896,13 +900,13 @@ export function PreviewCommentVoiceButton({
               key={i}
               style={{ height: `${h}%` }}
               className={`w-[2.5px] rounded-full transition-colors ${
-                active || playing ? 'bg-[#25F4EE]' : 'bg-white/30'
+                active || playing ? 'bg-[#25F4EE]' : 'bg-white/35'
               }`}
             />
           );
         })}
       </div>
-      <span className="text-[10px] font-mono-num text-[#D4D4D8] shrink-0">
+      <span className="text-[10.5px] font-mono-num text-[#E4E4E7] shrink-0 tabular-nums">
         {fmtAudioSec(playing || curSec > 0 ? curSec : durSec)}
       </span>
     </div>

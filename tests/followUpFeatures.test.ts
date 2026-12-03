@@ -26,6 +26,9 @@ const { cleanAiOutputFormatting } = await import('../server/aiGateway.ts');
 const { pickAiReactionForMessage, reactionKeyToEmoji } = await import('../server/services/chatHelpers.ts');
 const { detectPlatformSearchScope, toolSearchPlatformDeepAsync } = await import('../server/ai/snapshot.ts');
 const { triggerLmAiProactiveCheckIn } = await import('../server/aiAgentEngine.ts');
+const { runSmartPlatformPrepassAsync } = await import('../server/aiTools.ts');
+const { cleanWebSearchTopic, isExplicitWebOrGeneralQuery } = await import('../server/webSearch.ts');
+const { loadFeedPreviewCommentsMap } = await import('../server/services/common.ts');
 const { aiReactionToEmoji, reconcileSubmittedComments } = await import('../src/lib/commentSync.ts');
 
 function connectWs(port: number, token: string): Promise<{ ws: WebSocket; frames: Array<{ event: string; payload: Record<string, unknown> }> }> {
@@ -302,5 +305,43 @@ describe('Follow-Up Improvements Suite', () => {
     const second = await triggerLmAiProactiveCheckIn('u_karim', { immediate: false });
     expect(second.sent).toBe(true);
     expect(second.text).not.toBe(firstMsg);
+  });
+
+  it('never leaks internal LM posts/sources when asking about weather or web search topics', async () => {
+    expect(isExplicitWebOrGeneralQuery('توقعات الطقس')).toBe(true);
+    expect(isExplicitWebOrGeneralQuery('ابحث على الإنترنت عن التكنولوجيا')).toBe(true);
+    expect(isExplicitWebOrGeneralQuery('هل يوجد أغاني عمرو دياب في المنشورات؟')).toBe(false);
+    expect(cleanWebSearchTopic('ابحث على الإنترنت عن التكنولوجيا')).toBe('التكنولوجيا');
+
+    const weatherPre = await runSmartPlatformPrepassAsync('u_karim', 'توقعات الطقس اليوم');
+    expect(weatherPre.platformResults).toEqual([]);
+    expect(weatherPre.toolContextText || '').not.toContain('أحدث منشورات المجتمع');
+
+    const webPre = await runSmartPlatformPrepassAsync('u_karim', 'ابحث على الإنترنت عن أحدث التكنولوجيا');
+    expect(webPre.platformResults).toEqual([]);
+    expect(webPre.toolContextText || '').not.toContain('أحدث منشورات المجتمع');
+  });
+
+  it('randomizes feed preview comments (1 or 2 count and shuffled order)', () => {
+    // Seed 5 top-level comments on p_1 to check random size/order variance across calls
+    for (let i = 1; i <= 5; i++) {
+      db.prepare(`
+        INSERT OR IGNORE INTO post_comments (id, post_id, user_id, content, created_at)
+        VALUES (?, 'p_1', 'u_mariam', ?, datetime('now'))
+      `).run(`pc_rand_${i}`, `تعليق عشوائي رقم ${i}`);
+    }
+
+    const seenLengths = new Set<number>();
+    const seenFirstIds = new Set<string>();
+    for (let run = 0; run < 24; run++) {
+      const m = loadFeedPreviewCommentsMap(['p_1'], 'u_karim');
+      const items = m.get('p_1') || [];
+      expect(items.length).toBeGreaterThanOrEqual(1);
+      expect(items.length).toBeLessThanOrEqual(2);
+      seenLengths.add(items.length);
+      if (items[0]?.id) seenFirstIds.add(String(items[0].id));
+    }
+    expect(seenLengths.size).toBe(2);
+    expect(seenFirstIds.size).toBeGreaterThanOrEqual(2);
   });
 });

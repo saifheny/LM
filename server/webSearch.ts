@@ -53,6 +53,16 @@ const EXPLICIT_EXTERNAL_PLATFORM_RX =
 const INTERNAL_LM_PLATFORM_RX =
   /(في الدردش|في الخاص|دردشتي|دردشات[ي]?|محادثاتي|رسايلي|رسائلي|حسابي|منشوراتي|تعليقاتي|اشعاراتي|إشعاراتي|في\s*(?:ال)?(?:منشورات|بوستات|المجتمع|نبض|مكتبة|مكتبه)|مكتبة\s*(?:الموسيقى|الأغاني|الاغاني|LM)|عملي حظر|عمل لي حظر|عملولي حظر|عملي بلوك|عمل لي بلوك|حظرني|مين حظر|مين عملي|فك البلوك|فك الحظر|الغي الحظر|ألغي الحظر|شيل الحظر|ارفع الحظر|احظر |اعمل حظر|الوكلاء|الشخصيات|في المنصة|على المنصة|في التطبيق|\bLM\b|باسمي|نيابة عني|اعمل فولو|اعمل لايك|ابعت ل|ابعث ل|أرسل ل|راسل |كلم |انشر |علق على|علق ل|امسح منشور|احذف منشور|متابعين|متابعون|ساهر|ميار|زين الشاذلي|سيرين|مريم الشريف|يوسف المنصوري|كريم فؤاد|نور حسن|عمر طارق|تالا|أدهم|ليان|نديم)/i;
 
+const EXPLICIT_WEB_SEARCH_RX =
+  /(?:(?:على|في|من|عبر)\s*(?:ال)?(?:إنترنت|انترنت|نت|جوجل|ويب)|\b(?:on\s+the\s+internet|google|web\s*search|online\s+search)\b|(?:توقعات\s*الطقس|حالة\s*الطقس|درجة\s*الحرارة|درجات\s*الحرارة|الأحوال\s*الجوية|\bweather\b|\bforecast\b)|(?:أخبار\s*العالم|اخبار\s*العالم|أخبار\s*اليوم|اخبار\s*اليوم|سعر\s*الدولار|أسعار\s*الذهب|التكنولوجيا|تقنية|\bworld\s*news\b|\btech(?:nology)?\b))/i;
+
+const WEATHER_QUERY_RX =
+  /(الطقس|حالة\s*الطقس|توقعات\s*الطقس|درجة\s*الحرارة|درجات\s*الحرارة|الأحوال\s*الجوية|الامطار|الأمطار|\bweather\b|\bforecast\b|\btemperature\b)/i;
+
+export function isWeatherQuery(prompt: string): boolean {
+  return WEATHER_QUERY_RX.test((prompt || '').trim());
+}
+
 export function isInternalPlatformQuery(prompt: string): boolean {
   const clean = (prompt || '').trim();
   if (!clean) return false;
@@ -60,6 +70,25 @@ export function isInternalPlatformQuery(prompt: string): boolean {
     return false;
   }
   return INTERNAL_LM_PLATFORM_RX.test(clean);
+}
+
+export function isExplicitWebOrGeneralQuery(prompt: string): boolean {
+  const clean = (prompt || '').trim();
+  if (!clean) return false;
+  if (isInternalPlatformQuery(clean)) return false;
+  return EXPLICIT_WEB_SEARCH_RX.test(clean);
+}
+
+export function cleanWebSearchTopic(raw: string): string {
+  return (raw || '')
+    .replace(/(?:ممكن\s+تقولي|لو\s+سمحت|من\s+فضلك|عايز\s+اعرف|عايز\s+أعرف|قل\s+لي|قولي|قلي)/gi, ' ')
+    .replace(/(?:ابحث|دور|فتش|هات|ابحثلي|ابحث\s+لي)\s*(?:على|في|من|عبر)?\s*(?:ال)?(?:إنترنت|انترنت|نت|جوجل|ويب)?\s*(?:عن|حول|بخصوص)?/gi, ' ')
+    .replace(/(?:على|في|من|عبر)\s*(?:ال)?(?:إنترنت|انترنت|نت|جوجل|ويب)/gi, ' ')
+    .replace(/\b(?:search|google|internet|the\s+web|online|for|about|please|tell\s+me)\b/gi, ' ')
+    .replace(/^(?:عن|حول|بخصوص|ما\s+هي|ما\s+هو|إيه|ايه|توقعات|حالة)\s+/gi, ' ')
+    .replace(/[؟?!.,،؛:"«»]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function shouldFetchLiveWeb(prompt: string, source?: string): boolean {
@@ -175,13 +204,14 @@ async function fetchHackerNewsTech(limit = 4): Promise<LiveWebSnippet[]> {
 }
 
 async function searchGoogleNews(query: string): Promise<LiveWebSnippet[]> {
-  const isArabic = /[\u0600-\u06FF]/.test(query);
+  const topicClean = cleanWebSearchTopic(query) || query.trim();
+  const isArabic = /[\u0600-\u06FF]/.test(topicClean || query);
   const hl = isArabic ? 'ar' : 'en';
   const gl = isArabic ? 'EG' : 'US';
   const ceid = isArabic ? 'EG:ar' : 'US:en';
 
   const wantsNews = NEWS_TOPIC_RX.test(query);
-  const wantsTech = TECH_TOPIC_RX.test(query);
+  const wantsTech = TECH_TOPIC_RX.test(topicClean || query);
   const wantsBroadWorld = BROAD_WORLD_NEWS_RX.test(query);
 
   const tasks: Promise<LiveWebSnippet[]>[] = [];
@@ -204,22 +234,16 @@ async function searchGoogleNews(query: string): Promise<LiveWebSnippet[]> {
     tasks.push(fetchHackerNewsTech(3));
   }
 
-  // Always run keyword search RSS when query is specific (not purely "what's the news today")
-  if (!wantsBroadWorld || tasks.length === 0) {
-    const cleanedSearch = query
-      .replace(/(ايه|إيه|ما هي|ما هو|قولي|قلي|ابحث عن|النهارده|النهاردة|اليوم|[؟?!])/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 100);
-    if (cleanedSearch.length >= 3) {
-      tasks.push(
-        fetchRssFeed(
-          `https://news.google.com/rss/search?q=${encodeURIComponent(cleanedSearch)}&hl=${hl}&gl=${gl}&ceid=${ceid}`,
-          'Google News',
-          4
-        )
-      );
-    }
+  // Run keyword RSS ONLY on meaningful cleaned topic keywords (never filler "الإنترنت / ابحث")
+  if (!wantsBroadWorld && topicClean.length >= 3) {
+    const cleanedSearch = topicClean.slice(0, 90);
+    tasks.push(
+      fetchRssFeed(
+        `https://news.google.com/rss/search?q=${encodeURIComponent(cleanedSearch)}&hl=${hl}&gl=${gl}&ceid=${ceid}`,
+        'Google News',
+        4
+      )
+    );
   }
 
   if (tasks.length === 0) {
@@ -346,6 +370,32 @@ async function searchWikipedia(query: string): Promise<LiveWebSnippet[]> {
   }
 }
 
+function normalizeTopicToken(s: string): string {
+  return s
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase()
+    .replace(/^ال(?=[أ-ي]{3,}|[a-z])/i, '')
+    .trim();
+}
+
+const GENERIC_QUERY_WORDS = new Set([
+  'اليوم', 'النهارده', 'النهاردة', 'حديث', 'جديد', 'اخبار', 'عالم', 'العالم', 'توقعات',
+  'معلومات', 'تفاصيل', 'بحث', 'ابحث', 'انترنت', 'جوجل', 'ويب', 'today', 'latest', 'news', 'search',
+]);
+
+function isSnippetTopicallyRelevant(item: LiveWebSnippet, topicTokens: string[], isBroadFeed: boolean): boolean {
+  if (isBroadFeed || topicTokens.length === 0) return true;
+  const hay = normalizeTopicToken(`${item.title} ${item.snippet || ''}`);
+  return topicTokens.some(tok => {
+    if (hay.includes(tok)) return true;
+    const bare = tok.replace(/^ال/, '');
+    return bare.length >= 3 && hay.includes(bare);
+  });
+}
+
 export async function gatherLiveWebBundle(query: string): Promise<{
   contextText: string | null;
   sources: WebSourceCitation[];
@@ -353,16 +403,33 @@ export async function gatherLiveWebBundle(query: string): Promise<{
   const clean = query.trim().slice(0, 180);
   if (!clean) return { contextText: null, sources: [] };
 
+  // Pure Weather forecasts are handled cleanly by Open-Meteo Meteorological API (avoid news clickbait!)
+  if (isWeatherQuery(clean) && !NEWS_TOPIC_RX.test(clean)) {
+    return { contextText: null, sources: [] };
+  }
+
+  const topicClean = cleanWebSearchTopic(clean) || clean;
+  const topicTokens = Array.from(
+    new Set(
+      topicClean
+        .split(/\s+/)
+        .map(normalizeTopicToken)
+        .filter(t => t.length >= 3 && !GENERIC_QUERY_WORDS.has(t))
+    )
+  );
+  const isBroadFeed = BROAD_WORLD_NEWS_RX.test(clean) || TECH_TOPIC_RX.test(topicClean);
+
   const [newsItems, ddg, wiki] = await Promise.all([
     searchGoogleNews(clean),
-    searchDuckDuckGoLite(clean),
-    searchWikipedia(clean),
+    searchDuckDuckGoLite(topicClean),
+    searchWikipedia(topicClean),
   ]);
 
   const seenKeys = new Set<string>();
   const combined: LiveWebSnippet[] = [];
-  for (const item of [...newsItems, ...ddg, ...wiki]) {
+  for (const item of [...ddg, ...wiki, ...newsItems]) {
     if (!item.title || (!item.snippet && !item.url)) continue;
+    if (!isSnippetTopicallyRelevant(item, topicTokens, isBroadFeed)) continue;
     const dedupKey = item.title.toLowerCase().slice(0, 55);
     if (seenKeys.has(dedupKey)) continue;
     seenKeys.add(dedupKey);

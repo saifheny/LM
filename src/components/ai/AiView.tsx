@@ -47,6 +47,7 @@ import { t } from '../../lib/i18n';
 interface AiViewProps {
   user: UserProfile;
   lang: Lang;
+  lastWsEvent?: { event: string; payload: unknown; seq?: number } | null;
   onUseAudioInSocial?: (music: { url: string; title: string }) => void;
   onUseAudioInPulse?: (music: { url: string; title: string }) => void;
   onOpenPost?: (postId: string) => void;
@@ -172,6 +173,7 @@ function getDailyWelcomePrompts(lang: Lang): WelcomePromptCard[] {
 export function AiView({
   user,
   lang,
+  lastWsEvent,
   onUseAudioInSocial,
   onUseAudioInPulse,
   onOpenPost,
@@ -181,10 +183,11 @@ export function AiView({
   onOpenLive,
 }: AiViewProps) {
   const { setComposerFocused, mobileNavExpanded, setMobileNavExpanded } = useLayout();
+  const activeSessionStorageKey = `lm_ai_active_session_${user.id}`;
   const [turns, setTurns] = useState<AiTurn[]>([]);
   const [sessionId, setSessionIdState] = useState<string | null>(() => {
     try {
-      return sessionStorage.getItem('lm_ai_refresh_session') || null;
+      return localStorage.getItem(`lm_ai_active_session_${user.id}`) || sessionStorage.getItem('lm_ai_refresh_session') || null;
     } catch {
       return null;
     }
@@ -354,15 +357,23 @@ export function AiView({
     }
   }, []);
 
-  const setSessionId = useCallback((id: string | null) => {
-    setSessionIdState(id);
-    try {
-      if (id) sessionStorage.setItem('lm_ai_refresh_session', id);
-      else sessionStorage.removeItem('lm_ai_refresh_session');
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setSessionId = useCallback(
+    (id: string | null) => {
+      setSessionIdState(id);
+      try {
+        if (id) {
+          localStorage.setItem(activeSessionStorageKey, id);
+          sessionStorage.setItem('lm_ai_refresh_session', id);
+        } else {
+          localStorage.removeItem(activeSessionStorageKey);
+          sessionStorage.removeItem('lm_ai_refresh_session');
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [activeSessionStorageKey]
+  );
 
   const setSelectedCompanyId = useCallback((cid: string) => {
     setSelectedCompanyIdState(cid);
@@ -581,63 +592,119 @@ export function AiView({
     }
   }, []);
 
+  const [serverPendingInProgress, setServerPendingInProgress] = useState(false);
+
+  const syncSessionFromServer = useCallback(
+    async (sid: string) => {
+      try {
+        const res = await apiGet<{
+          ok: boolean;
+          inProgress?: boolean;
+          pendingGeneration?: { assistantMsgId?: string; statusText?: string; partialText?: string } | null;
+          sessionMessageCount?: number;
+          sessionMaxMessages?: number;
+          sessionLimitReached?: boolean;
+          messages: Array<{
+            id: string;
+            role: 'user' | 'assistant';
+            content: string;
+            audio_url?: string | null;
+            transcript?: string | null;
+            attachment_url?: string | null;
+            company_id?: string;
+            model_label?: string;
+          }>;
+        }>(`/api/ai/sessions/${sid}/messages`);
+
+        const mapped: AiTurn[] = (res.messages || []).map(m => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          audioUrl: m.audio_url || null,
+          transcript: m.transcript || null,
+          attachmentUrl: m.attachment_url || null,
+          companyId: m.company_id || selectedCompanyId,
+          modelLabel: m.model_label ? shortenModelLabel(m.model_label) : undefined,
+          feedback: null,
+        }));
+
+        if (res.inProgress) {
+          mapped.push({
+            id: res.pendingGeneration?.assistantMsgId || `pending_${sid}`,
+            role: 'assistant',
+            content: res.pendingGeneration?.partialText || '',
+            statusText: res.pendingGeneration?.statusText || 'جارٍ استكمال الإجابة...',
+            streaming: true,
+            companyId: selectedCompanyId,
+            feedback: null,
+          });
+          setServerPendingInProgress(true);
+        } else {
+          setServerPendingInProgress(false);
+        }
+
+        if (mapped.length > 0) {
+          setTurns(mapped);
+          setSessionUsage({
+            count: res.sessionMessageCount ?? mapped.length,
+            max: res.sessionMaxMessages ?? 30,
+            limitReached: Boolean(res.sessionLimitReached) || mapped.length >= (res.sessionMaxMessages ?? 30),
+          });
+        } else {
+          setSessionId(null);
+          setSessionUsage(null);
+          setTurns([]);
+        }
+      } catch {
+        // ignore transient sync error
+      }
+    },
+    [selectedCompanyId, setSessionId]
+  );
+
+  // Restore saved user session ONLY on mount / user switch (NEVER reset when user changes model!)
+  const restoredForUserRef = useRef<string | null>(null);
   useEffect(() => {
     loadProviderStatus();
     loadSessions();
     fetchLiveModels(selectedCompanyId);
-    // Restore active AI session ONLY on browser refresh while remaining inside LM AI tab!
+    if (restoredForUserRef.current === user.id) return;
+    restoredForUserRef.current = user.id;
+
     const savedSess = (() => {
       try {
-        return sessionStorage.getItem('lm_ai_refresh_session');
+        return localStorage.getItem(activeSessionStorageKey) || sessionStorage.getItem('lm_ai_refresh_session');
       } catch {
         return null;
       }
     })();
     if (savedSess) {
-      apiGet<{
-        ok: boolean;
-        sessionMessageCount?: number;
-        sessionMaxMessages?: number;
-        sessionLimitReached?: boolean;
-        messages: Array<{
-          id: string;
-          role: 'user' | 'assistant';
-          content: string;
-          audio_url?: string | null;
-          transcript?: string | null;
-          attachment_url?: string | null;
-          company_id?: string;
-          model_label?: string;
-        }>;
-      }>(`/api/ai/sessions/${savedSess}/messages`)
-        .then(res => {
-          if (res.messages && res.messages.length > 0) {
-            setTurns(
-              res.messages.map(m => ({
-                id: m.id,
-                role: m.role,
-                content: m.content,
-                audioUrl: m.audio_url || null,
-                transcript: m.transcript || null,
-                attachmentUrl: m.attachment_url || null,
-                companyId: m.company_id || selectedCompanyId,
-                modelLabel: m.model_label ? shortenModelLabel(m.model_label) : undefined,
-                feedback: null,
-              }))
-            );
-            setSessionUsage({
-              count: res.sessionMessageCount ?? res.messages.length,
-              max: res.sessionMaxMessages ?? 30,
-              limitReached: Boolean(res.sessionLimitReached) || res.messages.length >= (res.sessionMaxMessages ?? 30),
-            });
-          } else {
-            setSessionId(null);
-            setSessionUsage(null);
-          }
-        })
-        .catch(() => {});
+      setSessionIdState(savedSess);
+      void syncSessionFromServer(savedSess);
+    } else {
+      setSessionIdState(null);
+      setTurns([]);
+      setSessionUsage(null);
     }
-  }, [loadProviderStatus, loadSessions, fetchLiveModels, selectedCompanyId, setSessionId]);
+  }, [user.id, activeSessionStorageKey, loadProviderStatus, loadSessions, fetchLiveModels, syncSessionFromServer, selectedCompanyId]);
+
+  // Listen to WebSocket background AI completion & poll cleanly if session is still finishing server-side
+  useEffect(() => {
+    if (!lastWsEvent || lastWsEvent.event !== 'ai:session_updated') return;
+    const payload = lastWsEvent.payload as { sessionId?: string } | undefined;
+    if (payload?.sessionId && payload.sessionId === sessionId) {
+      loadSessions();
+      void syncSessionFromServer(payload.sessionId);
+    }
+  }, [lastWsEvent, sessionId, loadSessions, syncSessionFromServer]);
+
+  useEffect(() => {
+    if (!serverPendingInProgress || !sessionId || loading) return;
+    const iv = window.setInterval(() => {
+      void syncSessionFromServer(sessionId);
+    }, 1500);
+    return () => window.clearInterval(iv);
+  }, [serverPendingInProgress, sessionId, loading, syncSessionFromServer]);
 
   // Auto-refresh live models whenever user drills into a company
   useEffect(() => {
@@ -680,44 +747,7 @@ export function AiView({
     setSessionId(sess.id);
     if (sess.company_id) setSelectedCompanyId(sess.company_id);
     if (sess.model_id) setSelectedModelId(sess.model_id);
-    try {
-      const res = await apiGet<{
-        ok: boolean;
-        sessionMessageCount?: number;
-        sessionMaxMessages?: number;
-        sessionLimitReached?: boolean;
-        messages: Array<{
-          id: string;
-          role: 'user' | 'assistant';
-          content: string;
-          audio_url?: string | null;
-          transcript?: string | null;
-          attachment_url?: string | null;
-          company_id?: string;
-          model_label?: string;
-        }>;
-      }>(`/api/ai/sessions/${sess.id}/messages`);
-      setTurns(
-        res.messages.map(m => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-          audioUrl: m.audio_url || null,
-          transcript: m.transcript || null,
-          attachmentUrl: m.attachment_url || null,
-          companyId: m.company_id || sess.company_id,
-          modelLabel: m.model_label ? shortenModelLabel(m.model_label) : undefined,
-          feedback: null,
-        }))
-      );
-      setSessionUsage({
-        count: res.sessionMessageCount ?? res.messages.length,
-        max: res.sessionMaxMessages ?? 30,
-        limitReached: Boolean(res.sessionLimitReached) || res.messages.length >= (res.sessionMaxMessages ?? 30),
-      });
-    } catch {
-      // ignore
-    }
+    await syncSessionFromServer(sess.id);
   }
 
   async function deleteSession(id: string, e?: React.MouseEvent) {
@@ -803,7 +833,7 @@ export function AiView({
         if (!jsonStr) continue;
         try {
           const ev = JSON.parse(jsonStr) as {
-            type: 'delta' | 'status' | 'done' | 'error';
+            type: 'session' | 'delta' | 'status' | 'done' | 'error';
             text?: string;
             message?: string;
             reply?: string;
@@ -822,7 +852,12 @@ export function AiView({
             platformResults?: PlatformSearchCard[];
             permissionPrompt?: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
           };
-          if (ev.type === 'status' && ev.text) {
+          if (ev.type === 'session') {
+            if (ev.sessionId) {
+              setSessionId(ev.sessionId);
+              loadSessions();
+            }
+          } else if (ev.type === 'status' && ev.text) {
             setTurns(prev =>
               prev.map(t => (t.id === assistantId ? { ...t, statusText: ev.text } : t))
             );

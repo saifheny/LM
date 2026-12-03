@@ -25,6 +25,7 @@ import type { SharePayload } from '../shared/ShareSheetModal';
 const ProfileQrModal = React.lazy(() =>
   import('./ProfileQrModal').then(m => ({ default: m.ProfileQrModal }))
 );
+import { ProfileEditorFullPage, type ProfileEditorInitialSection } from './ProfileEditorFullPage';
 import { ChromeArrowButton } from '../shared/HardwareUI';
 import {
   CoverCanvasIcon,
@@ -38,8 +39,9 @@ import { CloseOrbButton, PublishActionButton } from '../shared/ModalChrome2026';
 import { buildPostSharePayload, SocialPostCard } from '../social/SocialPostCard';
 import { SocialLightboxModal, SocialQuoteComposerModal, SocialReactorsSheet } from '../social/SocialModals';
 import { SocialAudioHubPortal } from '../social/SocialAudioLibraryModal';
-import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
+import { api, apiGet, apiPost } from '../../lib/api';
 import { t } from '../../lib/i18n';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { useRelativeTimeTick } from '../../lib/time';
 import { useBackLayer } from '../../context/LayoutContext';
 
@@ -103,19 +105,9 @@ export function ProfileView({
   // Interactive Followers / Following Directory Sheet
   const [peopleSheet, setPeopleSheet] = useState<'followers' | 'following' | null>(null);
 
-  // 2026 Profile Studio Editor Modal
+  // 2026 Full-Page Profile & Identity Studio
   const [editOpen, setEditOpen] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [editBio, setEditBio] = useState('');
-  const [editLocation, setEditLocation] = useState('');
-  const [editWebsite, setEditWebsite] = useState('');
-  const [editAvatar, setEditAvatar] = useState<string | null>(null);
-  const [editCover, setEditCover] = useState<string | null>(null);
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [uploadingKind, setUploadingKind] = useState<'avatar' | 'cover' | null>(null);
-  const [profileUploadError, setProfileUploadError] = useState<string | null>(null);
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
-  const coverInputRef = useRef<HTMLInputElement | null>(null);
+  const [editSection, setEditSection] = useState<ProfileEditorInitialSection>('identity');
 
   // Unified Post Card interactive state (music, lightbox, quote, reactors, following map)
   const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
@@ -235,14 +227,9 @@ export function ProfileView({
     }
   }
 
-  function openEditStudio() {
+  function openEditStudio(initial: ProfileEditorInitialSection = 'identity') {
     if (!profileUser) return;
-    setEditName(profileUser.displayName);
-    setEditBio(profileUser.bio || '');
-    setEditLocation(profileUser.location || '');
-    setEditWebsite(profileUser.website || '');
-    setEditAvatar(profileUser.avatarUrl);
-    setEditCover(profileUser.coverUrl || null);
+    setEditSection(initial);
     setEditOpen(true);
   }
 
@@ -306,48 +293,6 @@ export function ProfileView({
       }));
     } catch {
       loadProfile();
-    }
-  }
-
-  async function handleImageUpload(kind: 'avatar' | 'cover', e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    setUploadingKind(kind);
-    setProfileUploadError(null);
-    try {
-      const up = await apiUploadFile(f, kind === 'avatar' ? 'avatar' : 'cover');
-      if (kind === 'avatar') setEditAvatar(up.url);
-      else setEditCover(up.url);
-    } catch (err) {
-      setProfileUploadError(err instanceof Error ? err.message : 'تعذر رفع الصورة.');
-    } finally {
-      setUploadingKind(null);
-      e.target.value = '';
-    }
-  }
-
-  async function saveProfile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!profileUser || !editName.trim() || savingProfile) return;
-    setSavingProfile(true);
-    try {
-      const res = await api<{ ok: boolean; user: UserProfile }>(`/api/users/${profileUser.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          displayName: editName.trim(),
-          bio: editBio.trim(),
-          location: editLocation.trim(),
-          website: editWebsite.trim(),
-          avatarUrl: editAvatar,
-          coverUrl: editCover,
-        }),
-      });
-      setProfileUser(res.user);
-      onProfileUpdated(res.user);
-      setEditOpen(false);
-      await loadProfile();
-    } finally {
-      setSavingProfile(false);
     }
   }
 
@@ -632,7 +577,7 @@ export function ProfileView({
               <UserAvatar initials={profileUser.avatarInitials} avatarUrl={profileUser.avatarUrl} size={32} />
               <div className="min-w-0">
                 <div className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
-                  <span className="truncate">{profileUser.displayName}</span>
+                  <span className="truncate">{formatShortDisplayName(profileUser.displayName)}</span>
                   {profileUser.verified && <VerifiedIcon />}
                 </div>
               </div>
@@ -640,7 +585,7 @@ export function ProfileView({
             {isMe ? (
               <button
                 type="button"
-                onClick={openEditStudio}
+                onClick={() => openEditStudio('identity')}
                 className="h-8 px-3.5 rounded-full bg-white/[0.09] hover:bg-white/[0.15] text-xs font-semibold text-white cursor-pointer shrink-0"
               >
                 {lang === 'ar' ? 'تعديل' : 'Edit'}
@@ -684,7 +629,7 @@ export function ProfileView({
           {isMe && (
             <button
               type="button"
-              onClick={openEditStudio}
+              onClick={() => openEditStudio('cover')}
               className="absolute top-4 end-4 h-10 px-4 rounded-full bg-black/55 hover:bg-black/75 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors"
             >
               <CoverCanvasIcon className="w-4 h-4" />
@@ -697,19 +642,34 @@ export function ProfileView({
         <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-5">
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div className="relative">
-              <UserAvatar
-                initials={profileUser.avatarInitials}
-                avatarUrl={profileUser.avatarUrl}
-                size={92}
-              />
+              <div
+                role={isMe ? 'button' : undefined}
+                tabIndex={isMe ? 0 : undefined}
+                onClick={() => {
+                  if (isMe) openEditStudio('avatar');
+                }}
+                onKeyDown={e => {
+                  if (isMe && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    openEditStudio('avatar');
+                  }
+                }}
+                className={isMe ? 'cursor-pointer rounded-full' : ''}
+              >
+                <UserAvatar
+                  initials={profileUser.avatarInitials}
+                  avatarUrl={profileUser.avatarUrl}
+                  size={92}
+                />
+              </div>
 
               {/* 2026 Sculpted Portrait Studio Trigger */}
               {isMe && (
                 <button
                   type="button"
-                  onClick={openEditStudio}
-                  title="تحديث صورة الحساب"
-                  className="absolute -bottom-1 -end-1 w-9 h-9 rounded-full bg-[#1E1F28] hover:bg-[#272936] border-2 border-[#121212] flex items-center justify-center cursor-pointer transition-colors"
+                  onClick={() => openEditStudio('avatar')}
+                  title="استوديو تعديل الصورة"
+                  className="absolute -bottom-1 -end-1 w-9 h-9 rounded-full lm-blend-btn lm-blend-dark border-2 border-[#121212] flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <PortraitStudioIcon className="w-[18px] h-[18px]" />
                 </button>
@@ -758,7 +718,7 @@ export function ProfileView({
               {isMe ? (
                 <button
                   type="button"
-                  onClick={openEditStudio}
+                  onClick={() => openEditStudio('identity')}
                   className="h-10 px-4 rounded-xl bg-[#1E1F28] hover:bg-[#272936] text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <StylusEditIcon className="w-4 h-4" />
@@ -810,7 +770,9 @@ export function ProfileView({
           {/* Name + Handle + Bio + Location + Website */}
           <div className="space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">{profileUser.displayName}</h1>
+              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                {formatShortDisplayName(profileUser.displayName)}
+              </h1>
               {profileUser.verified && <VerifiedIcon />}
               {!isMe && isFriend && (
                 <span className="text-[11px] font-semibold text-[#34D399]">· {lang === 'ar' ? 'أصدقاء' : 'Friends'}</span>
@@ -1185,148 +1147,21 @@ export function ProfileView({
         </div>
       </div>
 
-      {/* 2026 PROFILE STUDIO LIVE-PREVIEW EDITOR MODAL */}
-      <AnimatePresence>
-        {editOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setEditOpen(false)}
-            style={{ paddingBottom: 'var(--lm-kb-offset, 0px)' }}
-            className="fixed inset-0 z-50 bg-black/82 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 transition-[padding] duration-150"
-          >
-            <motion.form
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 10 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-              onClick={e => e.stopPropagation()}
-              onSubmit={saveProfile}
-              style={{ maxHeight: 'calc(var(--lm-vv-h, 100dvh) - 16px)' }}
-              className="w-full max-w-[490px] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-[#131319] border border-white/[0.13] shadow-2xl"
-            >
-              <input ref={avatarInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => handleImageUpload('avatar', e)} className="hidden" />
-              <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => handleImageUpload('cover', e)} className="hidden" />
-
-              {/* Live Visual Preview Header inside Studio */}
-              <div className="relative h-32 w-full bg-[#191922] overflow-hidden">
-                {editCover ? (
-                  <img src={editCover} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-tr from-[#1D1715] via-[#261B1A] to-[#131A18]" />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#131319] via-[#131319]/25 to-black/30" />
-
-                <div className="absolute top-3 inset-x-4 flex items-center justify-between">
-                  <button
-                    type="button"
-                    disabled={uploadingKind === 'cover'}
-                    onClick={() => coverInputRef.current?.click()}
-                    className="h-8 px-3 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-xl border border-white/[0.16] text-[11.5px] font-medium text-white flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CoverCanvasIcon className="w-3.5 h-3.5" />
-                    <span>{uploadingKind === 'cover' ? 'جارٍ الرفع...' : 'صورة الغلاف'}</span>
-                  </button>
-
-                  <CloseOrbButton onClick={() => setEditOpen(false)} />
-                </div>
-              </div>
-
-              <div className="px-5 pb-5 -mt-10 relative z-10 space-y-4">
-                {profileUploadError && (
-                  <div className="px-3.5 py-2 rounded-2xl bg-[#EF4444]/15 border border-[#FB7185]/35 text-xs text-[#FDA4AF]">
-                    {profileUploadError}
-                  </div>
-                )}
-                {/* Overlapping Live Avatar Editor */}
-                <div className="flex items-end gap-3.5">
-                  <div className="relative">
-                    <UserAvatar
-                      initials={editName.slice(0, 2) || profileUser.avatarInitials}
-                      avatarUrl={editAvatar}
-                      size={72}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={uploadingKind === 'avatar'}
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="mb-1 h-9 px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.14] text-xs font-medium text-white flex items-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <PortraitStudioIcon className="w-4 h-4" />
-                    <span>{uploadingKind === 'avatar' ? 'جارٍ الرفع...' : 'تغيير الصورة الشخصية'}</span>
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#9E9EA8] px-1">الاسم</label>
-                    <input
-                      value={editName}
-                      onChange={e => setEditName(e.target.value)}
-                      placeholder="الاسم الظاهر..."
-                      className="w-full h-11 rounded-2xl bg-[#0A0A0E] border border-white/[0.1] px-4 text-xs text-white outline-none focus:border-[#FBBF24]/50"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#9E9EA8] px-1">النبذة التعريفية</label>
-                    <textarea
-                      rows={3}
-                      value={editBio}
-                      onChange={e => setEditBio(e.target.value)}
-                      placeholder="عرّف الناس بنفسك..."
-                      className="w-full rounded-2xl bg-[#0A0A0E] border border-white/[0.1] p-3.5 text-xs text-white outline-none resize-none focus:border-[#FBBF24]/50"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#9E9EA8] px-1">الموقع</label>
-                      <input
-                        value={editLocation}
-                        onChange={e => setEditLocation(e.target.value)}
-                        placeholder="مثال: القاهرة، مصر"
-                        className="w-full h-10 rounded-2xl bg-[#0A0A0E] border border-white/[0.1] px-3.5 text-xs text-white outline-none focus:border-[#34D399]/50"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#9E9EA8] px-1">الرابط الشخصي</label>
-                      <input
-                        dir="ltr"
-                        value={editWebsite}
-                        onChange={e => setEditWebsite(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full h-10 rounded-2xl bg-[#0A0A0E] border border-white/[0.1] px-3.5 text-xs font-mono-num text-white outline-none focus:border-[#34D399]/50"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.08]">
-                  <button
-                    type="button"
-                    onClick={() => setEditOpen(false)}
-                    className="h-9 px-4 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs text-[#C4C4CC] hover:text-white cursor-pointer"
-                  >
-                    إلغاء
-                  </button>
-                  <PublishActionButton
-                    type="submit"
-                    variant="luminous"
-                    loading={savingProfile}
-                    disabled={!editName.trim()}
-                    label="حفظ التغييرات"
-                    loadingLabel="جارٍ الحفظ..."
-                    icon={<Check className="w-3.5 h-3.5" />}
-                  />
-                </div>
-              </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* 2026 FULL-PAGE PROFILE & IDENTITY STUDIO */}
+      {profileUser && (
+        <ProfileEditorFullPage
+          open={editOpen}
+          user={profileUser}
+          lang={lang}
+          initialSection={editSection}
+          onClose={() => setEditOpen(false)}
+          onSaved={updated => {
+            setProfileUser(updated);
+            onProfileUpdated(updated);
+            void loadProfile();
+          }}
+        />
+      )}
 
       {/* EDIT OWN PULSE VIDEO MODAL */}
       <AnimatePresence>

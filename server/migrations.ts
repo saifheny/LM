@@ -562,6 +562,94 @@ export const MIGRATIONS: DbMigration[] = [
       addColumnIfMissing(database, 'messages', 'sticker_audio_url', 'TEXT');
     },
   },
+  {
+    version: 14,
+    name: 'v14_tiktok_stickers_favorites_and_user_recovery',
+    up: database => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS user_favorite_stickers (
+          user_id TEXT NOT NULL,
+          sticker_url TEXT NOT NULL,
+          sticker_audio_url TEXT,
+          title TEXT DEFAULT '',
+          media_type TEXT DEFAULT 'image',
+          source_sticker_id TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          PRIMARY KEY (user_id, sticker_url)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_fav_stickers_user_id ON user_favorite_stickers(user_id);
+      `);
+      addColumnIfMissing(database, 'user_stickers', 'media_type', "TEXT DEFAULT 'image'");
+
+      const userCols = getTableColumns(database, 'users');
+
+      // Repair any AI account display names broken by earlier signed bitshift ('... undefined')
+      if (userCols.has('is_ai_account') && userCols.has('display_name')) {
+        const fallbackSurnames = ['شوقي', 'ناجي', 'صلاح', 'فهمي', 'حلمي', 'علام', 'رمزي', 'شاكر', 'رفعت', 'منصور'];
+        const brokenAi = database
+          .prepare("SELECT id, display_name FROM users WHERE is_ai_account = 1 AND display_name LIKE '%undefined%'")
+          .all() as Array<{ id: string; display_name: string }>;
+        brokenAi.forEach((row, idx) => {
+          const cleanFirst = String(row.display_name || '').replace(/undefined/gi, '').trim() || 'عضو';
+          const fixed = `${cleanFirst} ${fallbackSurnames[idx % fallbackSurnames.length]}`.trim();
+          database.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(fixed, row.id);
+        });
+      }
+
+      // Recover clean member records for any orphan user_ids still referenced by posts/comments/messages/notifications
+      // so former accounts never display broken blank labels or 404 profile drawers.
+      const orphanQueries: string[] = [];
+      if (getTableColumns(database, 'posts').has('user_id')) orphanQueries.push('SELECT user_id AS uid FROM posts');
+      if (getTableColumns(database, 'post_comments').has('user_id')) orphanQueries.push('SELECT user_id AS uid FROM post_comments');
+      if (getTableColumns(database, 'video_comments').has('user_id')) orphanQueries.push('SELECT user_id AS uid FROM video_comments');
+      if (getTableColumns(database, 'messages').has('sender_id')) orphanQueries.push('SELECT sender_id AS uid FROM messages');
+      if (getTableColumns(database, 'notifications').has('actor_id')) orphanQueries.push('SELECT actor_id AS uid FROM notifications');
+
+      const orphanRows = orphanQueries.length > 0
+        ? (database
+            .prepare(`
+              SELECT DISTINCT uid FROM (${orphanQueries.join(' UNION ')}) refs
+              WHERE uid IS NOT NULL AND uid != '' AND uid != 'lm_ai'
+                AND uid NOT IN (SELECT id FROM users)
+            `)
+            .all() as Array<{ uid: string }>)
+        : [];
+      for (const orp of orphanRows) {
+        const uid = String(orp.uid);
+        const tag = uid.replace(/^u_(?:g_)?/, '').slice(0, 6) || 'member';
+        const handle = `former_${tag}_${Math.random().toString(36).slice(2, 5)}`.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        const label = 'عضو سابق';
+        try {
+          if (userCols.has('display_name_en') && userCols.has('is_ai_account') && userCols.has('avatar_initials')) {
+            database
+              .prepare(`
+                INSERT OR IGNORE INTO users (
+                  id, username, password, display_name, display_name_en, bio,
+                  avatar_color, avatar_initials, verified, is_ai_account, country
+                ) VALUES (?, ?, 'archived_account', ?, 'Former Member', 'عضو شارك سابقًا على منصة LM', '#27272A', 'عس', 0, 0, 'EG')
+              `)
+              .run(uid, handle, label);
+          } else {
+            database
+              .prepare(`
+                INSERT OR IGNORE INTO users (id, username, password, display_name)
+                VALUES (?, ?, 'archived_account', ?)
+              `)
+              .run(uid, handle, label);
+          }
+        } catch {
+          // ignore uniqueness conflict
+        }
+      }
+
+      // Clean leftover device rows whose accounts no longer exist
+      try {
+        database.exec('DELETE FROM user_devices WHERE user_id NOT IN (SELECT id FROM users);');
+      } catch {
+        // ignore if user_devices absent in baseline test schema
+      }
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

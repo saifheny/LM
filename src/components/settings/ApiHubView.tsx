@@ -112,7 +112,7 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
                 type="button"
                 onClick={() => setSelectedId(null)}
                 title={lang === 'en' ? 'Back' : 'رجوع'}
-                className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                className="lm-blend-nav-btn w-9 h-9 flex items-center justify-center cursor-pointer shrink-0"
               >
                 {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
               </button>

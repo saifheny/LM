@@ -90,9 +90,9 @@ const CONTEXT_POLICIES: Record<UploadContext, ContextPolicy> = {
     labelAr: 'مقطع موسيقي (صوت حتى 15MB)',
   },
   sticker: {
-    allowed: ['image'],
-    maxBytes: { image: 5 * MB },
-    labelAr: 'ملصق مخصص (صورة حتى 5MB)',
+    allowed: ['image', 'video'],
+    maxBytes: { image: 8 * MB, video: 40 * MB },
+    labelAr: 'ملصق مخصص (صورة حتى 8MB أو فيديو حتى 40MB)',
   },
   chat_media: {
     allowed: ['image', 'video', 'audio', 'pdf'],

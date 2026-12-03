@@ -24,6 +24,7 @@ import { ActionMenuOrb } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost } from '../../lib/api';
+import { formatShortDisplayName } from '../../lib/nameFormat';
 import { compactNum, fmtSec } from './pulseHelpers';
 import { PulseShareSheet } from './PulseShareSheet';
 import { PulseCommentsSheet } from './PulseCommentsSheet';
@@ -146,6 +147,22 @@ export function ShortVideosView({
     // Auto-collapse mobile bottom dock immediately upon entering Pulse (re-expands only on user orb tap or exit)
     setBottomDockHidden(true);
     loadVideos();
+    const onFollowChanged = (e: Event) => {
+      const det = (e as CustomEvent<{ userId?: string; following?: boolean }>).detail;
+      if (det?.userId) {
+        setVideos(prev =>
+          prev.map(item => (item.userId === det.userId ? { ...item, isFollowingAuthor: Boolean(det.following) } : item))
+        );
+      }
+    };
+    window.addEventListener('lm:follow-changed', onFollowChanged);
+    return () => {
+      window.removeEventListener('lm:follow-changed', onFollowChanged);
+      setBottomDockHidden(false);
+    };
+  }, [loadVideos, setBottomDockHidden]);
+
+  useEffect(() => {
     apiGet<{ ok: boolean; hashtags: string[] }>('/api/hashtags/trending')
       .then(res => {
         if (Array.isArray(res.hashtags) && res.hashtags.length > 0) {
@@ -166,8 +183,7 @@ export function ShortVideosView({
     } catch {
       // ignore
     }
-    return () => setBottomDockHidden(false);
-  }, [loadVideos, setBottomDockHidden]);
+  }, []);
 
   useEffect(() => {
     const onQuickCreate = (ev: Event) => {
@@ -319,7 +335,10 @@ export function ShortVideosView({
 
   async function followCreator(creatorId: string) {
     if (creatorId === user.id) return;
-    setVideos(prev => prev.map(item => (item.userId === creatorId ? { ...item, isFollowingAuthor: true } : item)));
+    const prevFollowed = Boolean(videos.find(x => x.userId === creatorId)?.isFollowingAuthor);
+    setVideos(prev =>
+      prev.map(item => (item.userId === creatorId ? { ...item, isFollowingAuthor: !prevFollowed } : item))
+    );
     try {
       const res = await apiPost<{ ok: boolean; following: boolean }>(`/api/users/${creatorId}/follow`, {
         followerId: user.id,
@@ -327,7 +346,10 @@ export function ShortVideosView({
       setVideos(prev =>
         prev.map(item => (item.userId === creatorId ? { ...item, isFollowingAuthor: res.following } : item))
       );
-      if (res.following) showToast('تمت المتابعة');
+      window.dispatchEvent(
+        new CustomEvent('lm:follow-changed', { detail: { userId: creatorId, following: Boolean(res.following) } })
+      );
+      showToast(res.following ? 'تمت المتابعة' : 'تم إلغاء المتابعة');
     } catch {
       loadVideos();
     }
@@ -728,21 +750,31 @@ export function ShortVideosView({
                           <span className="shrink-0">
                             <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={30} />
                           </span>
-                          <span className="truncate max-w-[210px] text-sm font-semibold">{v.displayName}</span>
+                          <span className="truncate max-w-[180px] text-sm font-semibold">{formatShortDisplayName(v.displayName)}</span>
                         </button>
                         {v.verified && (
                           <span className="shrink-0">
                             <VerifiedIcon />
                           </span>
                         )}
-                        {v.userId !== user.id && !v.isFollowingAuthor && (
+                        {v.userId !== user.id && (
                           <button
                             type="button"
                             onClick={() => followCreator(v.userId)}
-                            className="ms-1 px-1 py-0.5 text-[12px] font-bold text-[#FE2C55] hover:text-[#FB7185] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] inline-flex items-center gap-0.5 cursor-pointer transition-colors shrink-0"
+                            className={`ms-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0 border ${
+                              v.isFollowingAuthor
+                                ? 'bg-black/45 border-white/25 text-white/90 hover:border-[#FE2C55]/60 hover:text-[#FDA4AF]'
+                                : 'bg-[#FE2C55]/90 border-[#FE2C55] text-white hover:bg-[#EA284E]'
+                            }`}
                           >
-                            <Plus className="w-3.5 h-3.5" strokeWidth={2.8} />
-                            <span>متابعة</span>
+                            {v.isFollowingAuthor ? (
+                              <span>إلغاء المتابعة</span>
+                            ) : (
+                              <>
+                                <Plus className="w-3 h-3" strokeWidth={2.8} />
+                                <span>متابعة</span>
+                              </>
+                            )}
                           </button>
                         )}
                       </div>
@@ -836,29 +868,29 @@ export function ShortVideosView({
                           : 'bottom-[calc(118px+env(safe-area-inset-bottom))]'
                       }`}
                     >
-                      {!(v.userId !== user.id && v.isFollowingAuthor) && (
-                        <div className="relative mb-1">
+                      <div className="relative mb-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenProfile?.(v.userId)}
+                          title={formatShortDisplayName(v.displayName)}
+                          className="block rounded-full cursor-pointer hover:scale-105 transition-transform"
+                        >
+                          <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
+                        </button>
+
+                        {v.userId !== user.id && (
                           <button
                             type="button"
-                            onClick={() => onOpenProfile?.(v.userId)}
-                            title={v.displayName}
-                            className="block rounded-full cursor-pointer hover:scale-105 transition-transform"
+                            onClick={() => followCreator(v.userId)}
+                            title={v.isFollowingAuthor ? `إلغاء متابعة ${formatShortDisplayName(v.displayName)}` : `متابعة ${formatShortDisplayName(v.displayName)}`}
+                            className={`absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full border-2 border-black flex items-center justify-center cursor-pointer transition-transform ${
+                              v.isFollowingAuthor ? 'bg-white text-black hover:bg-[#FDA4AF]' : 'bg-[#FE2C55] hover:bg-[#EA284E] text-white'
+                            }`}
                           >
-                            <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
+                            {v.isFollowingAuthor ? <Check className="w-3 h-3" strokeWidth={3} /> : <Plus className="w-3 h-3" strokeWidth={3} />}
                           </button>
-
-                          {v.userId !== user.id && !v.isFollowingAuthor && (
-                            <button
-                              type="button"
-                              onClick={() => followCreator(v.userId)}
-                              title={`متابعة ${v.displayName}`}
-                              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#FE2C55] hover:bg-[#EA284E] text-white border-2 border-black flex items-center justify-center cursor-pointer transition-transform"
-                            >
-                              <Plus className="w-3 h-3" strokeWidth={3} />
-                            </button>
-                          )}
-                        </div>
-                      )}
+                        )}
+                      </div>
 
                       <button
                         type="button"

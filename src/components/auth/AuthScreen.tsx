@@ -416,7 +416,8 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <button
                   type="button"
                   onClick={() => setLoginModalOpen(false)}
-                  className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-white/80 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                  aria-label="Close"
+                  className="lm-blend-nav-btn w-8 h-8 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

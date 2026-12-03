@@ -466,6 +466,9 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
   if (liveWebCtx) {
     fullUserContent = `${liveWebCtx}\n\n${fullUserContent}`;
   }
+  if (/[\u0600-\u06FF]/.test(prompt) && !/english|بالانجليز|بالإنجليزية/i.test(prompt)) {
+    fullUserContent = `${fullUserContent}\n\n[تنبيه اللغة: التزم بالرد باللغة العربية السليمة الواضحة فقط، وبنفس لغة سؤال المستخدم].`;
+  }
 
   db.prepare('UPDATE users SET ai_used_today = ai_used_today + 1 WHERE id = ?').run(req.userId);
   const auditId = logSecurity(req.userId, req.source || 'ai_tab', 'ALLOWED', 'Processed');
@@ -907,6 +910,9 @@ export async function streamLmAi(
     }
     if (liveWebCtx) {
       fullUserContent = `${liveWebCtx}\n\n${fullUserContent}`;
+    }
+    if (/[\u0600-\u06FF]/.test(prompt) && !/english|بالانجليز|بالإنجليزية/i.test(prompt)) {
+      fullUserContent = `${fullUserContent}\n\n[تنبيه اللغة: التزم بالرد باللغة العربية السليمة الواضحة فقط، وبنفس لغة سؤال المستخدم].`;
     }
 
     const userParts: Array<Record<string, unknown>> = [];

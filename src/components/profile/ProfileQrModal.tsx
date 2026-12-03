@@ -126,7 +126,7 @@ export function ProfileQrModal({
             type="button"
             onClick={onClose}
             aria-label="إغلاق"
-            className="w-8 h-8 rounded-full hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer"
+            className="lm-blend-nav-btn w-8 h-8 flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

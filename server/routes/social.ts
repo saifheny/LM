@@ -552,8 +552,9 @@ export function createSocialRouter(): Router {
       }
     }
 
-    const cleanStickerUrl = stickerUrl && isTrustedMediaUrl(stickerUrl) ? stickerUrl : null;
-    const cleanStickerAudioUrl = stickerAudioUrl && isTrustedMediaUrl(stickerAudioUrl) ? stickerAudioUrl : null;
+    // Stickers are strictly scoped to Comments & Chat (not standalone Community posts)
+    const cleanStickerUrl: string | null = null;
+    const cleanStickerAudioUrl: string | null = null;
     const normalizedMusicUrl =
       musicUrl === '/uploads/seed/music_sunset_nile.wav' &&
       /(تملي\s*معاك|عمرو\s*دياب|tamally|amr\s*diab)/i.test(`${musicTitle || ''} ${content || ''}`) &&
@@ -993,7 +994,7 @@ export function createSocialRouter(): Router {
           postId: r.post_id,
           userId: r.user_id,
           parentId: r.parent_id ? String(r.parent_id) : null,
-          displayName: isPlatformAi ? 'AI' : (r.display_name || 'مستخدم'),
+          displayName: isPlatformAi ? 'AI' : (r.display_name || 'عضو سابق'),
           username: isPlatformAi ? 'ai' : (r.username || 'user'),
           avatarColor: '#27272A',
           avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),

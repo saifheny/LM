@@ -392,7 +392,7 @@ export function createVideosRouter(): Router {
         videoId: r.video_id,
         userId: r.user_id,
         parentId: r.parent_id ? String(r.parent_id) : null,
-        displayName: isPlatformAi ? 'AI' : (r.display_name || 'مستخدم'),
+        displayName: isPlatformAi ? 'AI' : (r.display_name || 'عضو سابق'),
         username: isPlatformAi ? 'ai' : (r.username || 'user'),
         avatarColor: '#27272A',
         avatarInitials: isPlatformAi ? 'AI' : (r.avatar_initials || 'LM'),

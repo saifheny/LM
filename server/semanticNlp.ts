@@ -344,6 +344,74 @@ export interface OpenScienceSource {
  * 2. arXiv (physics, CS, math, quantitative science preprints)
  * 3. Open-Meteo (real-time live weather forecasts with zero API keys)
  */
+function describeWmoWeatherCode(code?: number): string {
+  if (code === undefined || code === null) return 'متغير';
+  if (code === 0) return 'سماء صافية';
+  if (code <= 3) return 'غائم جزئيًا';
+  if (code <= 48) return 'ضباب أو شبورة';
+  if (code <= 57) return 'رذاذ خفيف';
+  if (code <= 67) return 'أمطار';
+  if (code <= 77) return 'ثلوج';
+  if (code <= 82) return 'زخات مطر';
+  return 'عواصف رعدية';
+}
+
+const KNOWN_CITIES_GEO: Array<{ pattern: RegExp; nameAr: string; lat: number; lon: number; tz: string }> = [
+  { pattern: /(الاسكندري|اسكندري|alexandria)/i, nameAr: 'الإسكندرية', lat: 31.2001, lon: 29.9187, tz: 'Africa/Cairo' },
+  { pattern: /(الجيزه|جيزه|giza)/i, nameAr: 'الجيزة', lat: 30.0131, lon: 31.2089, tz: 'Africa/Cairo' },
+  { pattern: /(اسوان|aswan)/i, nameAr: 'أسوان', lat: 24.0889, lon: 32.8998, tz: 'Africa/Cairo' },
+  { pattern: /(الاقصر|luxor)/i, nameAr: 'الأقصر', lat: 25.6872, lon: 32.6396, tz: 'Africa/Cairo' },
+  { pattern: /(شرم الشيخ|sharm)/i, nameAr: 'شرم الشيخ', lat: 27.9158, lon: 34.33, tz: 'Africa/Cairo' },
+  { pattern: /(الغردقه|hurghada)/i, nameAr: 'الغردقة', lat: 27.2579, lon: 33.8116, tz: 'Africa/Cairo' },
+  { pattern: /(المنصوره|mansoura)/i, nameAr: 'المنصورة', lat: 31.0409, lon: 31.3785, tz: 'Africa/Cairo' },
+  { pattern: /(الرياض|riyadh)/i, nameAr: 'الرياض', lat: 24.7136, lon: 46.6753, tz: 'Asia/Riyadh' },
+  { pattern: /(جده|jeddah)/i, nameAr: 'جدة', lat: 21.4858, lon: 39.1925, tz: 'Asia/Riyadh' },
+  { pattern: /(مكه|mecca)/i, nameAr: 'مكة المكرمة', lat: 21.3891, lon: 39.8579, tz: 'Asia/Riyadh' },
+  { pattern: /(دبي|dubai)/i, nameAr: 'دبي', lat: 25.2048, lon: 55.2708, tz: 'Asia/Dubai' },
+  { pattern: /(ابوظبي|ابو ظبي|abu dhabi)/i, nameAr: 'أبوظبي', lat: 24.4539, lon: 54.3773, tz: 'Asia/Dubai' },
+  { pattern: /(الدوحه|قطر|doha)/i, nameAr: 'الدوحة', lat: 25.2854, lon: 51.531, tz: 'Asia/Qatar' },
+  { pattern: /(الكويت|kuwait)/i, nameAr: 'الكويت', lat: 29.3759, lon: 47.9774, tz: 'Asia/Kuwait' },
+  { pattern: /(عمان\s*الاردن|عمان|amman)/i, nameAr: 'عمّان', lat: 31.9454, lon: 35.9284, tz: 'Asia/Amman' },
+  { pattern: /(بيروت|لبنان|beirut)/i, nameAr: 'بيروت', lat: 33.8938, lon: 35.5018, tz: 'Asia/Beirut' },
+  { pattern: /(بغداد|baghdad)/i, nameAr: 'بغداد', lat: 33.3152, lon: 44.3661, tz: 'Asia/Baghdad' },
+  { pattern: /(الرباط|الدار البيضاء|المغرب|casablanca|rabat)/i, nameAr: 'الدار البيضاء', lat: 33.5731, lon: -7.5898, tz: 'Africa/Casablanca' },
+  { pattern: /(تونس|tunis)/i, nameAr: 'تونس', lat: 36.8065, lon: 10.1815, tz: 'Africa/Tunis' },
+  { pattern: /(لندن|london)/i, nameAr: 'لندن', lat: 51.5074, lon: -0.1278, tz: 'Europe/London' },
+  { pattern: /(باريس|paris)/i, nameAr: 'باريس', lat: 48.8566, lon: 2.3522, tz: 'Europe/Paris' },
+  { pattern: /(نيويورك|new york)/i, nameAr: 'نيويورك', lat: 40.7128, lon: -74.006, tz: 'America/New_York' },
+  { pattern: /(القاهره|قاهره|مصر|cairo|egypt)/i, nameAr: 'القاهرة', lat: 30.0444, lon: 31.2357, tz: 'Africa/Cairo' },
+];
+
+async function resolveCityCoordinates(normPrompt: string, rawPrompt: string): Promise<{ name: string; lat: number; lon: number; tz: string }> {
+  const matched = KNOWN_CITIES_GEO.find(c => c.pattern.test(normPrompt));
+  if (matched) return { name: matched.nameAr, lat: matched.lat, lon: matched.lon, tz: matched.tz };
+
+  const inCityMatch = rawPrompt.match(/(?:في|بـ|in)\s+([أ-يA-Za-z]{3,22})/i);
+  if (inCityMatch?.[1]) {
+    try {
+      const geoRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(inCityMatch[1])}&count=1&language=ar&format=json`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (geoRes.ok) {
+        const g = (await geoRes.json()) as { results?: Array<{ name?: string; latitude?: number; longitude?: number; timezone?: string }> };
+        const top = g.results?.[0];
+        if (top && typeof top.latitude === 'number' && typeof top.longitude === 'number') {
+          return {
+            name: top.name || inCityMatch[1],
+            lat: top.latitude,
+            lon: top.longitude,
+            tz: top.timezone || 'auto',
+          };
+        }
+      }
+    } catch {
+      // fall back cleanly to Cairo
+    }
+  }
+  return { name: 'القاهرة', lat: 30.0444, lon: 31.2357, tz: 'Africa/Cairo' };
+}
+
 export async function fetchOpenScienceAndUtilityContext(prompt: string): Promise<{
   contextText: string | null;
   sources: OpenScienceSource[];
@@ -353,7 +421,7 @@ export async function fetchOpenScienceAndUtilityContext(prompt: string): Promise
   const sources: OpenScienceSource[] = [];
   const snippets: string[] = [];
 
-  const wantsWeather = /(طقس|درجه الحراره|الجو|مطر|هوا|حاله الطقس|weather|temperature|forecast)/i.test(norm);
+  const wantsWeather = /(طقس|حاله الطقس|توقعات الطقس|درجه الحراره|درجات الحراره|الاحوال الجويه|الجو|مطر|امطار|هوا|weather|temperature|forecast)/i.test(norm);
   const wantsScience = /(بحث\s*علمي|ورقه\s*علميه|دراسه|علماء|مرجع|مصدر\s*علمي|فيزياء|احياء|كيمياء|طب|فلك|كوانتم|ذكاء\s*اصطناعي|arxiv|openalex|study|research|paper|physics|medical|biology|quantum|neural)/i.test(
     norm
   );
@@ -364,24 +432,49 @@ export async function fetchOpenScienceAndUtilityContext(prompt: string): Promise
     jobs.push(
       (async () => {
         try {
+          const city = await resolveCityCoordinates(norm, clean);
           const r = await fetch(
-            'https://api.open-meteo.com/v1/forecast?latitude=30.0444&longitude=31.2357&current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=Africa%2FCairo&forecast_days=2',
-            { signal: AbortSignal.timeout(4000) }
+            `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=${encodeURIComponent(city.tz)}&forecast_days=4`,
+            { signal: AbortSignal.timeout(4500) }
           );
           if (!r.ok) return;
           const w = (await r.json()) as {
-            current?: { temperature_2m?: number; relative_humidity_2m?: number; wind_speed_10m?: number };
-            daily?: { temperature_2m_max?: number[]; temperature_2m_min?: number[] };
+            current?: {
+              temperature_2m?: number;
+              relative_humidity_2m?: number;
+              apparent_temperature?: number;
+              wind_speed_10m?: number;
+              weather_code?: number;
+            };
+            daily?: {
+              time?: string[];
+              weather_code?: number[];
+              temperature_2m_max?: number[];
+              temperature_2m_min?: number[];
+              precipitation_probability_max?: number[];
+            };
           };
           if (w.current?.temperature_2m !== undefined) {
+            const cond = describeWmoWeatherCode(w.current.weather_code);
+            const days = (w.daily?.time || [])
+              .slice(0, 3)
+              .map((dt, idx) => {
+                const maxT = w.daily?.temperature_2m_max?.[idx] ?? '--';
+                const minT = w.daily?.temperature_2m_min?.[idx] ?? '--';
+                const dCond = describeWmoWeatherCode(w.daily?.weather_code?.[idx]);
+                const rainP = w.daily?.precipitation_probability_max?.[idx];
+                const rainStr = typeof rainP === 'number' && rainP > 10 ? ` · احتمال مطر ${rainP}%` : '';
+                return `${idx === 0 ? 'اليوم' : idx === 1 ? 'غدًا' : dt}: ${dCond} (${minT}°–${maxT}°م${rainStr})`;
+              })
+              .join(' | ');
             snippets.push(
-              `[Open-Meteo Live Weather — القاهرة]: درجة الحرارة الحالية ${w.current.temperature_2m}°م، الرطوبة ${w.current.relative_humidity_2m ?? '--'}%، سرعة الرياح ${w.current.wind_speed_10m ?? '--'} كم/س، العظمى اليوم ${w.daily?.temperature_2m_max?.[0] ?? '--'}°م والصغرى ${w.daily?.temperature_2m_min?.[0] ?? '--'}°م.`
+              `[توقعات الطقس الحية من Open-Meteo — ${city.name}]: الآن ${w.current.temperature_2m}°م (${cond}، محسوسة ${w.current.apparent_temperature ?? w.current.temperature_2m}°م)، الرطوبة ${w.current.relative_humidity_2m ?? '--'}%، الرياح ${w.current.wind_speed_10m ?? '--'} كم/س. التوقعات للأيام القادمة: ${days}.`
             );
             sources.push({
-              title: 'Open-Meteo Weather API (القاهرة)',
+              title: `Open-Meteo Weather (${city.name})`,
               url: 'https://open-meteo.com/',
               host: 'open-meteo.com',
-              snippet: `${w.current.temperature_2m}°C`,
+              snippet: `${w.current.temperature_2m}°C · ${cond}`,
             });
           }
         } catch {

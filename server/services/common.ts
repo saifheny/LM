@@ -189,28 +189,27 @@ export function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string):
     if (!byPost.has(pid)) byPost.set(pid, []);
     byPost.get(pid)!.push(r);
   }
-  const hourBucket = Math.floor(Date.now() / 3_600_000);
   for (const [pid, list] of byPost.entries()) {
-    const seededSort = [...list].sort((a, b) => {
-      const ha = `${viewerId}:${hourBucket}:${a.id}`;
-      const hb = `${viewerId}:${hourBucket}:${b.id}`;
-      let va = 0;
-      let vb = 0;
-      for (let i = 0; i < ha.length; i++) va = (va * 31 + ha.charCodeAt(i)) | 0;
-      for (let i = 0; i < hb.length; i++) vb = (vb * 31 + hb.charCodeAt(i)) | 0;
-      return va - vb;
-    });
+    const shuffled = [...list];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const randomCount = shuffled.length <= 1 ? shuffled.length : Math.random() < 0.45 ? 1 : 2;
     map.set(
       pid,
-      seededSort.slice(0, 2).map(r => {
+      shuffled.slice(0, randomCount).map(r => {
         const isPlatformAi = r.user_id === 'lm_ai';
         const isAi = isPlatformAi;
+        const rawDisplay = isPlatformAi ? 'AI' : String(r.display_name || 'عضو سابق');
+        const words = rawDisplay.trim().split(/\s+/).filter(Boolean).slice(0, 3);
+        const clampedDisplay = words.join(' ').length > 24 ? `${words.join(' ').slice(0, 23).trimEnd()}…` : words.join(' ');
         return {
           id: String(r.id),
           postId: String(r.post_id),
           userId: String(r.user_id),
           parentId: null,
-          displayName: isPlatformAi ? 'AI' : String(r.display_name || 'مستخدم'),
+          displayName: clampedDisplay || 'عضو سابق',
           username: isPlatformAi ? 'ai' : String(r.username || 'user'),
           avatarColor: '#27272A',
           avatarInitials: isPlatformAi ? 'AI' : String(r.avatar_initials || 'LM'),

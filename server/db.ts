@@ -493,6 +493,31 @@ export function initDatabase() {
       PRIMARY KEY (story_id, viewer_id)
     );
 
+    CREATE TABLE IF NOT EXISTS user_stickers (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT DEFAULT '',
+      image_url TEXT NOT NULL,
+      audio_url TEXT,
+      audio_duration_sec INTEGER DEFAULT 0,
+      shape TEXT DEFAULT 'freeform',
+      media_type TEXT DEFAULT 'image',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_stickers_user_id ON user_stickers(user_id);
+
+    CREATE TABLE IF NOT EXISTS user_favorite_stickers (
+      user_id TEXT NOT NULL,
+      sticker_url TEXT NOT NULL,
+      sticker_audio_url TEXT,
+      title TEXT DEFAULT '',
+      media_type TEXT DEFAULT 'image',
+      source_sticker_id TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, sticker_url)
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_fav_stickers_user_id ON user_favorite_stickers(user_id);
+
     CREATE TABLE IF NOT EXISTS post_comment_likes (
       comment_id TEXT NOT NULL,
       user_id TEXT NOT NULL,

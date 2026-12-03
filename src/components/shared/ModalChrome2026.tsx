@@ -1,8 +1,9 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 /**
- * 2026 Sculpted Luminous Glass Close Orb (Replaces plain raw X buttons across all modals & popups)
+ * 2026 Figma Gradient-Blend Close Orb with Soft Subtle Glow (Static X — zero spin)
  */
 export function CloseOrbButton({
   onClick,
@@ -16,19 +17,18 @@ export function CloseOrbButton({
   className?: string;
 }) {
   const dim =
-    size === 'xs' ? 'w-6 h-6' : size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
+    size === 'xs' ? 'w-6 h-6' : size === 'sm' ? 'w-8 h-8' : 'w-9 h-9';
   const iconDim =
     size === 'xs' ? 'w-3 h-3' : size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
 
   return (
     <motion.button
       type="button"
-      whileHover={{ scale: 1.07 }}
-      whileTap={{ scale: 0.9 }}
+      whileTap={{ scale: 0.92 }}
       onClick={onClick}
       title={title}
       aria-label={title}
-      className={`group relative ${dim} rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#D4D4D8] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0 ${className}`}
+      className={`lm-blend-nav-btn group relative ${dim} flex items-center justify-center cursor-pointer shrink-0 ${className}`}
     >
       <svg
         viewBox="0 0 20 20"
@@ -38,10 +38,48 @@ export function CloseOrbButton({
         <path
           d="M5.75 5.75L14.25 14.25M14.25 5.75L5.75 14.25"
           stroke="currentColor"
-          strokeWidth="1.9"
+          strokeWidth="2.1"
           strokeLinecap="round"
         />
       </svg>
+    </motion.button>
+  );
+}
+
+/**
+ * 2026 Figma Gradient-Blend Back Orb with Soft Subtle Glow
+ */
+export function BackOrbButton({
+  onClick,
+  lang = 'ar',
+  size = 'md',
+  title,
+  className = '',
+}: {
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  lang?: 'ar' | 'en';
+  size?: 'sm' | 'md';
+  title?: string;
+  className?: string;
+}) {
+  const dim = size === 'sm' ? 'w-8 h-8' : 'w-9 h-9';
+  const iconDim = size === 'sm' ? 'w-4 h-4' : 'w-[17px] h-[17px]';
+  const label = title || (lang === 'en' ? 'Back' : 'رجوع');
+
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.92 }}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`lm-blend-nav-btn group relative ${dim} flex items-center justify-center cursor-pointer shrink-0 ${className}`}
+    >
+      {lang === 'en' ? (
+        <ArrowLeft className={iconDim} strokeWidth={2.2} />
+      ) : (
+        <ArrowRight className={iconDim} strokeWidth={2.2} />
+      )}
     </motion.button>
   );
 }

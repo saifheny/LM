@@ -627,7 +627,7 @@ export function provisionAiCompanionForUser(
     } else {
       const extraFirst = ['آدم', 'نور', 'سيف', 'ريم', 'لينا', 'حازم', 'شادي', 'ندى', 'كامل', 'حنين', 'أنس', 'هدى', 'عز', 'فرح', 'بدر', 'ليلى'];
       const extraLast = ['شوقي', 'ناجي', 'صلاح', 'بكري', 'فهمي', 'حلمي', 'علام', 'رمزي', 'شاكر', 'رفعت', 'بهجت', 'فريد', 'منصور', 'زيدان', 'صادق', 'عثمان'];
-      let pickedName = `${extraFirst[hash % extraFirst.length]} ${extraLast[(hash >> 4) % extraLast.length]}`;
+      let pickedName = `${extraFirst[hash % extraFirst.length]} ${extraLast[(hash >>> 4) % extraLast.length]}`;
       for (let attempt = 0; attempt < 256 && existingNames.has(pickedName); attempt++) {
         pickedName = `${extraFirst[(hash + attempt) % extraFirst.length]} ${extraLast[(hash + attempt * 5) % extraLast.length]}`;
       }
