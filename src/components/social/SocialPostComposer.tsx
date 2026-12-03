@@ -54,6 +54,8 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
   const [pollQuestion, setPollQuestion] = useState('');
   const [pollOpts, setPollOpts] = useState(['', '']);
   const [publishing, setPublishing] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [dragOverComposer, setDragOverComposer] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   useBackLayer(expanded, 'soc_composer', () => onExpandedChange(false));
@@ -90,25 +92,77 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
     setDraft(prev => prev.replace(/(^|\s)@[A-Za-z0-9_\u0600-\u06FF]*$/, `$1@${username} `));
   }
 
+  async function uploadImageFiles(files: File[]) {
+    const imageFiles = files.filter(f => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+    const remainingSlots = Math.max(0, 4 - uploadedMediaUrls.length);
+    if (remainingSlots <= 0) return;
+    setUploadingMedia(true);
+    const urls: string[] = [];
+    try {
+      for (const f of imageFiles.slice(0, remainingSlots)) {
+        try {
+          const up = await apiUploadFile(f, 'post_image');
+          urls.push(up.url);
+        } catch (err) {
+          onUploadError(err);
+        }
+      }
+      if (urls.length > 0) {
+        setUploadedMediaUrls(prev => [...prev, ...urls].slice(0, 4));
+        setComposerActive(true);
+      }
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-    const remainingSlots = Math.max(0, 4 - uploadedMediaUrls.length);
-    const slice = files.slice(0, remainingSlots);
-    const urls: string[] = [];
-    for (const f of slice) {
-      try {
-        const up = await apiUploadFile(f, 'post_image');
-        urls.push(up.url);
-      } catch (err) {
-        onUploadError(err);
+    e.target.value = '';
+    await uploadImageFiles(files);
+  }
+
+  function handleComposerPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(e.clipboardData?.items || []);
+    const pastedImages: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) pastedImages.push(f);
       }
     }
-    if (urls.length > 0) {
-      setUploadedMediaUrls(prev => [...prev, ...urls].slice(0, 4));
-      setComposerActive(true);
+    if (pastedImages.length === 0 && e.clipboardData?.files?.length) {
+      for (const f of Array.from(e.clipboardData.files)) {
+        if (f.type.startsWith('image/')) pastedImages.push(f);
+      }
     }
-    e.target.value = '';
+    if (pastedImages.length > 0) {
+      e.preventDefault();
+      void uploadImageFiles(pastedImages);
+    }
+  }
+
+  function handleComposerDragOver(e: React.DragEvent) {
+    if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
+      e.preventDefault();
+      if (!dragOverComposer) setDragOverComposer(true);
+    }
+  }
+
+  function handleComposerDragLeave(e: React.DragEvent) {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDragOverComposer(false);
+    }
+  }
+
+  function handleComposerDrop(e: React.DragEvent) {
+    setDragOverComposer(false);
+    const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
+    if (files.length > 0) {
+      e.preventDefault();
+      void uploadImageFiles(files);
+    }
   }
 
   function removeUploadedImg(idx: number) {
@@ -165,10 +219,17 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
         className="hidden"
       />
 
-      {/* Inline Post Composer */}
+      {/* Inline Post Composer (Supports Drag & Drop + Clipboard Paste Images) */}
       <form
         onSubmit={submitPost}
-        className="px-4 py-3 border-b border-white/[0.06] flex gap-3 relative transition-colors duration-200 hover:bg-white/[0.015]"
+        onDragOver={handleComposerDragOver}
+        onDragLeave={handleComposerDragLeave}
+        onDrop={handleComposerDrop}
+        className={`px-4 py-3 border-b border-white/[0.06] flex gap-3 relative transition-colors duration-200 ${
+          dragOverComposer
+            ? 'bg-[#38BDF8]/[0.06] ring-1 ring-inset ring-[#38BDF8]/45'
+            : 'hover:bg-white/[0.015]'
+        }`}
       >
         <button
           type="button"
@@ -178,16 +239,22 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
           <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={38} />
         </button>
         <div className="flex-1 min-w-0">
+          {dragOverComposer && (
+            <div className="mb-2 px-3 py-1.5 rounded-xl bg-[#38BDF8]/12 border border-[#38BDF8]/35 text-xs font-medium text-[#7DD3FC] text-center">
+              أفلت الصورة هنا لإضافتها إلى المنشور
+            </div>
+          )}
           <div className="flex items-start gap-2">
             <textarea
               rows={2}
               value={draft}
               onFocus={() => setComposerActive(true)}
+              onPaste={handleComposerPaste}
               onChange={e => {
                 setDraft(e.target.value);
                 setComposerActive(true);
               }}
-              placeholder={lang === 'ar' ? 'شارك لحظة أو فكرة...' : 'Share something...'}
+              placeholder={lang === 'ar' ? 'شارك لحظة أو فكرة... (يمكنك لصق أو سحب صورة)' : 'Share something... (paste or drop an image)'}
               className="flex-1 bg-transparent resize-none text-[15px] text-[#F2F2F5] placeholder:text-[#63636C] outline-none leading-relaxed"
             />
 
@@ -363,6 +430,9 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
               </div>
 
               <div className="flex items-center gap-2.5">
+                {uploadingMedia && (
+                  <span className="text-[11px] font-medium text-[#7DD3FC]">جارٍ تجهيز الصورة...</span>
+                )}
                 {Array.from(new Set(draft.match(/#[\p{L}\p{N}_]+/gu) || [])).length > 5 && (
                   <span className="text-[10.5px] font-medium text-[#FE2C55]">الحد الأقصى 5 هاشتاجات</span>
                 )}
@@ -382,7 +452,13 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
 
       {/* Full-Page Expanded Composer */}
       {expanded && (
-        <form onSubmit={submitPost} className="fixed inset-0 z-50 bg-[#121212] flex flex-col justify-between">
+        <form
+          onSubmit={submitPost}
+          onDragOver={handleComposerDragOver}
+          onDragLeave={handleComposerDragLeave}
+          onDrop={handleComposerDrop}
+          className="fixed inset-0 z-50 bg-[#121212] flex flex-col justify-between"
+        >
           <div
             style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
             className="px-4 sm:px-5 pb-3 flex items-center justify-between max-w-[780px] w-full mx-auto"
@@ -418,8 +494,9 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
             <textarea
               autoFocus
               value={draft}
+              onPaste={handleComposerPaste}
               onChange={e => setDraft(e.target.value)}
-              placeholder={lang === 'ar' ? 'اكتب فكرتك بحرية...' : 'Write freely...'}
+              placeholder={lang === 'ar' ? 'اكتب فكرتك بحرية... (يمكنك لصق أو سحب صورة)' : 'Write freely...'}
               className="w-full min-h-[220px] bg-transparent resize-none text-[18px] leading-[1.8] text-[#F1F1F2] placeholder:text-[#6E707D] outline-none"
             />
 

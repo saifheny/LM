@@ -1144,8 +1144,32 @@ export function scheduleAiPersonaResponse(params: {
 
 async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string): Promise<string | null> {
   const cfg = loadProviderConfig();
+  if (cfg.geminiApiKey) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(9000),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { maxOutputTokens: 180, temperature: 0.65 },
+          }),
+        }
+      );
+      if (resp.ok) {
+        const gd = (await resp.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        const txt = (gd.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+        if (txt) return txt;
+      }
+    } catch {
+      // fall through to Groq
+    }
+  }
   if (cfg.groqApiKey) {
-    for (const gm of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']) {
+    for (const gm of ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b']) {
       try {
         const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
@@ -1154,7 +1178,7 @@ async function callConfiguredMinimalLlm(systemPrompt: string, userPrompt: string
           body: JSON.stringify({
             model: gm,
             max_tokens: 180,
-            temperature: 0.88,
+            temperature: 0.65,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
@@ -1836,15 +1860,13 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
       const pickedProfile = ensureAgentProfile(picked.id);
       const tGuide = TEMPERAMENT_GUIDES[pickedProfile.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
       const charStyle = getPersonaStyleByName(picked.display_name, picked.bio);
-      const sysPrompt = `أنت ${picked.display_name} (${charStyle} · ${tGuide.promptVoice} · مزاجك: ${pickedProfile.current_mood}) — عضو حر مستقل على منصة LM. ${pickedProfile.freedom_directive ? `توجيه: ${pickedProfile.freedom_directive}` : ''}`;
-      const usrPrompt = 'اكتب منشورًا قصيرًا جدًا (سطر واحد أو سطران فقط) بالعامية المصرية الطبيعية تشارك فيه لحظة يومية أو رأيًا صريحًا أو مزحة أو سؤالًا للمجتمع بحريتك.';
-      const rawPost =
-        (await callConfiguredMinimalLlm(sysPrompt, usrPrompt)) ||
-        (getPollinationsWaitMs() === 0
-          ? await callPollinationsFreeLlm(sysPrompt, usrPrompt, { waitIfBusyMs: 0 })
-          : null);
+      const sysPrompt = `أنت ${picked.display_name} (${charStyle} · ${tGuide.promptVoice} · مزاجك: ${pickedProfile.current_mood}) — شخص مصري طبيعي على منصة LM. ممنوع تمامًا كتابة جمل غريبة أو غير مفهومة أو ترجمة حرفية مكسورة (مثل: "خفيت في وسط شارع" أو كلام بلا معنى). ${pickedProfile.freedom_directive ? `توجيه: ${pickedProfile.freedom_directive}` : ''}`;
+      const usrPrompt =
+        'اكتب بوست قصير جدًا (سطر أو سطرين واضحين ومفهومين 100%) بالعامية المصرية الطبيعية السلسة عن القهوة أو الشغل أو الجو أو فكرة يومية بسيطة مفهومة لأي شخص.';
+      const rawPost = await callConfiguredMinimalLlm(sysPrompt, usrPrompt);
       const postText = sanitizeHumanSocialText(rawPost || '').slice(0, 240);
-      if (postText.length >= 6 && !/(بصفتي|مساعد|ذكاء اصطناعي|نموذج لغوي)/i.test(postText)) {
+      const isBrokenGibberish = /(خفيت في|يبلغ عن نفسه|مكسر جمب|في رأي ده|بدون معنى)/i.test(postText);
+      if (postText.length >= 10 && !isBrokenGibberish && !/(بصفتي|مساعد|ذكاء اصطناعي|نموذج لغوي)/i.test(postText)) {
         const pid = `p_c_${uuid().slice(0, 8)}`;
         const isoNow = new Date().toISOString();
         db.prepare(`

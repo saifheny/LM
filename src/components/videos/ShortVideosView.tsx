@@ -498,12 +498,13 @@ export function ShortVideosView({
         {/* Centered Top Tabs */}
         <div
           style={{ top: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-          className="absolute inset-x-3.5 sm:inset-x-4 z-30 flex items-center justify-between pointer-events-none"
+          className="absolute inset-x-3.5 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none"
         >
           <VolumeOrbControl
             muted={muted}
             volume={mediaVolume}
             popoverSide="end"
+            inlineFlow
             onToggleMute={() => {
               setMuted(prev => {
                 const next = !prev;
@@ -528,7 +529,7 @@ export function ShortVideosView({
             }}
           />
 
-          <div className="pointer-events-auto flex items-center gap-5 text-[14.5px] font-bold py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+          <div className="pointer-events-auto flex items-center gap-3.5 sm:gap-5 text-[13.5px] sm:text-[14.5px] font-bold py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] transition-all duration-200 min-w-0">
             {[
               { id: 'following' as const, ar: 'متابعون', en: 'Following' },
               { id: 'friends' as const, ar: 'أصدقاء', en: 'Friends' },
@@ -917,9 +918,9 @@ export function ShortVideosView({
                             onClick={() => setBottomDockHidden(false)}
                             aria-label="إظهار الشريط السفلي"
                             title="الشريط السفلي"
-                            className="md:hidden absolute end-full me-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-transparent border border-white/30 text-white/80 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+                            className="md:hidden absolute end-full me-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 backdrop-blur-xl border border-white/[0.16] text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all shadow-md"
                           >
-                            <LayoutGrid className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                            <LayoutGrid className="w-[16px] h-[16px]" strokeWidth={1.9} />
                           </button>
                         )}
                         <button

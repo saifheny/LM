@@ -92,6 +92,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
   const [smartLoading, setSmartLoading] = useState(false);
   const [smartReplies, setSmartReplies] = useState<string[]>([]);
   const [smartVibe, setSmartVibe] = useState<{ emoji: string; labelAr: string; labelEn: string } | null>(null);
+  const [dragOverChat, setDragOverChat] = useState(false);
 
   const setDraft = useCallback(
     (v: string) => {
@@ -335,6 +336,41 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
     }
   }
 
+  function handleChatPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgs: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) imgs.push(f);
+      }
+    }
+    if (imgs.length === 0 && e.clipboardData?.files?.length) {
+      for (const f of Array.from(e.clipboardData.files)) {
+        if (f.type.startsWith('image/')) imgs.push(f);
+      }
+    }
+    if (imgs.length > 0) {
+      e.preventDefault();
+      void onAttachFiles(imgs, draft.trim(), () => setDraft('')).catch(err => {
+        setVideoNoteError(err instanceof Error ? err.message : 'تعذر إرسال الصورة الملصوقة.');
+        setTimeout(() => setVideoNoteError(null), 4000);
+      });
+    }
+  }
+
+  function handleChatDrop(e: React.DragEvent<HTMLDivElement>) {
+    setDragOverChat(false);
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length > 0) {
+      e.preventDefault();
+      void onAttachFiles(files, draft.trim(), () => setDraft('')).catch(err => {
+        setVideoNoteError(err instanceof Error ? err.message : 'تعذر إرسال الملف المسحوب.');
+        setTimeout(() => setVideoNoteError(null), 4000);
+      });
+    }
+  }
+
   const hasText = draft.trim().length > 0;
 
   return (
@@ -384,9 +420,46 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
             bottom: 'max(14px, env(safe-area-inset-bottom) + 10px)',
             transform: 'translate3d(0, calc(-1 * var(--lm-kb-offset, 0px)), 0)',
           }}
+          onDragOver={e => {
+            if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
+              e.preventDefault();
+              if (!dragOverChat) setDragOverChat(true);
+            }
+          }}
+          onDragLeave={e => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverChat(false);
+          }}
+          onDrop={handleChatDrop}
           className="pointer-events-none absolute inset-x-3.5 md:inset-x-6 z-20 flex flex-col items-center transition-transform duration-200 ease-out"
         >
           <div className="pointer-events-auto w-full max-w-[780px] flex flex-col gap-2">
+            {dragOverChat && (
+              <div className="px-3.5 py-2 rounded-2xl bg-[#38BDF8]/15 border border-[#38BDF8]/40 text-xs font-medium text-[#BAE6FD] text-center backdrop-blur-xl">
+                أفلت الصورة أو الملف هنا لإرساله في الدردشة
+              </div>
+            )}
+
+            {invokeAiMode && !editingMsg && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1">
+                <span className="px-2.5 py-1 rounded-full bg-[#242632]/90 border border-white/[0.14] text-[10.5px] font-semibold text-white shrink-0 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[#38BDF8]" />
+                  <span>{lang === 'en' ? 'LM AI Active in Chat' : 'LM AI مفعّل معك في الدردشة'}</span>
+                </span>
+                {[
+                  lang === 'en' ? 'Summarize chat' : 'لخّص المحادثة',
+                  lang === 'en' ? 'Draft reply' : 'اكتب لي رد مناسب',
+                ].map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleDraftChange(chip)}
+                    className="px-2.5 py-1 rounded-full bg-[#1C1E28]/85 hover:bg-white/[0.12] border border-white/[0.1] text-[11px] text-[#D4D4D8] hover:text-white shrink-0 cursor-pointer transition-colors"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
             {(editingMsg || replyTarget || sharedForAi) && (
               <div className="w-full max-w-[380px] self-start rounded-2xl bg-[#1E1F28]/96 border border-white/[0.08] px-3.5 py-2 flex items-center gap-2.5">
                 <span
@@ -536,6 +609,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
                         value={draft}
                         onChange={handleDraftChange}
                         onSubmit={handleSubmit}
+                        onPaste={handleChatPaste}
                         onFocus={() => onComposerFocusChange(true)}
                         onBlur={() => setTimeout(() => onComposerFocusChange(false), 140)}
                         placeholder={

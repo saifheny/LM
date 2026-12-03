@@ -356,26 +356,28 @@ export function InlineProfanitySpoiler({ children }: { children: React.ReactNode
           setRevealed(v => !v);
         }
       }}
-      title={revealed ? 'انقر لإخفاء الكلام' : 'كلام حساس — اضغط للعرض'}
-      className="relative inline-block rounded px-1 -mx-0.5 align-baseline cursor-pointer transition-all duration-300"
+      title={revealed ? 'انقر لإخفاء الكلام' : 'محتوى حساس — اضغط للعرض'}
+      className={`relative inline-block rounded-md px-1.5 -mx-0.5 align-baseline cursor-pointer transition-all duration-300 ${
+        revealed ? '' : 'bg-white/[0.06] overflow-hidden'
+      }`}
     >
       <span
-        className={`inline transition-[filter,opacity] duration-500 ease-out ${
-          revealed ? 'blur-0 opacity-100 select-text' : 'blur-[6.5px] opacity-80 select-none'
+        className={`inline transition-[filter,opacity,color,text-shadow] duration-400 ease-out ${
+          revealed ? 'blur-0 opacity-100 select-text' : 'lm-spoiler-text-hidden blur-[4px] opacity-85 select-none'
         }`}
       >
         {children}
       </span>
       <span
         aria-hidden="true"
-        style={{
-          backgroundImage:
-            'radial-gradient(rgba(255,255,255,0.58) 1px, transparent 1px), radial-gradient(rgba(255,255,255,0.32) 1px, transparent 1px)',
-          backgroundSize: '7px 7px, 11px 11px',
-          backgroundPosition: '0 0, 3px 4px',
-        }}
-        className={`pointer-events-none absolute inset-0 rounded transition-[opacity,transform] duration-500 ease-out ${
-          revealed ? 'opacity-0 scale-125' : 'opacity-70 scale-100 animate-pulse'
+        className={`pointer-events-none absolute inset-0 rounded-md lm-spoiler-particles-a transition-[opacity,transform] duration-400 ease-out ${
+          revealed ? 'opacity-0 scale-125' : 'opacity-90 scale-100'
+        }`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 rounded-md lm-spoiler-particles-b transition-[opacity,transform] duration-500 ease-out ${
+          revealed ? 'opacity-0 scale-150' : 'opacity-75 scale-100'
         }`}
       />
     </span>

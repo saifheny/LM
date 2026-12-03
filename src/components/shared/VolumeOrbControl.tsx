@@ -32,13 +32,16 @@ interface VolumeOrbControlProps {
   onToggleMute: () => void;
   onVolumeChange: (nextVolume: number) => void;
   popoverSide?: 'end' | 'start';
+  inlineFlow?: boolean;
+  onSliderOpenChange?: (open: boolean) => void;
   className?: string;
 }
 
 /**
  * Interactive top audio control:
  * - Short tap toggles mute/unmute cleanly.
- * - Long press (~260ms) smoothly reveals a side translucent volume slider beside the icon.
+ * - Long press (~260ms) smoothly reveals a light translucent side volume slider.
+ * - When inlineFlow=true, expands inside header flex row so adjacent tabs glide aside without overlap.
  */
 export function VolumeOrbControl({
   muted,
@@ -46,9 +49,21 @@ export function VolumeOrbControl({
   onToggleMute,
   onVolumeChange,
   popoverSide = 'end',
+  inlineFlow = false,
+  onSliderOpenChange,
   className = '',
 }: VolumeOrbControlProps) {
-  const [sliderOpen, setSliderOpen] = useState(false);
+  const [sliderOpen, setSliderOpenState] = useState(false);
+  const setSliderOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setSliderOpenState(prev => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        onSliderOpenChange?.(resolved);
+        return resolved;
+      });
+    },
+    [onSliderOpenChange]
+  );
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -187,13 +202,15 @@ export function VolumeOrbControl({
       <AnimatePresence>
         {sliderOpen && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.82, x: popoverSide === 'end' ? -10 : 10 }}
-            animate={{ opacity: 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.84, x: popoverSide === 'end' ? -8 : 8 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }}
-            className={`absolute top-1/2 -translate-y-1/2 ${
-              popoverSide === 'end' ? 'start-full ms-2' : 'end-full me-2'
-            } z-50 h-9 px-3 rounded-full bg-black/70 backdrop-blur-2xl border border-white/20 shadow-[0_8px_28px_rgba(0,0,0,0.68)] flex items-center gap-2.5`}
+            initial={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.84, x: popoverSide === 'end' ? -10 : 10 }}
+            animate={inlineFlow ? { width: 128, opacity: 1 } : { opacity: 1, scale: 1, x: 0 }}
+            exit={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.86, x: popoverSide === 'end' ? -8 : 8 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.72 }}
+            className={`${
+              inlineFlow
+                ? 'relative ms-1.5 overflow-hidden shrink-0'
+                : `absolute top-1/2 -translate-y-1/2 ${popoverSide === 'end' ? 'start-full ms-2' : 'end-full me-2'} z-50`
+            } h-8 px-2.5 rounded-full bg-white/[0.11] backdrop-blur-xl border border-white/[0.16] flex items-center gap-2`}
           >
             <div
               ref={trackRef}
@@ -244,23 +261,23 @@ export function VolumeOrbControl({
                   resetAutoHide();
                 }
               }}
-              className="relative w-24 sm:w-28 h-7 flex items-center cursor-pointer touch-none"
+              className={`relative ${inlineFlow ? 'w-[76px]' : 'w-24 sm:w-28'} h-7 flex items-center cursor-pointer touch-none`}
             >
-              <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden relative">
+              <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden relative">
                 <div
                   style={{ width: `${pct}%` }}
-                  className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-white transition-[width] duration-75"
+                  className="h-full rounded-full bg-white/95 transition-[width] duration-75"
                 />
               </div>
               <div
-                style={{ left: `calc(${pct}% - 7px)` }}
-                className={`absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_8px_rgba(56,189,248,0.85)] transition-transform ${
+                style={{ left: `calc(${pct}% - 6px)` }}
+                className={`absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-sm transition-transform ${
                   dragging ? 'scale-125' : 'scale-100'
                 }`}
               />
             </div>
 
-            <span className="font-mono-num text-[10.5px] font-semibold text-white/90 w-8 text-center shrink-0">
+            <span className="font-mono-num text-[10px] font-semibold text-white/95 w-7 text-center shrink-0">
               {pct}%
             </span>
           </motion.div>

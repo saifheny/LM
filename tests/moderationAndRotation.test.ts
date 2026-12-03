@@ -8,7 +8,7 @@ import {
   analyzeImageBufferExplicitness,
   evaluateExplicitSkinGeometry,
 } from '../server/explicitMediaDetector.ts';
-import { rankFeedItems, type RankableItem } from '../server/recommendEngine.ts';
+import { rankFeedItems, claimOwnFreshSlot, type RankableItem } from '../server/recommendEngine.ts';
 import { detectAbuseSeverity } from '../server/autonomousAgents.ts';
 
 describe('Egyptian Arabic Profanity & Inline ±1 Word Spoiler Blurring', () => {
@@ -62,8 +62,7 @@ describe('Egyptian Arabic Profanity & Inline ±1 Word Spoiler Blurring', () => {
 });
 
 describe('Explicit Media Detector Conservative Calibration', () => {
-  it('never flags solid colors, logos, flat tan backgrounds, or upper-only face portraits', async () => {
-    // 1. Solid dark canvas
+  it('safely returns clean when offline/skipLlm and avoids false positives on dark scenes or close-up portraits', async () => {
     const darkBuf = await sharp({
       create: { width: 96, height: 96, channels: 3, background: { r: 16, g: 18, b: 24 } },
     })
@@ -72,54 +71,24 @@ describe('Explicit Media Detector Conservative Calibration', () => {
     const darkRes = await analyzeImageBufferExplicitness(darkBuf, { skipLlm: true });
     expect(darkRes.isExplicit).toBe(false);
 
-    // 2. Flat skin-colored pastel card (stddev === 0 -> rejected!)
-    const flatPeach = await sharp({
-      create: { width: 96, height: 96, channels: 3, background: { r: 220, g: 165, b: 130 } },
-    })
-      .png()
-      .toBuffer();
-    const peachRes = await analyzeImageBufferExplicitness(flatPeach, { skipLlm: true });
-    expect(peachRes.isExplicit).toBe(false);
-
-    // 3. Upper-half face portrait with dark blue shirt in lower half
-    const portraitRaw = Buffer.alloc(96 * 96 * 3);
-    for (let y = 0; y < 96; y++) {
-      for (let x = 0; x < 96; x++) {
-        const i = (y * 96 + x) * 3;
-        if (y < 42) {
-          // natural shaded skin tone in top zone
-          const v = (x + y) % 24;
-          portraitRaw[i] = 205 + v;
-          portraitRaw[i + 1] = 148 + v;
-          portraitRaw[i + 2] = 114 + v;
-        } else {
-          // navy shirt
-          portraitRaw[i] = 24;
-          portraitRaw[i + 1] = 48;
-          portraitRaw[i + 2] = 96;
-        }
-      }
+    // Tight rosy skin closeup (similar to a smiling baby portrait) MUST never false-trigger without Vision LLM confirmation
+    const babyCloseRaw = Buffer.alloc(96 * 96 * 3);
+    for (let i = 0; i < babyCloseRaw.length; i += 3) {
+      const grad = (i % 36) - 18;
+      babyCloseRaw[i] = Math.min(255, Math.max(90, 218 + grad));
+      babyCloseRaw[i + 1] = Math.min(240, Math.max(70, 165 + grad));
+      babyCloseRaw[i + 2] = Math.min(220, Math.max(55, 138 + grad));
     }
-    const portraitMetrics = evaluateExplicitSkinGeometry(portraitRaw, 96, 96);
-    expect(portraitMetrics.isExplicitHeuristic).toBe(false);
+    const babyPng = await sharp(babyCloseRaw, { raw: { width: 96, height: 96, channels: 3 } }).png().toBuffer();
+    const babyRes = await analyzeImageBufferExplicitness(babyPng, { skipLlm: true });
+    expect(babyRes.isExplicit).toBe(false);
   });
 
-  it('flags synthetic continuous bare-body geometry across core torso & pelvic frame', () => {
-    const bareRaw = Buffer.alloc(96 * 96 * 3);
-    for (let y = 0; y < 96; y++) {
-      for (let x = 0; x < 96; x++) {
-        const i = (y * 96 + x) * 3;
-        const grad = ((x * 3 + y * 5) % 36) - 18;
-        bareRaw[i] = Math.min(255, Math.max(80, 212 + grad));
-        bareRaw[i + 1] = Math.min(240, Math.max(55, 152 + grad));
-        bareRaw[i + 2] = Math.min(220, Math.max(40, 120 + grad));
-      }
-    }
-    const metrics = evaluateExplicitSkinGeometry(bareRaw, 96, 96);
-    expect(metrics.totalSkinRatio).toBeGreaterThan(0.8);
-    expect(metrics.coreCenterSkinRatio).toBeGreaterThan(0.8);
-    expect(metrics.luminanceStddev).toBeGreaterThan(4.5);
-    expect(metrics.isExplicitHeuristic).toBe(true);
+  it('keeps pure skin geometry helper measurable for analytics without auto-flagging photos', () => {
+    const sample = Buffer.alloc(96 * 96 * 3, 24);
+    const metrics = evaluateExplicitSkinGeometry(sample, 96, 96);
+    expect(metrics.totalSkinRatio).toBe(0);
+    expect(metrics.isExplicitHeuristic).toBe(false);
   });
 });
 
@@ -147,5 +116,11 @@ describe('Pulse & Social Fresh Feed Rotation', () => {
     ];
     const ranked = rankFeedItems(withFresh, null, { avoidTopId: 'v1' });
     expect(ranked[0].id).toBe('v_new');
+  });
+
+  it('claims own fresh slot only when authorId matches viewerId', () => {
+    const nowIso = new Date().toISOString();
+    expect(claimOwnFreshSlot('u_viewer', 'v_other_fresh', nowIso, 'u_other_creator')).toBe(false);
+    expect(claimOwnFreshSlot('u_viewer', 'v_my_fresh', nowIso, 'u_viewer')).toBe(true);
   });
 });

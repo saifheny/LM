@@ -52,6 +52,7 @@ export function ObsidianComposerPill({
   transparent = false,
   onFocus,
   onBlur,
+  onPaste,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -67,6 +68,7 @@ export function ObsidianComposerPill({
   transparent?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
+  onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
 }) {
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const [multiline, setMultiline] = useState(false);
@@ -100,8 +102,8 @@ export function ObsidianComposerPill({
         isGhostTransparent
           ? 'bg-transparent border border-white/[0.16]'
           : transparent
-            ? 'bg-[#16171D]/96 border border-white/[0.22] shadow-lg'
-            : 'bg-[#1E1F28] border border-white/[0.08]'
+            ? 'bg-[#1D1F2A]/88 backdrop-blur-xl border border-white/[0.2] shadow-lg'
+            : 'lm-composer-glass'
       } ${multiline ? 'items-end' : 'items-center'}`}
     >
       {extraStart && <div className="shrink-0 flex items-center">{extraStart}</div>}
@@ -112,6 +114,7 @@ export function ObsidianComposerPill({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
+        onPaste={onPaste}
         onFocus={() => {
           setFocused(true);
           onFocus?.();

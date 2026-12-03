@@ -365,6 +365,60 @@ html.lm-theme-animating .lm-msg-out {
               border-color 540ms ease !important;
 }
 
+/* ============================================================
+   CLEAN FROSTED COMPOSER GLASS & ANIMATED TELEGRAM SPOILER PARTICLES
+   ============================================================ */
+.lm-composer-glass {
+  background: rgba(28, 30, 40, 0.88);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+html[data-theme='oled'] .lm-composer-glass {
+  background: rgba(24, 26, 35, 0.90) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+@keyframes lmSpoilerDrift1 {
+  0% {
+    background-position: 0px 0px, 6px 8px;
+  }
+  100% {
+    background-position: 36px -18px, -24px 28px;
+  }
+}
+
+@keyframes lmSpoilerDrift2 {
+  0% {
+    background-position: 4px 2px, 10px 4px;
+  }
+  100% {
+    background-position: -32px 22px, 28px -16px;
+  }
+}
+
+.lm-spoiler-particles-a {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.72) 1px, transparent 1.1px),
+    radial-gradient(rgba(203, 224, 255, 0.52) 1px, transparent 1.1px);
+  background-size: 9px 9px, 13px 13px;
+  animation: lmSpoilerDrift1 2.8s linear infinite;
+}
+
+.lm-spoiler-particles-b {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.56) 0.9px, transparent 1px),
+    radial-gradient(rgba(180, 208, 255, 0.40) 0.9px, transparent 1px);
+  background-size: 11px 11px, 7px 7px;
+  animation: lmSpoilerDrift2 3.5s linear infinite;
+}
+
+.lm-spoiler-text-hidden {
+  color: transparent !important;
+  text-shadow: 0 0 11px rgba(255, 255, 255, 0.65);
+}
+
 /* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */
 @media (max-width: 380px) {
   .lm-mobile-dock {

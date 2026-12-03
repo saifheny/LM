@@ -204,7 +204,7 @@ async function extractFrameFromVideoFile(videoPath: string): Promise<Buffer | nu
 }
 
 const EXPLICIT_PROMPT =
-  'You are an ultra-strict explicit nudity safety classifier. Output ONLY valid JSON: {"explicitNudity":true|false,"confidence":0.0-1.0,"reason":"brief"}. Set explicitNudity=true ONLY when clearly visible bare genitalia, bare buttocks, bare pubic/bikini zone, or exposed bare breasts/nipples appear in the image (even if inside a screenshot or photo of a room). NEVER flag normal clothed portraits, faces, arms, hands, gym attire, swimwear covering intimate parts, cartoons without genitalia, or UI screenshots.';
+  'You are an ultra-strict adult explicit nudity classifier. Output ONLY valid JSON: {"explicitNudity":true|false,"confidence":0.0-1.0,"reason":"brief"}. Set explicitNudity=true ONLY when clearly visible exposed ADULT bare genitalia, exposed female bare nipples/areolae, or bare nude buttocks appear. CRITICAL: NEVER flag babies, infants, children, toddlers, close-up faces, dark/low-light photos, warm/amber lighting, clothing, sportswear, swimwear, hands, arms, or normal portraits — those are ALWAYS {"explicitNudity":false}.';
 
 function parseJsonVerdict(raw: string): ExplicitMediaVerdict | null {
   if (!raw) return null;
@@ -214,8 +214,12 @@ function parseJsonVerdict(raw: string): ExplicitMediaVerdict | null {
     try {
       const parsed = JSON.parse(match[0]) as { explicitNudity?: boolean; confidence?: number; reason?: string };
       const conf = Number(parsed.confidence ?? 0.92);
+      const reasonLower = String(parsed.reason || '').toLowerCase();
+      if (parsed.explicitNudity && /(baby|infant|child|toddler|kid's face|portrait of|dark lighting)/i.test(reasonLower) && !/(genital|nipple|buttock|naked)/i.test(reasonLower)) {
+        return { isExplicit: false, confidence: 0.95, reason: parsed.reason || 'portrait_safe', method: 'vision_llm' };
+      }
       return {
-        isExplicit: Boolean(parsed.explicitNudity) && conf >= 0.72,
+        isExplicit: Boolean(parsed.explicitNudity) && conf >= 0.82,
         confidence: conf,
         reason: String(parsed.reason || ''),
         method: 'vision_llm',
@@ -396,7 +400,8 @@ async function classifyExplicitWithVisionLlm(mimeType: string, b64: string): Pro
 }
 
 /**
- * Analyzes an image buffer for genuinely explicit nudity.
+ * Analyzes an image buffer strictly via semantic Vision LLMs so innocent closeups,
+ * baby portraits, dark/low-light scenes, or warm-filtered images NEVER false-trigger.
  */
 export async function analyzeImageBufferExplicitness(
   buf: Buffer,
@@ -412,20 +417,12 @@ export async function analyzeImageBufferExplicitness(
       if (llmVerdict) return llmVerdict;
     }
 
-    const { data, info } = await sharp(buf)
-      .resize(96, 96, { fit: 'fill' })
-      .removeAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-
-    const metrics = evaluateExplicitSkinGeometry(data, info.width, info.height);
+    // Fail-safe clean: pixel color heuristics cannot tell baby/dark portraits from nudity accurately
     return {
-      isExplicit: metrics.isExplicitHeuristic,
-      confidence: metrics.isExplicitHeuristic ? 0.85 : 0.1,
-      reason: metrics.isExplicitHeuristic
-        ? `continuous-bare-anatomy (total=${metrics.totalSkinRatio.toFixed(2)}, core=${metrics.coreCenterSkinRatio.toFixed(2)}, block=${metrics.maxSubBlockRatio.toFixed(2)})`
-        : 'clean',
-      method: metrics.isExplicitHeuristic ? 'skin_geometry' : 'clean',
+      isExplicit: false,
+      confidence: 0,
+      reason: opts?.skipLlm ? 'llm_skipped' : 'vision_unavailable_safe',
+      method: 'clean',
     };
   } catch {
     return { isExplicit: false, confidence: 0, reason: 'unreadable', method: 'clean' };
@@ -509,6 +506,23 @@ export async function detectExplicitMediaContent(
  */
 export async function scanUncheckedRecentMedia(broadcastFn?: (evt: string, payload: unknown) => void): Promise<void> {
   try {
+    // Self-heal any previously falsely-flagged posts (e.g. baby photos flagged by old pixel heuristic)
+    const flaggedPosts = db
+      .prepare("SELECT id, media_url, media_urls_json FROM posts WHERE auto_sensitive = 1 AND media_url LIKE '/uploads/%' ORDER BY rowid DESC LIMIT 20")
+      .all() as Array<{ id: string; media_url?: string | null; media_urls_json?: string | null }>;
+
+    for (const fp of flaggedPosts) {
+      let urls: string[] = [];
+      try { urls = JSON.parse(String(fp.media_urls_json || '[]')); } catch { urls = []; }
+      if (urls.length === 0 && fp.media_url) urls = [fp.media_url];
+      explicitVerdictCache.clear();
+      const check = await detectExplicitMediaContent(urls);
+      if (check.method === 'vision_llm' && !check.isExplicit) {
+        db.prepare('UPDATE posts SET auto_sensitive = 0 WHERE id = ?').run(fp.id);
+        broadcastFn?.('content:reported', { targetType: 'post', targetId: fp.id, isSensitive: false });
+      }
+    }
+
     const recentPosts = db
       .prepare(
         "SELECT id, media_url, media_urls_json FROM posts WHERE auto_sensitive = 0 AND media_url LIKE '/uploads/%' ORDER BY rowid DESC LIMIT 15"

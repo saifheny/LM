@@ -209,8 +209,14 @@ const lastTopFeedMap = new Map<string, string>();
  * Allows a user's brand-new post/video to appear #1 on initial feed load (with a 2.5s StrictMode grace window),
  * then automatically lets subsequent refreshes rotate naturally like major platforms.
  */
-export function claimOwnFreshSlot(viewerId: string | null | undefined, itemId: string, createdAt: unknown): boolean {
+export function claimOwnFreshSlot(
+  viewerId: string | null | undefined,
+  itemId: string,
+  createdAt: unknown,
+  authorId?: string | null
+): boolean {
   if (!viewerId) return false;
+  if (authorId && authorId !== viewerId) return false;
   const createdStr = String(createdAt || '').trim();
   const isoStr = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(createdStr)
     ? `${createdStr.replace(' ', 'T')}Z`

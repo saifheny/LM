@@ -475,7 +475,7 @@ export function createSocialRouter(): Router {
         comments: Number(r.comments_count || 0),
         shares: Number(r.shares_count || 0),
         recencyIndex: idx,
-        isOwnFresh: claimOwnFreshSlot(viewerId, String(r.id), r.created_at),
+        isOwnFresh: claimOwnFreshSlot(viewerId, String(r.id), r.created_at, String(r.user_id)),
       };
     });
 

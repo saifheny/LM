@@ -103,7 +103,27 @@ export function App() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [loggedOut, setLoggedOut] = useState(false);
   const [activeTab, setActiveTabState] = useState<NavTab>(readInitialTab);
+  const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set([readInitialTab()]));
   const [lang, setLangState] = useState<Lang>(readInitialLang);
+
+  useEffect(() => {
+    setVisitedTabs(prev => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab]);
+
+  // Warm lazy bundles quietly right after startup so tab switches (Social <-> Chat) have zero loading flicker
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void import('./components/chat/ChatView');
+      void import('./components/social/SocialView');
+      void import('./components/ai/AiView');
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, []);
   const [wsOnline, setWsOnline] = useState(false);
   const [lastWsEvent, setLastWsEvent] = useState<{ event: string; payload: unknown; ts: number } | null>(null);
 
@@ -581,32 +601,34 @@ export function App() {
       >
         <AppViewErrorBoundary resetKey={activeTab}>
           <Suspense fallback={<ViewLoadingFallback />}>
-          {activeTab === 'social' && (
-            <SocialView
-              user={currentUser}
-              allUsers={users}
-              lang={lang}
-              lastWsEvent={lastWsEvent}
-              activeHashtag={activeHashtag}
-              focusedPostId={focusedPostId}
-              onClearFocusedPost={() => {
-                setFocusedPostId(null);
-                if (postReturnTab === 'profile') {
-                  setPostReturnTab(null);
-                  setActiveTab('profile');
-                }
-              }}
-              onSelectHashtag={setActiveHashtag}
-              onOpenProfile={openProfile}
-              onOpenProfileByUsername={openProfileByUsername}
-              onMessageUser={openDirectChatWithUser}
-              onOpenVideo={vidId => {
-                setFocusedVideoId(vidId);
-                setActiveTab('videos');
-              }}
-              onOpenVideosWithAudio={() => setActiveTab('videos')}
-              onShare={setSharePayload}
-            />
+          {(visitedTabs.has('social') || activeTab === 'social') && (
+            <div className={activeTab === 'social' ? 'h-full w-full' : 'hidden'}>
+              <SocialView
+                user={currentUser}
+                allUsers={users}
+                lang={lang}
+                lastWsEvent={lastWsEvent}
+                activeHashtag={activeHashtag}
+                focusedPostId={focusedPostId}
+                onClearFocusedPost={() => {
+                  setFocusedPostId(null);
+                  if (postReturnTab === 'profile') {
+                    setPostReturnTab(null);
+                    setActiveTab('profile');
+                  }
+                }}
+                onSelectHashtag={setActiveHashtag}
+                onOpenProfile={openProfile}
+                onOpenProfileByUsername={openProfileByUsername}
+                onMessageUser={openDirectChatWithUser}
+                onOpenVideo={vidId => {
+                  setFocusedVideoId(vidId);
+                  setActiveTab('videos');
+                }}
+                onOpenVideosWithAudio={() => setActiveTab('videos')}
+                onShare={setSharePayload}
+              />
+            </div>
           )}
           {activeTab === 'videos' && (
             <ShortVideosView
@@ -628,30 +650,34 @@ export function App() {
               onShare={setSharePayload}
             />
           )}
-          {activeTab === 'chat' && (
-            <ChatView
-              user={currentUser}
-              lang={lang}
-              lastWsEvent={lastWsEvent}
-              openConvId={pendingChatConvId}
-              onConsumedOpenConv={() => setPendingChatConvId(null)}
-              onOpenProfile={openProfile}
-              onOpenProfileByUsername={openProfileByUsername}
-              onOpenHashtag={openHashtagFeed}
-              onOpenVideo={vidId => {
-                setFocusedVideoId(vidId);
-                setActiveTab('videos');
-              }}
-              onOpenPost={postId => {
-                setFocusedPostId(postId);
-                setPostReturnTab(null);
-                setActiveTab('social');
-              }}
-              onStartCall={setOutgoingCall}
-            />
+          {(visitedTabs.has('chat') || activeTab === 'chat') && (
+            <div className={activeTab === 'chat' ? 'h-full w-full' : 'hidden'}>
+              <ChatView
+                user={currentUser}
+                lang={lang}
+                lastWsEvent={lastWsEvent}
+                openConvId={pendingChatConvId}
+                onConsumedOpenConv={() => setPendingChatConvId(null)}
+                onOpenProfile={openProfile}
+                onOpenProfileByUsername={openProfileByUsername}
+                onOpenHashtag={openHashtagFeed}
+                onOpenVideo={vidId => {
+                  setFocusedVideoId(vidId);
+                  setActiveTab('videos');
+                }}
+                onOpenPost={postId => {
+                  setFocusedPostId(postId);
+                  setPostReturnTab(null);
+                  setActiveTab('social');
+                }}
+                onStartCall={setOutgoingCall}
+              />
+            </div>
           )}
-          {activeTab === 'ai' && (
-            <AiView user={currentUser} lang={lang} />
+          {(visitedTabs.has('ai') || activeTab === 'ai') && (
+            <div className={activeTab === 'ai' ? 'h-full w-full' : 'hidden'}>
+              <AiView user={currentUser} lang={lang} />
+            </div>
           )}
           {activeTab === 'profile' && (
             <ProfileView

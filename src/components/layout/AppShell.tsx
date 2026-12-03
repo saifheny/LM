@@ -840,32 +840,36 @@ export function AppShell({
               paddingBottom: 'max(14px, calc(env(safe-area-inset-bottom) + 8px))',
               willChange: 'transform, opacity',
             }}
-            initial={{ y: '105%', opacity: 0 }}
+            initial={{ y: 24, scale: 0.9, opacity: 0, filter: 'blur(6px)' }}
             animate={
               bottomDockHidden
                 ? {
-                    y: '115%',
+                    y: 22,
+                    scale: 0.88,
                     opacity: 0,
+                    filter: 'blur(6px)',
                     pointerEvents: 'none' as const,
                   }
                 : {
                     y: 0,
+                    scale: 1,
                     opacity: 1,
+                    filter: 'blur(0px)',
                     pointerEvents: 'auto' as const,
                   }
             }
-            exit={{ y: '115%', opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ y: 22, scale: 0.88, opacity: 0, filter: 'blur(6px)' }}
+            transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.78 }}
             onClick={e => e.stopPropagation()}
             className="lm-mobile-dock md:hidden pointer-events-none fixed bottom-0 inset-x-0 z-40 px-3 pt-2"
           >
             <div className="mx-auto flex items-center justify-center gap-2.5 max-w-[440px]">
-              {/* Main Floating Navigation Capsule */}
+              {/* Main Floating Navigation Capsule (Proportionate 50px tall glass pill) */}
               <div
-                className={`pointer-events-auto flex items-center gap-0.5 p-1.5 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.72)] transition-colors ${
+                className={`pointer-events-auto h-[50px] flex items-center gap-1 px-1.5 rounded-full backdrop-blur-2xl border shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-colors ${
                   appTheme === 'oled'
-                    ? 'bg-[#09090D]/92 border-white/[0.11]'
-                    : 'bg-[#16171E]/92 border-white/[0.12]'
+                    ? 'bg-[#121318]/92 border-white/[0.14]'
+                    : 'bg-[#191B23]/92 border-white/[0.13]'
                 }`}
               >
                 {NAV_ITEMS.map(item => {
@@ -884,15 +888,15 @@ export function AppShell({
                       title={lang === 'ar' ? item.ar : item.en}
                       className={`relative flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
                         active
-                          ? 'px-3 py-2 text-white'
-                          : 'w-9 h-9 text-[#8E8E98] hover:text-white'
+                          ? 'h-[38px] px-3.5 text-white'
+                          : 'w-[38px] h-[38px] text-[#8E8E98] hover:text-white'
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="dock-active-pill"
-                          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                          className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.12]"
                         />
                       )}
                       <span className="relative z-10 flex items-center justify-center shrink-0">
@@ -914,14 +918,14 @@ export function AppShell({
                   aria-label={lang === 'ar' ? 'حسابي' : 'Me'}
                   title={lang === 'ar' ? 'حسابي' : 'Me'}
                   className={`relative flex items-center justify-center gap-1.5 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
-                    accountOpen ? 'px-2.5 py-1.5 text-white' : 'w-9 h-9 text-[#8A8A96] hover:text-white'
+                    accountOpen ? 'h-[38px] px-3 text-white' : 'w-[38px] h-[38px] text-[#8A8A96] hover:text-white'
                   }`}
                 >
                   {accountOpen && (
                     <motion.span
                       layoutId="dock-active-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.12]"
                     />
                   )}
                   <span className="relative z-10 flex items-center justify-center shrink-0">
@@ -936,10 +940,10 @@ export function AppShell({
                 </button>
               </div>
 
-              {/* Detached Circular Quick-Create CTA Orb (Inspired by modern floating pill + orb dock) */}
+              {/* Detached Matte Circular Quick-Create CTA Orb (ZERO Neon Glow!) */}
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.9 }}
+                whileTap={{ scale: 0.91 }}
                 onClick={() => {
                   setAccountOpen(false);
                   if (activeTab === 'social') {
@@ -961,9 +965,9 @@ export function AppShell({
                     ? 'محادثة LM AI جديدة'
                     : 'نشر منشور جديد'
                 }
-                className="pointer-events-auto w-[50px] h-[50px] rounded-full shrink-0 bg-gradient-to-tr from-[#FE2C55] to-[#FF5B7A] border border-white/25 text-white shadow-[0_10px_28px_rgba(254,44,85,0.44)] flex items-center justify-center cursor-pointer"
+                className="pointer-events-auto w-[50px] h-[50px] rounded-full shrink-0 bg-[#272934] hover:bg-[#313443] border border-white/[0.16] text-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <Plus className="w-[22px] h-[22px]" strokeWidth={2.2} />
+                <Plus className="w-[21px] h-[21px]" strokeWidth={2.1} />
               </motion.button>
             </div>
           </motion.nav>

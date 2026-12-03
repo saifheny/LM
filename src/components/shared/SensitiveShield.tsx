@@ -7,20 +7,27 @@ export type ReportTargetType = 'post' | 'post_comment' | 'video' | 'video_commen
 
 /**
  * Sculpted Magic Eye Emblem for Telegram-Style Sensitive Content Blur
+/**
+ * Refined Optical Hidden-Eye Shield Emblem (Minimalist Frosted Silver Glass)
  */
 function MagicEyeGlyph({ className = 'w-8 h-8' }: { className?: string }) {
   return (
     <svg viewBox="0 0 36 36" fill="none" className={className}>
       <path
         d="M3.5 18C6.7 11.4 12 8 18 8C24 8 29.3 11.4 32.5 18C29.3 24.6 24 28 18 28C12 28 6.7 24.6 3.5 18Z"
-        stroke="#FFFFFF"
-        strokeWidth="2"
+        stroke="rgba(255,255,255,0.92)"
+        strokeWidth="1.9"
         strokeLinejoin="round"
-        fill="rgba(255,255,255,0.08)"
+        fill="rgba(255,255,255,0.09)"
       />
-      <circle cx="18" cy="18" r="5.2" stroke="#FDE68A" strokeWidth="1.9" fill="rgba(253,230,138,0.16)" />
-      <circle cx="18" cy="18" r="2.1" fill="#FFFFFF" />
-      <path d="M18 3.5V5.8M18 30.2V32.5M6.2 7.5L8 9.2M29.8 7.5L28 9.2" stroke="rgba(255,255,255,0.55)" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="18" cy="18" r="5" stroke="rgba(226,232,240,0.88)" strokeWidth="1.7" fill="rgba(255,255,255,0.10)" />
+      <circle cx="18" cy="18" r="1.9" fill="#FFFFFF" />
+      <path
+        d="M7.2 28.8L28.8 7.2"
+        stroke="rgba(255,255,255,0.95)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -142,7 +149,7 @@ export function SensitiveMediaShield({
             }
           : undefined
       }
-      className="absolute inset-0 z-10 bg-[#08080C]/58 backdrop-blur-[38px] flex flex-col items-center justify-center p-5 text-center cursor-pointer select-none overflow-hidden"
+      className="absolute inset-0 z-10 bg-[#0A0C12]/42 backdrop-blur-[46px] saturate-150 flex flex-col items-center justify-center p-5 text-center cursor-pointer select-none overflow-hidden"
     >
       <TelegramSparkleCanvas dense={!compact} />
 
@@ -151,11 +158,13 @@ export function SensitiveMediaShield({
           dissolving ? 'opacity-0 scale-90' : 'opacity-100 scale-100 hover:scale-[1.03]'
         }`}
       >
-        <MagicEyeGlyph className={`${compact ? 'w-7 h-7' : 'w-9 h-9'} drop-shadow-[0_2px_12px_rgba(0,0,0,0.92)] opacity-90`} />
+        <div className="p-2 rounded-full bg-white/[0.08] backdrop-blur-md">
+          <MagicEyeGlyph className={`${compact ? 'w-6 h-6' : 'w-8 h-8'} drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]`} />
+        </div>
         <span
           className={`${
             compact ? 'text-[11.5px]' : 'text-[13px]'
-          } font-semibold text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] tracking-wide`}
+          } font-semibold text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] tracking-wide`}
         >
           اضغط لعرض المحتوى الحساس
         </span>
