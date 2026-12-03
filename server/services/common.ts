@@ -135,8 +135,19 @@ export function getReportCountsMap(targetType: string): Map<string, number> {
   return map;
 }
 
-export function getActiveStoryUserSet(): Set<string> {
-  const rows = db.prepare('SELECT DISTINCT user_id FROM stories').all() as Array<{ user_id: string }>;
+export const STORY_ACTIVE_WINDOW_SQL = "datetime(created_at) >= datetime('now', '-24 hours')";
+
+export function pruneExpiredStories(database: typeof db = db): number {
+  const info = database
+    .prepare("DELETE FROM stories WHERE datetime(created_at) < datetime('now', '-24 hours')")
+    .run();
+  return Number(info.changes || 0);
+}
+
+export function getActiveStoryUserSet(database: typeof db = db): Set<string> {
+  const rows = database
+    .prepare(`SELECT DISTINCT user_id FROM stories WHERE ${STORY_ACTIVE_WINDOW_SQL}`)
+    .all() as Array<{ user_id: string }>;
   return new Set(rows.map(r => r.user_id));
 }
 

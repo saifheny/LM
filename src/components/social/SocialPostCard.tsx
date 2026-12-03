@@ -428,97 +428,94 @@ export const SocialPostCard = React.memo(function SocialPostCard({
             );
           })()}
 
-          <div className="mt-3.5 flex items-center justify-between gap-3 text-[#A6A7B2] min-w-0">
-            <div className="flex items-center gap-5 sm:gap-6 min-w-0 flex-wrap">
-              <div className="inline-flex items-center gap-1">
-                <FacebookReactionButton
-                  reactions={post.reactions}
-                  myReaction={post.myReaction}
-                  totalCount={post.score}
-                  onReact={rxId => onReact(post.id, rxId)}
-                  lang={lang}
-                />
-                {post.score > 0 && (
-                  <button
-                    type="button"
-                    onClick={e => {
-                      e.stopPropagation();
-                      onOpenReactors(post);
-                    }}
-                    title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
-                    className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
-                  >
-                    •••
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onOpenDetail(post.id);
-                }}
-                className="flex items-center gap-2 text-[13px] hover:text-white transition-colors cursor-pointer py-1"
-              >
-                <MessageCircle className="w-5 h-5" strokeWidth={1.85} />
-                <span className="font-mono-num">{formatCount(post.commentsCount)}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onOpenDetail(post.id, undefined, true);
-                }}
-                title={lang === 'en' ? 'Ask LM AI in comments' : 'اسأل LM AI في التعليقات'}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer"
-              >
-                <NavAiIcon active className="w-3.5 h-3.5 text-[#A78BFA]" />
-                <span>AI</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onOpenQuote(post);
-                }}
-                title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
-                className={`flex items-center gap-2 text-[13px] transition-colors cursor-pointer py-1 ${
-                  post.repostedByMe ? 'text-[#25F4EE] font-semibold' : 'hover:text-white'
-                }`}
-              >
-                <Repeat2 className="w-5 h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
-                <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {post.musicUrl && (
+          <div className="mt-3.5 w-full flex items-center justify-between gap-1.5 sm:gap-2 text-[#A6A7B2] min-w-0">
+            <div className="inline-flex items-center gap-0.5 shrink-0">
+              <FacebookReactionButton
+                reactions={post.reactions}
+                myReaction={post.myReaction}
+                totalCount={post.score}
+                onReact={rxId => onReact(post.id, rxId)}
+                lang={lang}
+              />
+              {post.score > 0 && (
                 <button
                   type="button"
                   onClick={e => {
                     e.stopPropagation();
-                    onOpenAudioHub(post);
+                    onOpenReactors(post);
                   }}
-                  title={lang === 'en' ? 'Use this sound' : 'استخدام هذا الصوت'}
-                  className="p-1 text-[#A6A7B2] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
+                  title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
+                  className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
                 >
-                  <Plus className="w-5 h-5" strokeWidth={2.1} />
+                  •••
                 </button>
               )}
+            </div>
+
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onOpenDetail(post.id);
+              }}
+              className="inline-flex items-center gap-1.5 text-[13px] hover:text-white transition-colors cursor-pointer py-1 shrink-0"
+            >
+              <MessageCircle className="w-[18px] h-[18px] sm:w-5 sm:h-5" strokeWidth={1.85} />
+              <span className="font-mono-num">{formatCount(post.commentsCount)}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onOpenDetail(post.id, undefined, true);
+              }}
+              title={lang === 'en' ? 'Ask LM AI in comments' : 'اسأل LM AI في التعليقات'}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              <NavAiIcon active className="w-3.5 h-3.5 text-[#A78BFA]" />
+              <span>AI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onOpenQuote(post);
+              }}
+              title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
+              className={`inline-flex items-center gap-1.5 text-[13px] transition-colors cursor-pointer py-1 shrink-0 ${
+                post.repostedByMe ? 'text-[#25F4EE] font-semibold' : 'hover:text-white'
+              }`}
+            >
+              <Repeat2 className="w-[18px] h-[18px] sm:w-5 sm:h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
+              <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
+            </button>
+
+            {post.musicUrl && (
               <button
                 type="button"
-                onClick={() => onToggleSave(post.id)}
-                title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
-                className={`p-1 flex items-center justify-center cursor-pointer transition-colors ${
-                  post.savedByMe ? 'text-[#FACC15]' : 'hover:text-white'
-                }`}
+                onClick={e => {
+                  e.stopPropagation();
+                  onOpenAudioHub(post);
+                }}
+                title={lang === 'en' ? 'Use this sound' : 'استخدام هذا الصوت'}
+                className="p-1 text-[#A6A7B2] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
-                <Bookmark className={`w-5 h-5 ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.85} />
+                <Plus className="w-5 h-5" strokeWidth={2.1} />
               </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onToggleSave(post.id)}
+              title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
+              className={`p-1 flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                post.savedByMe ? 'text-[#FACC15]' : 'hover:text-white'
+              }`}
+            >
+              <Bookmark className={`w-[18px] h-[18px] sm:w-5 sm:h-5 ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.85} />
+            </button>
           </div>
 
           {post.previewComments && post.previewComments.length > 0 && (

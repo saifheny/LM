@@ -51,8 +51,6 @@ export const WORLD_LANGUAGES = [
 
 export const CHAT_WALLPAPERS = [
   { id: 'lm-wp-space', label: 'فضاء LM', labelEn: 'LM Cosmic Space', swatch: '#121212', accent: '#F1F1F2' },
-  { id: 'lm-wp-orbit', label: 'مدار عميق', labelEn: 'Deep Orbit', swatch: '#101014', accent: '#A6A7B2' },
-  { id: 'lm-wp-lunar', label: 'سكون القمر', labelEn: 'Lunar Calm', swatch: '#14141A', accent: '#8E8E93' },
 ] as const;
 
 export type ChatRichEmbed =

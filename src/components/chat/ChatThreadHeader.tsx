@@ -10,7 +10,6 @@ import {
   Phone,
   Pin,
   Play,
-  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -230,9 +229,6 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-white group-hover:underline truncate max-w-[165px] sm:max-w-[260px] flex items-center gap-1.5">
                   <span className="truncate">{activeConv.title}</span>
-                  {(activeConv.aiCompanion?.active || (activeConv.type !== 'dm' && activeConv.aiEnabled)) && (
-                    <Sparkles className="w-3 h-3 text-[#25F4EE] shrink-0" />
-                  )}
                 </div>
                 <div
                   className={`text-[10.5px] truncate ${
@@ -270,19 +266,12 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
             <button
               type="button"
               onClick={onOpenHub}
-              title={lang === 'en' ? 'Chat Hub' : 'المجمع (البحث والألوان وAI)'}
+              title={lang === 'en' ? 'Chat Hub' : 'المجمع (البحث والمعلومات)'}
               className={`relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                 hubOpen ? 'bg-white/[0.14] text-[#25F4EE]' : 'hover:bg-white/[0.09] text-[#D4D4D8] hover:text-white'
               }`}
             >
               <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={1.85} />
-              {activeConv.aiCompanion?.needsMyApproval ? (
-                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#FE2C55] animate-ping" />
-              ) : activeConv.aiCompanion?.active ? (
-                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#25F4EE]" />
-              ) : activeConv.aiCompanion?.status === 'pending' ? (
-                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-[#FBBF24]" />
-              ) : null}
             </button>
             <button
               type="button"

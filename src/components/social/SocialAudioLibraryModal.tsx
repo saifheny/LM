@@ -430,9 +430,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
                   value={customAudioTitle}
                   onChange={e => setCustomAudioTitle(e.target.value)}
                   maxLength={44}
-                  placeholder={
-                    lang === 'en' ? 'Optional audio name (LM added automatically)' : 'اسم الصوت اختياري (يُضاف LM بعده تلقائيًا)'
-                  }
+                  placeholder={lang === 'en' ? 'Audio title (optional)' : 'اسم الصوت (اختياري)'}
                   className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
                 />
                 <span className="text-[10.5px] font-bold text-[#25F4EE] shrink-0">LM</span>
@@ -455,7 +453,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
                 >
                   <Upload className="w-4 h-4 text-[#34D399] shrink-0" />
                   <span className="truncate">
-                    {uploadingCustomAudio ? (lang === 'en' ? 'Uploading...' : 'جارٍ الحفظ السريع...') : t(lang, 'upload_audio')}
+                    {uploadingCustomAudio ? (lang === 'en' ? 'Uploading...' : 'جارٍ الرفع...') : t(lang, 'upload_audio')}
                   </span>
                 </button>
               </div>
@@ -468,11 +466,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
               <input
                 value={musicSearchQuery}
                 onChange={e => setMusicSearchQuery(e.target.value)}
-                placeholder={
-                  lang === 'en'
-                    ? 'Search Arabic/English songs, artists, or Quran Surahs...'
-                    : 'ابحث عن أغنية عربية أو أجنبية أو سورة قرآنية / قارئ...'
-                }
+                placeholder={lang === 'en' ? 'Search music, artist, or Quran...' : 'بحث عن أغنية، صوت، أو قارئ...'}
                 className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
               />
               {musicSearchQuery && (
@@ -545,9 +539,9 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
 
           <div className="space-y-1.5 min-h-[240px]">
             {musicSearching && !refreshingBatch ? (
-              <div className="py-6 text-center text-xs text-[#8E8E93]">جارٍ البحث عن الأغاني...</div>
+              <div className="py-6 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'Searching...' : 'جارٍ البحث...'}</div>
             ) : filteredTracks.length === 0 ? (
-              <div className="py-6 text-center text-xs text-[#8E8E93]">لا توجد نتائج مطابقة — جرّب اسم فنان أو أغنية أخرى.</div>
+              <div className="py-6 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'No results found' : 'لا توجد نتائج'}</div>
             ) : (
               filteredTracks.map(track => {
                 const isPreviewing = previewingMusicUrl === track.url;

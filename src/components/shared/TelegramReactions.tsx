@@ -770,7 +770,10 @@ export function FacebookReactionButton({
           {activeDef ? activeDef.renderIcon(compact ? 19 : 21) : <ThumbsUp className={compact ? 'w-[18px] h-[18px]' : 'w-5 h-5'} strokeWidth={1.9} />}
         </motion.span>
 
-        <span style={activeDef ? { color: activeDef.accent } : undefined} className="text-[12.5px]">
+        <span
+          style={activeDef ? { color: activeDef.accent } : undefined}
+          className={`text-[12.5px] ${totalCount > 0 ? 'hidden sm:inline' : ''}`}
+        >
           {activeDef ? (lang === 'en' ? activeDef.labelEn : activeDef.label) : lang === 'en' ? 'Like' : 'إعجاب'}
         </span>
 

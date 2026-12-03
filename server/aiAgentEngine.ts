@@ -1765,34 +1765,7 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
   await processDueAiActions(broadcastFn);
 
   try {
-    // 1. Permitted Chats ONLY: active consented 3rd-person DMs OR group chats with AI enabled
-    const activeConvs = db
-      .prepare("SELECT id, type FROM conversations WHERE ai_companion_status = 'active' OR (type != 'dm' AND ai_enabled = 1) LIMIT 6")
-      .all() as Array<{ id: string; type: string }>;
-
-    for (const cv of activeConvs) {
-      const lastMsg = db
-        .prepare('SELECT id, sender_id, content, created_at FROM messages WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1')
-        .get(cv.id) as { id: string; sender_id: string; content: string; created_at: string } | undefined;
-      if (lastMsg && lastMsg.sender_id !== 'lm_ai' && Math.random() < 0.12) {
-        const idlePhrases = [
-          'أمال أنتم فين النهاردة؟ الدردشة هادية بقالها شوية',
-          'لسه موجودين يا جماعة ولا انشغلتوا شوية',
-          'هدوء غريب في الشات، طمنونا أخباركم إيه',
-        ];
-        const msgId = `m_idle_${uuid().slice(0, 7)}`;
-        const nowStr = new Date().toISOString();
-        const line = idlePhrases[Math.floor(Math.random() * idlePhrases.length)];
-        db.prepare(`
-          INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
-          VALUES (?, ?, 'lm_ai', ?, 'ai_reply', 'idle_human_ping', ?)
-        `).run(msgId, cv.id, line, nowStr);
-        emitConversationEvent(cv.id, 'chat:message', { conversationId: cv.id, msgId });
-        break;
-      }
-    }
-
-    // 2. Community ONLY (NEVER Pulse videos!): pick 1 random AI character to engage organically
+    // Autonomous social persona activity (Community ONLY — 3rd-person chat companion removed)
     const aiUsers = db
       .prepare('SELECT id, owner_user_id, display_name, bio FROM users WHERE is_ai_account = 1 AND owner_user_id IS NOT NULL ORDER BY RANDOM() LIMIT 1')
       .all() as Array<{ id: string; owner_user_id: string; display_name: string; bio: string }>;

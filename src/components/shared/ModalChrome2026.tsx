@@ -33,7 +33,7 @@ export function CloseOrbButton({
       <svg
         viewBox="0 0 20 20"
         fill="none"
-        className={`${iconDim} transition-transform duration-200 group-hover:rotate-90`}
+        className={iconDim}
       >
         <path
           d="M5.75 5.75L14.25 14.25M14.25 5.75L5.75 14.25"

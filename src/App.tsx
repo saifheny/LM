@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Bell, X } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from './types';
 import { apiGet, apiPost, setAuthToken } from './lib/api';
+import { buildAppRouteUrl, parseAppRoute } from './lib/urlRoutes';
 import { ensureE2eeKeyRegistered } from './lib/e2ee';
 import { registerPwaServiceWorker, syncPushSubscription } from './lib/pushClient';
 import { registerWsUser, subscribeWs, subscribeWsStatus } from './lib/wsHub';
@@ -78,6 +79,8 @@ function ViewLoadingFallback() {
 
 function readInitialTab(): NavTab {
   try {
+    const parsed = parseAppRoute(window.location.pathname, window.location.search);
+    if (parsed.tab && VALID_TABS.includes(parsed.tab)) return parsed.tab;
     const saved = localStorage.getItem('lm_active_tab') as NavTab | null;
     if (saved && VALID_TABS.includes(saved)) return saved;
   } catch {
@@ -136,7 +139,24 @@ export function App() {
       return '';
     }
   });
-  const [pendingChatConvId, setPendingChatConvId] = useState<string | null>(null);
+  const [pendingChatConvId, setPendingChatConvId] = useState<string | null>(() => {
+    try {
+      return parseAppRoute(window.location.pathname, window.location.search).chatConvId;
+    } catch {
+      return null;
+    }
+  });
+  const [activeChatConvId, setActiveChatConvId] = useState<string>(() => {
+    try {
+      return (
+        parseAppRoute(window.location.pathname, window.location.search).chatConvId ||
+        localStorage.getItem('lm_chat_conv_id') ||
+        ''
+      );
+    } catch {
+      return '';
+    }
+  });
   const [activeHashtag, setActiveHashtag] = useState<string | null>(null);
   const [focusedPostId, setFocusedPostId] = useState<string | null>(null);
   const [postReturnTab, setPostReturnTab] = useState<'social' | 'profile' | 'ai' | null>(null);
@@ -223,17 +243,34 @@ export function App() {
   }, [ensureGuard]);
 
   const shareApp = useCallback(() => {
+    const sectionUrl = buildAppRouteUrl({
+      tab: activeTab,
+      chatConvId: activeTab === 'chat' ? pendingChatConvId || activeChatConvId : null,
+      profileUserId: activeTab === 'profile' ? profileUserId || currentUser?.id : null,
+      focusedPostId: activeTab === 'social' ? focusedPostId : null,
+      focusedVideoId: activeTab === 'videos' ? focusedVideoId : null,
+      hashtag: activeTab === 'social' ? activeHashtag : null,
+    });
+    const sectionLabels: Record<NavTab, string> = {
+      social: 'المجتمع على LM',
+      videos: 'نبض على LM',
+      live: 'البث المباشر على LM',
+      chat: 'الدردشة على LM',
+      ai: 'مساعد LM AI',
+      profile: 'الملف الشخصي على LM',
+      settings: 'الإعدادات على LM',
+    };
     setSharePayload({
       kind: 'app',
-      title: 'LM — المنصة الرقمية المتكاملة',
+      title: sectionLabels[activeTab] || 'LM — المنصة الرقمية المتكاملة',
       snippet: 'المجتمع، نبض، بث مباشر، دردشة فورية، وLM AI في تطبيق واحد.',
       imageUrl: '/lm-icon-512.png',
       avatarUrl: null,
       avatarInitials: 'LM',
       badge: 'تطبيق LM',
-      path: '/',
+      path: sectionUrl,
     });
-  }, []);
+  }, [activeTab, activeChatConvId, pendingChatConvId, profileUserId, currentUser?.id, focusedPostId, focusedVideoId, activeHashtag]);
 
   const setActiveTab = useCallback((t: NavTab) => {
     if (t !== tabRef.current) pushNav();
@@ -427,39 +464,41 @@ export function App() {
     loadUsers();
   }, [loadUsers]);
 
-  // Deep-Link Auto-Router: Opens the EXACT shared Post, Profile, Pulse Video, or Live Room!
+  // Deep-Link Auto-Router: Opens the EXACT shared Post, Profile, Pulse Video, Live Room, or Section!
   useEffect(() => {
-    const pathname = window.location.pathname;
-    const params = new URLSearchParams(window.location.search);
+    const parsed = parseAppRoute(window.location.pathname, window.location.search);
 
-    const postMatch = pathname.match(/^\/post\/([^/]+)$/);
-    const postId = postMatch ? decodeURIComponent(postMatch[1]) : params.get('post');
-    if (postId) {
-      setFocusedPostId(postId);
+    if (parsed.postId) {
+      setFocusedPostId(parsed.postId);
       setActiveTab('social');
       return;
     }
 
-    const userMatch = pathname.match(/^\/u\/([^/]+)$/);
-    const handle = userMatch ? decodeURIComponent(userMatch[1]) : params.get('user');
-    if (handle) {
-      openProfileByUsername(handle);
+    if (parsed.hashtag) {
+      setActiveHashtag(parsed.hashtag);
+      setActiveTab('social');
       return;
     }
 
-    const videoMatch = pathname.match(/^\/pulse\/([^/]+)$/);
-    const videoId = videoMatch ? decodeURIComponent(videoMatch[1]) : params.get('video');
-    if (videoId) {
-      setFocusedVideoId(videoId);
+    if (parsed.profileHandle) {
+      openProfileByUsername(parsed.profileHandle);
+      return;
+    }
+
+    if (parsed.profileUserId) {
+      openProfile(parsed.profileUserId);
+      return;
+    }
+
+    if (parsed.videoId) {
+      setFocusedVideoId(parsed.videoId);
       setActiveTab('videos');
       return;
     }
 
-    const liveMatch = pathname.match(/^\/live\/([^/]+)$/);
-    const liveId = liveMatch ? decodeURIComponent(liveMatch[1]) : params.get('live');
-    if (liveId) {
+    if (parsed.liveRoomId) {
       try {
-        localStorage.setItem('lm_live_focus_room_id', liveId);
+        localStorage.setItem('lm_live_focus_room_id', parsed.liveRoomId);
       } catch {
         // ignore
       }
@@ -467,17 +506,65 @@ export function App() {
       return;
     }
 
-    const callMatch = pathname.match(/^\/call\/([^/]+)$/);
-    const callCode = callMatch ? decodeURIComponent(callMatch[1]) : params.get('call');
-    if (callCode) {
+    if (parsed.callCode) {
       setActiveTab('chat');
       setOutgoingCall({
         targetName: 'مكالمة صوتية',
         targetInitials: 'LM',
-        joinRoomCode: callCode,
+        joinRoomCode: parsed.callCode,
       });
+      return;
     }
-  }, [openProfileByUsername, setActiveTab]);
+
+    if (parsed.chatConvId) {
+      setPendingChatConvId(parsed.chatConvId);
+      setActiveChatConvId(parsed.chatConvId);
+      try {
+        localStorage.setItem('lm_chat_conv_id', parsed.chatConvId);
+        localStorage.setItem('lm_chat_in_thread', '1');
+      } catch {
+        // ignore
+      }
+      setActiveTab('chat');
+      return;
+    }
+
+    if (parsed.tab && parsed.tab !== tabRef.current) {
+      setActiveTabState(parsed.tab);
+    }
+  }, [openProfile, openProfileByUsername, setActiveTab]);
+
+  // Keep browser URL cleanly synchronized with the active section & item for direct link copying
+  useEffect(() => {
+    if (!authLoaded || !currentUser || loggedOut) return;
+    const targetUrl = buildAppRouteUrl({
+      tab: activeTab,
+      chatConvId: activeTab === 'chat' ? pendingChatConvId || activeChatConvId : null,
+      profileUserId: activeTab === 'profile' ? profileUserId || currentUser.id : null,
+      focusedPostId: activeTab === 'social' ? focusedPostId : null,
+      focusedVideoId: activeTab === 'videos' ? focusedVideoId : null,
+      hashtag: activeTab === 'social' ? activeHashtag : null,
+    });
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (currentUrl !== targetUrl) {
+      try {
+        window.history.replaceState(window.history.state, '', targetUrl);
+      } catch {
+        // ignore
+      }
+    }
+  }, [
+    authLoaded,
+    currentUser,
+    loggedOut,
+    activeTab,
+    pendingChatConvId,
+    activeChatConvId,
+    profileUserId,
+    focusedPostId,
+    focusedVideoId,
+    activeHashtag,
+  ]);
 
   // Register active user with zero-drop WebSocket Hub, WebCrypto E2EE identity & PWA Push
   useEffect(() => {
@@ -678,6 +765,8 @@ export function App() {
                   setActiveTab('social');
                 }}
                 onStartCall={setOutgoingCall}
+                onShare={setSharePayload}
+                onActiveConvChange={setActiveChatConvId}
               />
             </div>
           )}

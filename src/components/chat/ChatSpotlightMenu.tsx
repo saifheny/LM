@@ -25,7 +25,7 @@ interface ChatSpotlightMenuProps {
   onCloseDeleteConfirm: () => void;
   onSelectReaction: (msgId: string, reactionKey: string) => void;
   onReply: (msg: ChatMessageItem) => void;
-  onCopy: (text: string) => void;
+  onCopy: (msg: ChatMessageItem, resolvedText: string) => void;
   onTranslate: (msg: ChatMessageItem, code: string, label: string) => void;
   onClearTranslation: (msgId: string) => void;
   onAskAi: (msg: ChatMessageItem) => void;
@@ -70,7 +70,11 @@ export const ChatSpotlightMenu = React.memo(function ChatSpotlightMenu({
             contextMsg.msgType !== 'audio' &&
             contextMsg.msgType !== 'video_note' &&
             Boolean(contextMsg.content?.trim());
-          const canCopyCtx = Boolean((contextMsg.transcript || contextMsg.content || '').trim());
+          const canCopyCtx =
+            contextMsg.msgType === 'audio'
+              ? Boolean((contextMsg.transcript || '').trim() || contextMsg.mediaUrl)
+              : contextMsg.msgType !== 'video_note' &&
+                Boolean((translations[contextMsg.id]?.text || contextMsg.content || '').trim());
           const canEditCtx = isMineCtx && contextMsg.msgType === 'text';
           const hasTranslationCtx = Boolean(translations[contextMsg.id]);
 
@@ -137,12 +141,22 @@ export const ChatSpotlightMenu = React.memo(function ChatSpotlightMenu({
                         type="button"
                         onClick={() => {
                           const textToCopy =
-                            translations[contextMsg.id]?.text || contextMsg.transcript || contextMsg.content;
-                          onCopy(textToCopy);
+                            contextMsg.msgType === 'audio'
+                              ? (contextMsg.transcript || '').trim()
+                              : (translations[contextMsg.id]?.text || contextMsg.content || '').trim();
+                          onCopy(contextMsg, textToCopy);
                         }}
                         className="w-full h-12 px-4 flex items-center justify-between hover:bg-white/[0.07] active:bg-white/[0.11] cursor-pointer transition-colors"
                       >
-                        <span>{lang === 'en' ? 'Copy' : 'نسخ'}</span>
+                        <span>
+                          {contextMsg.msgType === 'audio'
+                            ? lang === 'en'
+                              ? 'Copy Spoken Text'
+                              : 'نسخ كلام الصوت'
+                            : lang === 'en'
+                              ? 'Copy'
+                              : 'نسخ'}
+                        </span>
                         <Copy className="w-[18px] h-[18px] text-[#9EB5CF]" strokeWidth={1.9} />
                       </button>
                     )}

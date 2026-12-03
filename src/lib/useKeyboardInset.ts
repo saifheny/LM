@@ -34,17 +34,21 @@ export function useMobileKeyboardInset() {
       rafId = window.requestAnimationFrame(() => {
         const layoutH = document.documentElement.clientHeight || window.innerHeight;
         if (vv) {
+          const isPinchZoomed = (vv.scale || 1) > 1.05;
+          const isEditableFocused = isEditableTarget(document.activeElement);
           const kbHeight = Math.max(0, Math.round(layoutH - (vv.height + vv.offsetTop)));
-          const effectiveKb = kbHeight >= 60 ? kbHeight : 0;
+          const effectiveKb = !isPinchZoomed && isEditableFocused && kbHeight >= 75 ? kbHeight : 0;
           root.style.setProperty('--lm-kb-offset', `${effectiveKb}px`);
-          root.style.setProperty('--lm-vv-h', `${Math.round(vv.height)}px`);
+          // Only lock pixel viewport height while a mobile keyboard is genuinely open;
+          // otherwise stay at dynamic 100dvh so browser/pinch zoom never leaves black gaps!
+          root.style.setProperty('--lm-vv-h', effectiveKb > 0 ? `${Math.round(vv.height)}px` : '100dvh');
           root.dataset.kbOpen = effectiveKb > 0 ? '1' : '0';
           if (effectiveKb > 0 && window.scrollY !== 0) {
             window.scrollTo(0, 0);
           }
         } else {
           root.style.setProperty('--lm-kb-offset', '0px');
-          root.style.setProperty('--lm-vv-h', `${layoutH}px`);
+          root.style.setProperty('--lm-vv-h', '100dvh');
           root.dataset.kbOpen = '0';
         }
       });

@@ -19,6 +19,46 @@ import {
   verifySessionToken,
 } from '../services/requestSecurity.ts';
 
+export const AI_SESSION_MAX_MESSAGES = 30;
+
+export function getAiSessionUsage(database: typeof db, sessionId?: string | null) {
+  if (!sessionId) {
+    return { count: 0, max: AI_SESSION_MAX_MESSAGES, limitReached: false };
+  }
+  const row = database
+    .prepare('SELECT COUNT(*) as c FROM ai_messages WHERE session_id = ?')
+    .get(sessionId) as { c?: number } | undefined;
+  const count = Number(row?.c || 0);
+  return {
+    count,
+    max: AI_SESSION_MAX_MESSAGES,
+    limitReached: count >= AI_SESSION_MAX_MESSAGES,
+  };
+}
+
+export function buildAiHandoffDigest(
+  messages: Array<{ role: string; content: string; transcript?: string | null }>,
+  title?: string
+): string {
+  const usable = messages
+    .map(m => ({
+      role: m.role === 'assistant' ? 'LM AI' : 'أنت',
+      text: (m.transcript || m.content || '').replace(/\s+/g, ' ').trim(),
+    }))
+    .filter(m => m.text && m.text !== 'رسالة صوتية');
+
+  const recentSlice = usable.slice(-6);
+  const bullets = recentSlice.map(
+    m => `- **${m.role}:** ${m.text.slice(0, 140)}${m.text.length > 140 ? '...' : ''}`
+  );
+  return [
+    `تم استكمال العمل في محادثة جديدة بناءً على الجلسة السابقة${title ? ` (${title})` : ''}.`,
+    ...(bullets.length > 0 ? ['', 'أبرز النقاط الأخيرة:', ...bullets] : []),
+    '',
+    'يمكنك متابعة سؤالك أو مهمتك الآن مباشرة.',
+  ].join('\n');
+}
+
 export function createAiProvidersRouter(): Router {
   const router = Router();
 
@@ -53,7 +93,67 @@ export function createAiProvidersRouter(): Router {
     const rows = db.prepare(
       'SELECT * FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC'
     ).all(sid);
-    res.json({ ok: true, messages: rows });
+    const usage = getAiSessionUsage(db, sid);
+    res.json({
+      ok: true,
+      messages: rows,
+      sessionMessageCount: usage.count,
+      sessionMaxMessages: usage.max,
+      sessionLimitReached: usage.limitReached,
+    });
+  });
+
+  router.post('/api/ai/sessions/:id/continue', requireAuthenticatedSession, async (req: AuthenticatedRequest, res) => {
+    const oldSid = String(req.params.id || '');
+    const sess = db
+      .prepare('SELECT id, user_id, title, company_id, model_id FROM ai_sessions WHERE id = ?')
+      .get(oldSid) as
+      | { id: string; user_id: string; title?: string; company_id?: string; model_id?: string }
+      | undefined;
+
+    if (!sess) {
+      return res.status(404).json({ ok: false, error: 'الجلسة غير موجودة.' });
+    }
+    if (sess.user_id !== req.authUserId!) {
+      return res.status(403).json({ ok: false, error: 'هذه الجلسة خاصة بمستخدم آخر.' });
+    }
+
+    const oldMsgs = db
+      .prepare('SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC')
+      .all(oldSid) as Array<{ role: string; content: string; transcript?: string | null }>;
+
+    const digestText = buildAiHandoffDigest(oldMsgs, sess.title);
+    const newSessionId = `ais_${uuid().slice(0, 8)}`;
+    const baseTitle = (sess.title || 'محادثة LM AI').replace(/^متابعة:\s*/, '').slice(0, 36);
+    const newTitle = `متابعة: ${baseTitle}`;
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      'INSERT INTO ai_sessions (id, user_id, title, company_id, model_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(newSessionId, req.authUserId!, newTitle, sess.company_id || 'gemini', sess.model_id || '', nowIso);
+
+    const handoffMsgId = `aim_${uuid().slice(0, 8)}`;
+    db.prepare(
+      'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(handoffMsgId, newSessionId, 'assistant', digestText, sess.company_id || 'gemini', sess.model_id || '');
+
+    res.json({
+      ok: true,
+      newSessionId,
+      title: newTitle,
+      messages: [
+        {
+          id: handoffMsgId,
+          role: 'assistant' as const,
+          content: digestText,
+          company_id: sess.company_id || 'gemini',
+          model_label: sess.model_id || '',
+        },
+      ],
+      sessionMessageCount: 1,
+      sessionMaxMessages: AI_SESSION_MAX_MESSAGES,
+      sessionLimitReached: false,
+    });
   });
 
   router.delete('/api/ai/sessions/:id', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
@@ -73,6 +173,19 @@ export function createAiProvidersRouter(): Router {
       audioUrl?: string | null;
       transcript?: string | null;
     };
+
+    if (req.body.source === 'ai_tab' && sessionId) {
+      const preUsage = getAiSessionUsage(db, sessionId);
+      if (preUsage.limitReached) {
+        return res.status(400).json({
+          ok: false,
+          sessionLimitReached: true,
+          sessionMessageCount: preUsage.count,
+          sessionMaxMessages: preUsage.max,
+          error: 'وصلت هذه المحادثة إلى الحد الأقصى للرسائل. يمكنك المتابعة في محادثة جديدة.',
+        });
+      }
+    }
 
     let resolvedTranscript = transcript && transcript.trim() ? transcript.trim() : null;
     if (audioUrl && !resolvedTranscript) {
@@ -150,11 +263,15 @@ export function createAiProvidersRouter(): Router {
       ).run(`aim_${uuid().slice(0, 8)}`, activeSessionId, 'assistant', result.reply, provider || 'gemini', result.modelUsed || model || '');
     }
 
+    const usage = getAiSessionUsage(db, activeSessionId);
     res.json({
       ...result,
       sessionId: activeSessionId,
       userMsgId,
       transcribedPrompt: resolvedTranscript,
+      sessionMessageCount: usage.count,
+      sessionMaxMessages: usage.max,
+      sessionLimitReached: usage.limitReached,
       pendingActions: prepass?.preparedActions || [],
       executedActions: prepass?.autoExecutedSummaries || [],
       platformResults: prepass?.platformResults || [],
@@ -188,6 +305,21 @@ export function createAiProvidersRouter(): Router {
     };
 
     try {
+      if (req.body.source === 'ai_tab' && sessionId) {
+        const preUsage = getAiSessionUsage(db, sessionId);
+        if (preUsage.limitReached) {
+          sendEvent({
+            type: 'error',
+            sessionLimitReached: true,
+            sessionMessageCount: preUsage.count,
+            sessionMaxMessages: preUsage.max,
+            message: 'وصلت هذه المحادثة إلى الحد الأقصى للرسائل. يمكنك المتابعة في محادثة جديدة.',
+          });
+          res.end();
+          return;
+        }
+      }
+
       let resolvedTranscript = transcript && transcript.trim() ? transcript.trim() : null;
       if (audioUrl && !resolvedTranscript) {
         const tr = await transcribeAudioFile(audioUrl);
@@ -275,6 +407,7 @@ export function createAiProvidersRouter(): Router {
         ).run(`aim_${uuid().slice(0, 8)}`, activeSessionId, 'assistant', result.reply, provider || 'gemini', result.modelUsed || model || '');
       }
 
+      const streamUsage = getAiSessionUsage(db, activeSessionId);
       sendEvent({
         type: 'done',
         ok: result.ok,
@@ -287,6 +420,9 @@ export function createAiProvidersRouter(): Router {
         sessionId: activeSessionId,
         userMsgId,
         transcribedPrompt: resolvedTranscript,
+        sessionMessageCount: streamUsage.count,
+        sessionMaxMessages: streamUsage.max,
+        sessionLimitReached: streamUsage.limitReached,
         pendingActions: prepass?.preparedActions || [],
         executedActions: prepass?.autoExecutedSummaries || [],
         platformResults: prepass?.platformResults || [],

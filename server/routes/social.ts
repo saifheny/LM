@@ -38,6 +38,7 @@ import {
   getUserOrNull,
   loadFeedPreviewCommentsMap,
   loadQuotedPostMap,
+  pruneExpiredStories,
   transcribeAudioFile,
 } from '../services/common.ts';
 
@@ -48,19 +49,24 @@ export function createSocialRouter(): Router {
   // COMMUNITY FEED (Instagram Clean Flow + Voice & @LM AI Comments)
   // ============================================================
   router.get('/api/stories', (req, res) => {
+    pruneExpiredStories();
     const viewerId = String(req.query.userId || '');
     const rows = (
       viewerId
         ? db.prepare(`
             SELECT s.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
             FROM stories s JOIN users u ON s.user_id = u.id
-            WHERE s.user_id = ?
-               OR s.user_id IN (SELECT following_id FROM user_follows WHERE follower_id = ?)
+            WHERE datetime(s.created_at) >= datetime('now', '-24 hours')
+              AND (
+                s.user_id = ?
+                OR s.user_id IN (SELECT following_id FROM user_follows WHERE follower_id = ?)
+              )
             ORDER BY CASE WHEN s.user_id = ? THEN 0 ELSE 1 END, s.user_id, s.rowid ASC
           `).all(viewerId, viewerId, viewerId)
         : db.prepare(`
             SELECT s.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
             FROM stories s JOIN users u ON s.user_id = u.id
+            WHERE datetime(s.created_at) >= datetime('now', '-24 hours')
             ORDER BY s.user_id, s.rowid ASC
           `).all()
     ) as Array<Record<string, unknown>>;
@@ -116,7 +122,9 @@ export function createSocialRouter(): Router {
     const storyId = req.params.id;
     const { viewerId } = req.body as { viewerId?: string };
     if (!viewerId) return res.status(400).json({ ok: false });
-    const story = db.prepare('SELECT user_id FROM stories WHERE id = ?').get(storyId) as { user_id: string } | undefined;
+    const story = db
+      .prepare("SELECT user_id FROM stories WHERE id = ? AND datetime(created_at) >= datetime('now', '-24 hours')")
+      .get(storyId) as { user_id: string } | undefined;
     if (!story) return res.status(404).json({ ok: false });
     if (story.user_id !== viewerId) {
       db.prepare('INSERT OR IGNORE INTO story_views (story_id, viewer_id) VALUES (?, ?)').run(storyId, viewerId);
@@ -157,7 +165,9 @@ export function createSocialRouter(): Router {
     const storyId = req.params.id;
     const { userId, reaction, multiTap } = req.body as { userId?: string; reaction?: string; multiTap?: boolean };
     if (!userId || !reaction) return res.status(400).json({ ok: false, error: 'بيانات التفاعل غير مكتملة.' });
-    const story = db.prepare('SELECT id, user_id, caption FROM stories WHERE id = ?').get(storyId) as
+    const story = db
+      .prepare("SELECT id, user_id, caption FROM stories WHERE id = ? AND datetime(created_at) >= datetime('now', '-24 hours')")
+      .get(storyId) as
       | { id: string; user_id: string; caption?: string }
       | undefined;
     if (!story) return res.status(404).json({ ok: false, error: 'القصة غير موجودة.' });
@@ -218,7 +228,9 @@ export function createSocialRouter(): Router {
     const cleanText = (text || '').trim();
     if (!userId || !cleanText) return res.status(400).json({ ok: false, error: 'اكتب رسالتك للرد على القصة.' });
 
-    const story = db.prepare('SELECT id, user_id, media_url, caption FROM stories WHERE id = ?').get(storyId) as
+    const story = db
+      .prepare("SELECT id, user_id, media_url, caption FROM stories WHERE id = ? AND datetime(created_at) >= datetime('now', '-24 hours')")
+      .get(storyId) as
       | { id: string; user_id: string; media_url: string; caption?: string }
       | undefined;
     if (!story) return res.status(404).json({ ok: false, error: 'القصة غير موجودة.' });
@@ -281,12 +293,16 @@ export function createSocialRouter(): Router {
       mediaUrl?: string;
       caption?: string;
     };
-    if (!userId || !mediaUrl) return res.status(400).json({ ok: false, error: 'الوسائط مطلوبة لنشر القصة.' });
+    const cleanCaption = (caption || '').trim();
+    const resolvedMediaUrl = (mediaUrl || '').trim() || (cleanCaption ? 'text:sunset' : '');
+    if (!userId || !resolvedMediaUrl) {
+      return res.status(400).json({ ok: false, error: 'أضف صورة أو فيديو أو نصاً لقصتك.' });
+    }
     const id = `st_${uuid().slice(0, 8)}`;
     db.prepare(`
       INSERT INTO stories (id, user_id, media_url, caption, created_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(id, userId, mediaUrl, (caption || '').trim(), new Date().toISOString());
+    `).run(id, userId, resolvedMediaUrl, cleanCaption, new Date().toISOString());
     broadcast('story:new', { id, userId });
     res.json({ ok: true, id });
   });

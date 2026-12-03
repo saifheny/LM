@@ -275,17 +275,10 @@ export const ChatNewChatModal = React.memo(function ChatNewChatModal({
 });
 
 interface ChatModalsAndOverlaysProps {
-  activeConv: ConversationItem | undefined;
-  conversations: ConversationItem[];
-  hubOpen: boolean;
-  consentLoading: boolean;
-  dismissedConsentIds: Record<string, boolean>;
   chatLightbox: { urls: string[]; idx: number } | null;
   quickTranslateMsg: ChatMessageItem | null;
   longPressConv: ConversationItem | null;
   lang: Lang;
-  onDismissConsent: (convId: string) => void;
-  onSubmitAiConsent: (convId: string, decision: 'accept' | 'decline' | 'disable') => void;
   onUpdateLightbox: (updater: { urls: string[]; idx: number } | null) => void;
   onCloseQuickTranslate: () => void;
   onTranslateMessage: (msg: ChatMessageItem, code: string, label: string) => void;
@@ -295,17 +288,10 @@ interface ChatModalsAndOverlaysProps {
 }
 
 export const ChatModalsAndOverlays = React.memo(function ChatModalsAndOverlays({
-  activeConv,
-  conversations,
-  hubOpen,
-  consentLoading,
-  dismissedConsentIds,
   chatLightbox,
   quickTranslateMsg,
   longPressConv,
   lang,
-  onDismissConsent,
-  onSubmitAiConsent,
   onUpdateLightbox,
   onCloseQuickTranslate,
   onTranslateMessage,
@@ -313,66 +299,8 @@ export const ChatModalsAndOverlays = React.memo(function ChatModalsAndOverlays({
   onTogglePinConversation,
   onDeleteConversationById,
 }: ChatModalsAndOverlaysProps) {
-  const pendingConv =
-    activeConv?.aiCompanion?.needsMyApproval && !dismissedConsentIds[activeConv.id]
-      ? activeConv
-      : conversations.find(c => c.aiCompanion?.needsMyApproval && !dismissedConsentIds[c.id]) || null;
-
   return (
     <>
-      <AnimatePresence>
-        {pendingConv && !hubOpen && (
-          <motion.div
-            key={`consent_${pendingConv.id}`}
-            initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 36 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-            style={{
-              bottom: 'max(14px, env(safe-area-inset-bottom) + 10px)',
-              transform: 'translate3d(0, calc(-1 * var(--lm-kb-offset, 0px)), 0)',
-            }}
-            className="fixed inset-x-3 sm:inset-x-auto sm:end-5 z-[68] sm:w-[390px] rounded-2xl bg-[#181920]/98 backdrop-blur-2xl border border-[#25F4EE]/35 p-4 shadow-2xl space-y-3 text-start"
-          >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-full bg-[#25F4EE]/15 text-[#25F4EE] flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-white truncate">دعوة لتفعيل الـ AI المتفاعل</div>
-                  <div className="text-[11px] text-[#A6A7B2] leading-snug mt-0.5">
-                    <span className="font-semibold text-white">
-                      {pendingConv.aiCompanion?.requestedByName || pendingConv.title}
-                    </span>{' '}
-                    وافق على مشاركة AI معكما كشخص ثالث في الدردشة. لو موافق على التجربة اضغط موافق.
-                  </div>
-                </div>
-              </div>
-              <CloseOrbButton size="xs" onClick={() => onDismissConsent(pendingConv.id)} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={consentLoading}
-                onClick={() => onSubmitAiConsent(pendingConv.id, 'accept')}
-                className="h-9 rounded-xl bg-[#FE2C55] hover:bg-[#E5254B] text-xs font-bold text-white cursor-pointer transition-colors disabled:opacity-50"
-              >
-                موافق، فعّل الآن
-              </button>
-              <button
-                type="button"
-                disabled={consentLoading}
-                onClick={() => onSubmitAiConsent(pendingConv.id, 'decline')}
-                className="h-9 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-[#D4D4D8] cursor-pointer transition-colors disabled:opacity-50"
-              >
-                رفض
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {chatLightbox && (
         <div

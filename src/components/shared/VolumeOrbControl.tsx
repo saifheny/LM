@@ -53,17 +53,10 @@ export function VolumeOrbControl({
   onSliderOpenChange,
   className = '',
 }: VolumeOrbControlProps) {
-  const [sliderOpen, setSliderOpenState] = useState(false);
-  const setSliderOpen = useCallback(
-    (next: boolean | ((prev: boolean) => boolean)) => {
-      setSliderOpenState(prev => {
-        const resolved = typeof next === 'function' ? next(prev) : next;
-        onSliderOpenChange?.(resolved);
-        return resolved;
-      });
-    },
-    [onSliderOpenChange]
-  );
+  const [sliderOpen, setSliderOpen] = useState(false);
+  useEffect(() => {
+    onSliderOpenChange?.(sliderOpen);
+  }, [sliderOpen, onSliderOpenChange]);
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +164,94 @@ export function VolumeOrbControl({
 
   const VolumeIcon = muted || effectiveVolume <= 0.01 ? VolumeX : effectiveVolume < 0.45 ? Volume1 : Volume2;
 
+  const inlineStart = inlineFlow && popoverSide === 'start';
+  const sliderNode = (
+    <AnimatePresence>
+      {sliderOpen && (
+        <motion.div
+          initial={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.84, x: popoverSide === 'end' ? -10 : 10 }}
+          animate={inlineFlow ? { width: 112, opacity: 1 } : { opacity: 1, scale: 1, x: 0 }}
+          exit={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.86, x: popoverSide === 'end' ? -8 : 8 }}
+          transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.72 }}
+          className={`${
+            inlineFlow
+              ? `relative ${inlineStart ? 'me-1' : 'ms-1.5'} overflow-hidden shrink-0`
+              : `absolute top-1/2 -translate-y-1/2 ${popoverSide === 'end' ? 'start-full ms-2' : 'end-full me-2'} z-50`
+          } h-8 px-2.5 rounded-full bg-white/[0.11] backdrop-blur-xl border border-white/[0.16] flex items-center gap-2`}
+        >
+          <div
+            ref={trackRef}
+            dir="ltr"
+            role="slider"
+            aria-label="مستوى الصوت"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            tabIndex={0}
+            onPointerDown={e => {
+              e.stopPropagation();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore synthetic/non-capturable pointer events
+              }
+              setDragging(true);
+              updateVolumeFromClientX(e.clientX);
+            }}
+            onPointerMove={e => {
+              if (!dragging) return;
+              e.stopPropagation();
+              updateVolumeFromClientX(e.clientX);
+            }}
+            onPointerUp={e => {
+              e.stopPropagation();
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              setDragging(false);
+              resetAutoHide();
+            }}
+            onPointerCancel={() => {
+              setDragging(false);
+              resetAutoHide();
+            }}
+            onKeyDown={e => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                onVolumeChange(Math.min(1, volume + 0.1));
+                resetAutoHide();
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                onVolumeChange(Math.max(0, volume - 0.1));
+                resetAutoHide();
+              }
+            }}
+            className={`relative ${inlineFlow ? 'w-[62px]' : 'w-24 sm:w-28'} h-7 flex items-center cursor-pointer touch-none`}
+          >
+            <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden relative">
+              <div
+                style={{ width: `${pct}%` }}
+                className="h-full rounded-full bg-white/95 transition-[width] duration-75"
+              />
+            </div>
+            <div
+              style={{ left: `calc(${pct}% - 6px)` }}
+              className={`absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-sm transition-transform ${
+                dragging ? 'scale-125' : 'scale-100'
+              }`}
+            />
+          </div>
+
+          <span className="font-mono-num text-[10px] font-semibold text-white/95 w-7 text-center shrink-0">
+            {pct}%
+          </span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
   return (
     <div
       ref={rootRef}
@@ -178,6 +259,7 @@ export function VolumeOrbControl({
       onPointerDown={e => e.stopPropagation()}
       className={`pointer-events-auto relative inline-flex items-center select-none ${className}`}
     >
+      {inlineStart && sliderNode}
       <button
         type="button"
         onPointerDown={handleBtnPointerDown}
@@ -198,91 +280,7 @@ export function VolumeOrbControl({
       >
         <VolumeIcon className="w-5 h-5" />
       </button>
-
-      <AnimatePresence>
-        {sliderOpen && (
-          <motion.div
-            initial={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.84, x: popoverSide === 'end' ? -10 : 10 }}
-            animate={inlineFlow ? { width: 128, opacity: 1 } : { opacity: 1, scale: 1, x: 0 }}
-            exit={inlineFlow ? { width: 0, opacity: 0 } : { opacity: 0, scale: 0.86, x: popoverSide === 'end' ? -8 : 8 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 30, mass: 0.72 }}
-            className={`${
-              inlineFlow
-                ? 'relative ms-1.5 overflow-hidden shrink-0'
-                : `absolute top-1/2 -translate-y-1/2 ${popoverSide === 'end' ? 'start-full ms-2' : 'end-full me-2'} z-50`
-            } h-8 px-2.5 rounded-full bg-white/[0.11] backdrop-blur-xl border border-white/[0.16] flex items-center gap-2`}
-          >
-            <div
-              ref={trackRef}
-              dir="ltr"
-              role="slider"
-              aria-label="مستوى الصوت"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={pct}
-              tabIndex={0}
-              onPointerDown={e => {
-                e.stopPropagation();
-                try {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                } catch {
-                  // ignore synthetic/non-capturable pointer events
-                }
-                setDragging(true);
-                updateVolumeFromClientX(e.clientX);
-              }}
-              onPointerMove={e => {
-                if (!dragging) return;
-                e.stopPropagation();
-                updateVolumeFromClientX(e.clientX);
-              }}
-              onPointerUp={e => {
-                e.stopPropagation();
-                try {
-                  e.currentTarget.releasePointerCapture(e.pointerId);
-                } catch {
-                  // ignore
-                }
-                setDragging(false);
-                resetAutoHide();
-              }}
-              onPointerCancel={() => {
-                setDragging(false);
-                resetAutoHide();
-              }}
-              onKeyDown={e => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  onVolumeChange(Math.min(1, volume + 0.1));
-                  resetAutoHide();
-                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  onVolumeChange(Math.max(0, volume - 0.1));
-                  resetAutoHide();
-                }
-              }}
-              className={`relative ${inlineFlow ? 'w-[76px]' : 'w-24 sm:w-28'} h-7 flex items-center cursor-pointer touch-none`}
-            >
-              <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden relative">
-                <div
-                  style={{ width: `${pct}%` }}
-                  className="h-full rounded-full bg-white/95 transition-[width] duration-75"
-                />
-              </div>
-              <div
-                style={{ left: `calc(${pct}% - 6px)` }}
-                className={`absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-sm transition-transform ${
-                  dragging ? 'scale-125' : 'scale-100'
-                }`}
-              />
-            </div>
-
-            <span className="font-mono-num text-[10px] font-semibold text-white/95 w-7 text-center shrink-0">
-              {pct}%
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!inlineStart && sliderNode}
     </div>
   );
 }

@@ -7,7 +7,6 @@ import {
   generateHumanPersonaReplyForDmOrGroup,
   isPureCourtesyClosing,
   scheduleAutonomousAgentDmReply,
-  scheduleCompanionChatReply,
 } from '../aiAgentEngine.ts';
 import { runLmAi } from '../aiGateway.ts';
 import { analyzeImageWithOpenSource } from '../visionAnalyzer.ts';
@@ -26,10 +25,12 @@ import {
   applyAiReactionToMessage,
   batchGetLastMessages,
   batchGetUnreadCounts,
+  buildFullConversationSummaryContext,
   emitConversationEvent,
   emitConversationEventForUser,
   getConvAiCompanionState,
   getPeerLastReadRowId,
+  isConversationSummaryPrompt,
   markConversationRead,
   pickAiReactionForMessage,
 } from '../services/chatHelpers.ts';
@@ -937,22 +938,6 @@ export function createChatRouter(): Router {
         | { type?: string; ai_enabled?: number }
         | undefined;
 
-      let groupHistoryContext: string | undefined;
-      if (conv && conv.type !== 'dm' && Number(conv.ai_enabled) === 1) {
-        const recent = db.prepare(`
-          SELECT m.sender_id, m.content, m.transcript, u.display_name
-          FROM messages m LEFT JOIN users u ON m.sender_id = u.id
-          WHERE m.conversation_id = ? AND m.id != ? AND m.msg_type IN ('text', 'ai_reply', 'audio')
-          ORDER BY m.rowid DESC LIMIT 14
-        `).all(req.params.id, msgId) as Array<{ sender_id: string; content: string; transcript?: string | null; display_name?: string }>;
-        if (recent.length > 0) {
-          groupHistoryContext = recent
-            .reverse()
-            .map(r => `${r.sender_id === 'lm_ai' ? 'LM AI' : r.display_name || 'عضو'}: ${r.transcript || r.content}`)
-            .join('\n');
-        }
-      }
-
       // Build shared context from either explicitly shared snippet OR the replied message (person OR previous LM AI message!)
       let effectiveShared = sharedSnippet || undefined;
       if (!effectiveShared && repliedMsg) {
@@ -971,17 +956,50 @@ export function createChatRouter(): Router {
         .replace(/@(?:lm(?:\s*ai)?|ai)\b/gi, '')
         .trim() || (msgType === 'image' ? 'حلّل هذه الصورة' : 'مرحبًا، كيف يمكنك مساعدتي؟');
 
+      const wantsFullSummary = isConversationSummaryPrompt(cleanPrompt);
+      let fullSummaryContext: string | undefined;
+      let groupHistoryContext: string | undefined;
+
+      if (wantsFullSummary) {
+        const summaryBundle = buildFullConversationSummaryContext({
+          convId: req.params.id,
+          viewerId: senderId,
+          excludeMsgId: msgId,
+        });
+        if (summaryBundle) {
+          fullSummaryContext = summaryBundle.contextText;
+        }
+      } else if (conv && conv.type !== 'dm' && Number(conv.ai_enabled) === 1) {
+        const recent = db.prepare(`
+          SELECT m.sender_id, m.content, m.transcript, u.display_name
+          FROM messages m LEFT JOIN users u ON m.sender_id = u.id
+          WHERE m.conversation_id = ?
+            AND m.id != ?
+            AND (m.ai_private_for_user_id IS NULL OR m.ai_private_for_user_id = ?)
+            AND m.msg_type IN ('text', 'ai_reply', 'audio')
+          ORDER BY m.rowid DESC LIMIT 18
+        `).all(req.params.id, msgId, senderId) as Array<{ sender_id: string; content: string; transcript?: string | null; display_name?: string }>;
+        if (recent.length > 0) {
+          groupHistoryContext = recent
+            .reverse()
+            .map(r => `${r.sender_id === 'lm_ai' ? 'LM AI' : r.display_name || 'عضو'}: ${r.transcript || r.content}`)
+            .join('\n');
+        }
+      }
+
       const aiImageUrl = msgType === 'image' ? extractFirstImageUrl(mediaUrl) : null;
       const mentionedAccountsChat = buildMentionedPlatformAccountsContext(cleanPrompt);
       const isClosingChat = repliedMsg?.sender_id === 'lm_ai' && isPureCourtesyClosing(cleanPrompt);
       const authedActor = (req as { authUserId?: string }).authUserId;
       const prepass =
-        !isClosingChat && authedActor
+        !isClosingChat && !wantsFullSummary && authedActor
           ? await runSmartPlatformPrepassAsync(authedActor, cleanPrompt)
           : null;
       const chatSharedCtx = isClosingChat
         ? '[متابعة محادثة طبيعية]: المستخدم يشكرك أو يختتم الكلام — ردّ عليه بلطف في جملة واحدة فقط ولا تكرر ردودًا سابقة.'
-        : [prepass?.toolContextText || undefined, mentionedAccountsChat, effectiveShared].filter(Boolean).join('\n\n') || undefined;
+        : [fullSummaryContext, prepass?.toolContextText || undefined, mentionedAccountsChat, effectiveShared]
+            .filter(Boolean)
+            .join('\n\n') || undefined;
 
       const aiResult = await runLmAi({
         userId: senderId,
@@ -1037,7 +1055,6 @@ export function createChatRouter(): Router {
         }
       }
 
-      const companionState = getConvAiCompanionState(req.params.id, senderId);
       const bodyText = cleanTranscript || (content || '').trim();
       const dmImgUrl = msgType === 'image' ? extractFirstImageUrl(mediaUrl) : null;
 
@@ -1136,26 +1153,6 @@ export function createChatRouter(): Router {
               `).run(pMsgId, req.params.id, activeCharId, replyText, pNow);
               emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId: pMsgId });
             }
-          } catch {
-            // non-fatal
-          }
-        })();
-      } else if ((companionState.active || (convMeta && convMeta.type !== 'dm' && Number(convMeta.ai_enabled) === 1)) && bodyText) {
-        // Case B: Interactive 3rd-Person AI Companion (Consented DMs OR AI-enabled groups!)
-        // Responds naturally after 5-45 mins delay unless explicitly asked/addressed!
-        void (async () => {
-          try {
-            const rx = pickAiReactionForMessage(bodyText, false, msgType);
-            if (rx) {
-              await new Promise(r => setTimeout(r, 650));
-              applyAiReactionToMessage(msgId, req.params.id, rx);
-            }
-            scheduleCompanionChatReply({
-              convId: req.params.id,
-              triggerMsgId: msgId,
-              triggerUserId: senderId,
-              latestText: bodyText,
-            });
           } catch {
             // non-fatal
           }

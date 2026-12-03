@@ -1135,47 +1135,45 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                     );
                   })()}
 
-                  <div className="pt-1 flex items-center justify-between gap-3 text-[#A6A7B2]">
-                    <div className="flex items-center gap-5 sm:gap-6 flex-wrap">
-                      <div className="inline-flex items-center gap-1">
-                        <FacebookReactionButton
-                          reactions={post.reactions}
-                          myReaction={post.myReaction}
-                          totalCount={post.score}
-                          onReact={rxId => onReact(post.id, rxId)}
-                          lang={lang}
-                        />
-                        {post.score > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenReactors(post)}
-                            title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
-                            className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
-                          >
-                            •••
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 text-[13px] text-[#E4E4E7]">
-                        <MessageCircle className="w-5 h-5" strokeWidth={1.85} />
-                        <span className="font-mono-num">{isLoading && list.length === 0 ? post.commentsCount : list.length}</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenQuote(post)}
-                        title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
-                        className={`flex items-center gap-2 text-[13px] transition-colors cursor-pointer py-1 ${
-                          post.repostedByMe ? 'text-[#25F4EE] font-semibold' : 'hover:text-white'
-                        }`}
-                      >
-                        <Repeat2 className="w-5 h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
-                        <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
-                      </button>
+                  <div className="pt-1 w-full flex items-center justify-between gap-2 text-[#A6A7B2]">
+                    <div className="inline-flex items-center gap-1">
+                      <FacebookReactionButton
+                        reactions={post.reactions}
+                        myReaction={post.myReaction}
+                        totalCount={post.score}
+                        onReact={rxId => onReact(post.id, rxId)}
+                        lang={lang}
+                      />
+                      {post.score > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenReactors(post)}
+                          title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
+                          className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
+                        >
+                          •••
+                        </button>
+                      )}
                     </div>
 
-                    {post.musicUrl && (
+                    <div className="flex items-center gap-2 text-[13px] text-[#E4E4E7]">
+                      <MessageCircle className="w-5 h-5" strokeWidth={1.85} />
+                      <span className="font-mono-num">{isLoading && list.length === 0 ? post.commentsCount : list.length}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenQuote(post)}
+                      title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
+                      className={`flex items-center gap-2 text-[13px] transition-colors cursor-pointer py-1 ${
+                        post.repostedByMe ? 'text-[#25F4EE] font-semibold' : 'hover:text-white'
+                      }`}
+                    >
+                      <Repeat2 className="w-5 h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
+                      <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
+                    </button>
+
+                    {post.musicUrl ? (
                       <button
                         type="button"
                         onClick={() => onOpenAudioHub(post)}
@@ -1183,6 +1181,15 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         className="p-1 text-[#A6A7B2] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
                       >
                         <Plus className="w-5 h-5" strokeWidth={2.1} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSharePost(post)}
+                        title={lang === 'en' ? 'Share' : 'مشاركة'}
+                        className="p-1 text-[#A6A7B2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Share2 className="w-[18px] h-[18px]" strokeWidth={1.85} />
                       </button>
                     )}
                   </div>

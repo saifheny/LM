@@ -3,12 +3,12 @@ import { Sparkles } from 'lucide-react';
 import { ChatMessageItem, ConversationItem, Lang, UserProfile, VoiceCallLogItem } from '../../types';
 import { LmBrandMark, UserAvatar } from '../shared/LmBrandMark';
 import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
+import type { SharePayload } from '../shared/ShareSheetModal';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { MessageListSkeleton } from '../shared/EmptyState2026';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
 import { formatChatDateDivider, useRelativeTimeTick } from '../../lib/time';
-import { CHAT_WALLPAPERS } from './chatHelpers';
 import { ChatConversationSidebar } from './ChatConversationSidebar';
 import { ChatThreadHeader, type FloatingVoiceState } from './ChatThreadHeader';
 import { ChatMessageBubble } from './ChatMessageBubble';
@@ -30,6 +30,8 @@ interface ChatViewProps {
   onOpenVideo?: (videoId: string) => void;
   onOpenPost?: (postId: string) => void;
   onStartCall?: (req: CallLaunchRequest) => void;
+  onShare?: (payload: SharePayload) => void;
+  onActiveConvChange?: (convId: string) => void;
 }
 
 export function ChatView({
@@ -44,6 +46,8 @@ export function ChatView({
   onOpenVideo,
   onOpenPost,
   onStartCall,
+  onShare,
+  onActiveConvChange,
 }: ChatViewProps) {
   const { setComposerFocused, mobileNavExpanded, setMobileNavExpanded, setChatInThread, setBottomDockHidden } =
     useLayout();
@@ -82,22 +86,10 @@ export function ChatView({
   const [editingMsg, setEditingMsg] = useState<ChatMessageItem | null>(null);
   const [prefillDraft, setPrefillDraft] = useState<{ key: number; text: string } | null>(null);
 
-  const [chatWallpaper, setChatWallpaperState] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem('lm_chat_wallpaper');
-      if (saved && CHAT_WALLPAPERS.some(w => w.id === saved)) return saved;
-    } catch {
-      // ignore
-    }
-    return 'lm-wp-space';
-  });
-
   const [floatingVoice, setFloatingVoice] = useState<FloatingVoiceState | null>(null);
   const floatingAudioElRef = useRef<HTMLAudioElement | null>(null);
 
   const [hubOpen, setHubOpen] = useState(false);
-  const [consentLoading, setConsentLoading] = useState(false);
-  const [dismissedConsentIds, setDismissedConsentIds] = useState<Record<string, boolean>>({});
   const [contextMsg, setContextMsg] = useState<ChatMessageItem | null>(null);
   const [deleteConfirmMsg, setDeleteConfirmMsg] = useState<ChatMessageItem | null>(null);
   const [chatToast, setChatToast] = useState('');
@@ -127,28 +119,23 @@ export function ChatView({
   const listScrollRef = useRef(0);
   const scrolledConvRef = useRef<string | null>(null);
 
-  const setActiveConvId = useCallback((cid: string) => {
-    setActiveConvIdState(cid);
-    try {
-      localStorage.setItem('lm_chat_conv_id', cid);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setActiveConvId = useCallback(
+    (cid: string) => {
+      setActiveConvIdState(cid);
+      onActiveConvChange?.(cid);
+      try {
+        localStorage.setItem('lm_chat_conv_id', cid);
+      } catch {
+        // ignore
+      }
+    },
+    [onActiveConvChange]
+  );
 
   const setMobileShowList = useCallback((showList: boolean) => {
     setMobileShowListState(showList);
     try {
       localStorage.setItem('lm_chat_in_thread', showList ? '0' : '1');
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setChatWallpaper = useCallback((wp: string) => {
-    setChatWallpaperState(wp);
-    try {
-      localStorage.setItem('lm_chat_wallpaper', wp);
     } catch {
       // ignore
     }
@@ -463,23 +450,6 @@ export function ChatView({
       if (payload.conversationId) {
         setAiTypingConvId(payload.typing ? payload.conversationId : null);
       }
-    } else if (lastWsEvent?.event === 'chat:ai_consent') {
-      const payload = lastWsEvent.payload as {
-        conversationId?: string;
-        decision?: 'accept' | 'decline' | 'disable';
-        actorId?: string;
-        actorName?: string;
-        aiCompanion?: ConversationItem['aiCompanion'];
-      };
-      loadConversations();
-      if (payload.conversationId && payload.decision === 'accept' && payload.actorId !== user.id) {
-        setDismissedConsentIds(prev => ({ ...prev, [payload.conversationId!]: false }));
-      }
-      if (payload.aiCompanion?.active) {
-        showChatToast('تم تفعيل رفيق LM الذكي بموافقة الطرفين ✓');
-      } else if (payload.decision === 'decline' && payload.actorId !== user.id) {
-        showChatToast(`لم يوافق ${payload.actorName || 'الطرف الثاني'} على تفعيل AI التلقائي`);
-      }
     }
   }, [lastWsEvent, activeConvId, user.id, loadMessages, loadConversations, loadCalls, showChatToast]);
 
@@ -492,41 +462,6 @@ export function ChatView({
       listScrollRef.current = top;
     },
     [setBottomDockHidden]
-  );
-
-  const submitAiCompanionConsent = useCallback(
-    async (convId: string, decision: 'accept' | 'decline' | 'disable') => {
-      if (consentLoading) return;
-      setConsentLoading(true);
-      try {
-        const res = await apiPost<{ ok: boolean; aiCompanion?: ConversationItem['aiCompanion'] }>(
-          `/api/conversations/${convId}/ai-companion/consent`,
-          { userId: user.id, decision }
-        );
-        if (res.aiCompanion) {
-          setConversations(prev => prev.map(c => (c.id === convId ? { ...c, aiCompanion: res.aiCompanion } : c)));
-        } else {
-          await loadConversations();
-        }
-        if (decision === 'accept') {
-          showChatToast(
-            res.aiCompanion?.active
-              ? 'تم تفعيل رفيق LM الذكي بموافقة الطرفين ✓'
-              : 'تم تسجيل موافقتك — بانتظار موافقة الطرف الثاني'
-          );
-        } else if (decision === 'decline') {
-          setDismissedConsentIds(prev => ({ ...prev, [convId]: true }));
-          showChatToast('تم الرفض — لن يتم تفعيل الميزة التلقائية');
-        } else {
-          showChatToast('تم إيقاف رفيق AI التلقائي');
-        }
-      } catch (err) {
-        showChatToast(err instanceof Error ? err.message : 'تعذر حفظ القرار');
-      } finally {
-        setConsentLoading(false);
-      }
-    },
-    [consentLoading, user.id, loadConversations, showChatToast]
   );
 
   const translateMessage = useCallback(async (msg: ChatMessageItem, targetCode: string, targetLabel: string) => {
@@ -987,6 +922,44 @@ export function ChatView({
     setFloatingVoice(state);
   }, []);
 
+  const handleCopyMessage = useCallback(
+    async (msg: ChatMessageItem, resolvedText: string) => {
+      setContextMsg(null);
+      if (msg.msgType === 'audio') {
+        const existing = (msg.transcript || '').trim();
+        const isPlaceholder = /^(رسالة صوتية|ملف صوتي)$/i.test(existing);
+        let spokenText = !isPlaceholder ? existing : '';
+        if (!spokenText && msg.mediaUrl) {
+          showChatToast(lang === 'en' ? 'Transcribing audio...' : 'جارٍ استخراج الكلام...');
+          try {
+            const tr = await apiPost<{ ok: boolean; transcript?: string }>('/api/transcribe', {
+              audioUrl: msg.mediaUrl,
+              table: 'messages',
+              recordId: msg.id,
+            });
+            spokenText = (tr?.transcript || '').trim();
+            if (spokenText) {
+              setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, transcript: spokenText } : m)));
+            }
+          } catch {
+            // handled cleanly below
+          }
+        }
+        if (!spokenText) {
+          showChatToast(lang === 'en' ? 'Could not extract speech text' : 'تعذر استخراج الكلام من الصوت');
+          return;
+        }
+        await navigator.clipboard?.writeText(spokenText);
+        showChatToast(lang === 'en' ? 'Voice transcript copied' : 'تم نسخ كلام الرسالة الصوتية');
+        return;
+      }
+      if (!resolvedText.trim()) return;
+      await navigator.clipboard?.writeText(resolvedText);
+      showChatToast(lang === 'en' ? 'Message copied' : 'تم نسخ الرسالة');
+    },
+    [lang, showChatToast]
+  );
+
   return (
     <div className="h-full w-full bg-[#121212] text-[#EEF2F7] flex overflow-hidden">
       <ChatConversationSidebar
@@ -1050,7 +1023,7 @@ export function ChatView({
           />
         )}
 
-        <div className={`lm-chat-backdrop ${chatWallpaper}`} />
+        <div className="lm-chat-backdrop lm-wp-space" />
 
         <div
           onClick={() => {
@@ -1264,10 +1237,8 @@ export function ChatView({
         onCloseDeleteConfirm={() => setDeleteConfirmMsg(null)}
         onSelectReaction={toggleReaction}
         onReply={handleSelectReply}
-        onCopy={text => {
-          navigator.clipboard?.writeText(text);
-          setContextMsg(null);
-          showChatToast(lang === 'en' ? 'Message copied' : 'تم نسخ الرسالة');
+        onCopy={(msg, resolvedText) => {
+          void handleCopyMessage(msg, resolvedText);
         }}
         onTranslate={translateMessage}
         onClearTranslation={handleClearTranslation}
@@ -1333,8 +1304,6 @@ export function ChatView({
         lang={lang}
         followedIds={followedIds}
         membershipLoading={membershipLoading}
-        consentLoading={consentLoading}
-        chatWallpaper={chatWallpaper}
         onClose={() => setHubOpen(false)}
         onOpenSearch={() => setMsgSearchOpen(true)}
         onOpenInfo={() => setInfoOpen(true)}
@@ -1342,23 +1311,28 @@ export function ChatView({
         onToggleFollow={toggleFollowUser}
         onJoinOrSubscribe={joinOrSubscribeConv}
         onLeaveOrUnsubscribe={leaveOrUnsubscribeConv}
-        onSelectWallpaper={setChatWallpaper}
-        onSubmitAiConsent={submitAiCompanionConsent}
-        onApplySmartReply={replyText => setPrefillDraft({ key: Date.now(), text: replyText })}
+        onShareConversation={
+          activeConv && onShare
+            ? () =>
+                onShare({
+                  kind: 'app',
+                  title: activeConv.title,
+                  subtitle: activeConv.type !== 'dm' ? `${activeConv.memberCount ?? 1} عضو` : undefined,
+                  snippet: lang === 'en' ? 'Open this conversation on LM' : 'افتح هذه المحادثة مباشرة على LM',
+                  avatarUrl: activeConv.avatarUrl,
+                  avatarInitials: (activeConv.title || 'LM').slice(0, 2),
+                  badge: lang === 'en' ? 'LM Chat' : 'محادثة LM',
+                  path: `/?tab=chat&conv=${encodeURIComponent(activeConv.id)}`,
+                })
+            : undefined
+        }
       />
 
       <ChatModalsAndOverlays
-        activeConv={activeConv}
-        conversations={conversations}
-        hubOpen={hubOpen}
-        consentLoading={consentLoading}
-        dismissedConsentIds={dismissedConsentIds}
         chatLightbox={chatLightbox}
         quickTranslateMsg={quickTranslateMsg}
         longPressConv={longPressConv}
         lang={lang}
-        onDismissConsent={cid => setDismissedConsentIds(prev => ({ ...prev, [cid]: true }))}
-        onSubmitAiConsent={submitAiCompanionConsent}
         onUpdateLightbox={setChatLightbox}
         onCloseQuickTranslate={() => setQuickTranslateMsg(null)}
         onTranslateMessage={translateMessage}

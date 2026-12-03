@@ -340,3 +340,119 @@ export function batchGetLastMessages(
   }
   return out;
 }
+
+export function isConversationSummaryPrompt(prompt: string): boolean {
+  const clean = (prompt || '').trim();
+  if (!clean) return false;
+  return /(?:لخ[ّ]?ص|تلخيص|ملخص|خلاصة|موجز|اللي\s+(?:دار|حصل|اتقال)|(?:ا|إ)يه\s+الكلام|summari[sz]e|summary|recap|overview|digest|tl;?dr|what\s+did\s+we\s+(?:talk|discuss))/i.test(
+    clean
+  );
+}
+
+export interface FullConversationSummaryContext {
+  contextText: string;
+  totalMessages: number;
+  totalWords: number;
+  scaleTier: 'compact' | 'moderate' | 'comprehensive';
+  scaleInstruction: string;
+}
+
+export function buildFullConversationSummaryContext(opts: {
+  database?: typeof db;
+  convId: string;
+  viewerId: string;
+  excludeMsgId?: string;
+  maxChars?: number;
+}): FullConversationSummaryContext | null {
+  const targetDb = opts.database || db;
+  const maxChars = Math.max(4000, opts.maxChars ?? 42000);
+  const rows = targetDb
+    .prepare(`
+      SELECT m.id, m.sender_id, m.content, m.transcript, m.msg_type, u.display_name
+      FROM messages m
+      LEFT JOIN users u ON m.sender_id = u.id
+      WHERE m.conversation_id = ?
+        AND (? = '' OR m.id != ?)
+        AND (m.ai_private_for_user_id IS NULL OR m.ai_private_for_user_id = ?)
+      ORDER BY m.rowid ASC
+    `)
+    .all(opts.convId, opts.excludeMsgId || '', opts.excludeMsgId || '', opts.viewerId) as Array<{
+    id: string;
+    sender_id: string;
+    content: string;
+    transcript?: string | null;
+    msg_type?: string | null;
+    display_name?: string | null;
+  }>;
+
+  const lines: string[] = [];
+  let totalWords = 0;
+
+  for (const r of rows) {
+    const rawBody = (r.transcript || r.content || '').trim();
+    const isMediaPlaceholder =
+      r.msg_type === 'image' && !rawBody
+        ? '[صورة]'
+        : r.msg_type === 'video' && !rawBody
+          ? '[فيديو]'
+          : r.msg_type === 'video_note' && !rawBody
+            ? '[فيديو دائري]'
+            : r.msg_type === 'audio' && (!rawBody || /^(رسالة صوتية|ملف صوتي)$/i.test(rawBody))
+              ? '[رسالة صوتية]'
+              : rawBody;
+    if (!isMediaPlaceholder) continue;
+    const sender = r.sender_id === 'lm_ai' ? 'LM AI' : r.display_name || 'مستخدم';
+    const compactBody = isMediaPlaceholder.replace(/\s+/g, ' ').slice(0, 750);
+    totalWords += compactBody.split(/\s+/).filter(Boolean).length;
+    lines.push(`${lines.length + 1}. ${sender}: ${compactBody}`);
+  }
+
+  if (lines.length === 0) return null;
+
+  const totalMessages = lines.length;
+  const scaleTier: 'compact' | 'moderate' | 'comprehensive' =
+    totalMessages <= 12 && totalWords <= 140
+      ? 'compact'
+      : totalMessages <= 40 && totalWords <= 600
+        ? 'moderate'
+        : 'comprehensive';
+
+  const scaleInstruction =
+    scaleTier === 'compact'
+      ? `المحادثة قصيرة (${totalMessages} رسالة، ~${totalWords} كلمة): قدّم ملخصاً واضحاً ومباشراً في 3 إلى 5 نقاط تغطي كل ما قيل من البداية للنهاية دون حشو.`
+      : scaleTier === 'moderate'
+        ? `المحادثة متوسطة الطول (${totalMessages} رسالة، ~${totalWords} كلمة): قدّم ملخصاً منظماً متناسباً مع حجمها (حوالي 180–340 كلمة) يرتّب المحاور والقرارات ومواقف كل طرف زمنياً من البداية للنهاية.`
+        : `المحادثة طويلة وغنية بالتفاصيل (${totalMessages} رسالة، ~${totalWords} كلمة): قدّم ملخصاً شاملاً ومفصلاً يتناسب مع حجمها الكبير (حوالي 400–850 كلمة) مقسماً حسب المراحل أو الموضوعات زمنياً من أول رسالة حتى آخر رسالة، مع ذكر أهم النقاط والاتفاقات ومواقف الأطراف بوضوح ودقة دون اختصار مخل.`;
+
+  let bodyText = lines.join('\n');
+  if (bodyText.length > maxChars) {
+    const headCount = Math.min(25, Math.floor(lines.length * 0.2));
+    const tailCount = Math.min(35, Math.floor(lines.length * 0.3));
+    const middleLines = lines.slice(headCount, lines.length - tailCount);
+    const step = Math.max(1, Math.ceil(middleLines.length / 60));
+    const sampledMiddle = middleLines.filter((_, idx) => idx % step === 0);
+    bodyText = [
+      ...lines.slice(0, headCount),
+      `... [تسلسل زمني متوازن عبر ${lines.length} رسالة] ...`,
+      ...sampledMiddle,
+      ...lines.slice(lines.length - tailCount),
+    ]
+      .join('\n')
+      .slice(0, maxChars);
+  }
+
+  const contextText = [
+    `[سجل المحادثة الكامل من البداية للنهاية — ${totalMessages} رسالة]`,
+    scaleInstruction,
+    '',
+    bodyText,
+  ].join('\n');
+
+  return {
+    contextText,
+    totalMessages,
+    totalWords,
+    scaleTier,
+    scaleInstruction,
+  };
+}

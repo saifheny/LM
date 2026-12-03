@@ -614,7 +614,7 @@ export function AppShell({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className="h-[var(--lm-vv-h,100dvh)] max-h-[var(--lm-vv-h,100dvh)] w-full max-w-[100vw] bg-[#121212] text-[#F1F1F2] overflow-hidden flex select-none"
+      className="h-[var(--lm-vv-h,100%)] max-h-[var(--lm-vv-h,100%)] w-full bg-[#121212] text-[#F1F1F2] overflow-hidden flex select-none"
     >
       {/* DESKTOP / LAPTOP SEAMLESS INTEGRATED SIDEBAR (Blends organically into #121212 canvas — ZERO boxed wall!) */}
       <aside
@@ -870,10 +870,10 @@ export function AppShell({
             onClick={e => e.stopPropagation()}
             className="lm-mobile-dock md:hidden pointer-events-none fixed bottom-0 inset-x-0 z-40 px-2 pt-2 max-w-full overflow-hidden"
           >
-            <div className="mx-auto flex items-center justify-center gap-1.5 w-full max-w-[356px]">
-              {/* Main Floating Navigation Capsule (Compact zero-clipping glass pill) */}
+            <div className="mx-auto flex items-center justify-center gap-1.5 w-full max-w-[364px]">
+              {/* Main Floating Navigation Capsule (Silky Balanced Pill Motion & Centered Icons) */}
               <div
-                className={`pointer-events-auto h-[46px] max-w-[calc(100%-52px)] flex items-center gap-0.5 px-1 rounded-full backdrop-blur-2xl border shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden transition-colors ${
+                className={`pointer-events-auto h-[46px] max-w-[calc(100%-52px)] flex items-center gap-0.5 px-1.5 rounded-full backdrop-blur-2xl border shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden transition-colors duration-300 ${
                   appTheme === 'oled'
                     ? 'bg-[#121318]/92 border-white/[0.14]'
                     : 'bg-[#191B23]/92 border-white/[0.13]'
@@ -893,28 +893,35 @@ export function AppShell({
                       }}
                       aria-label={lang === 'ar' ? item.ar : item.en}
                       title={lang === 'ar' ? item.ar : item.en}
-                      className={`relative flex items-center justify-center gap-1 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
+                      className={`relative flex items-center justify-center rounded-full transition-all duration-300 cursor-pointer shrink-0 ${
                         active
-                          ? 'h-[34px] px-2.5 text-white'
-                          : 'w-[33px] h-[33px] text-[#8E8E98] hover:text-white'
+                          ? 'h-[36px] px-2.5 gap-1.5 text-white'
+                          : 'w-[34px] h-[34px] text-[#8E8E98] hover:text-white'
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="dock-active-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.12]"
+                          transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.88 }}
+                          className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
                         />
                       )}
-                      <span className="relative z-10 flex items-center justify-center shrink-0">
+                      <span className="relative z-10 w-[18px] h-[18px] flex items-center justify-center shrink-0">
                         <Icon active={active} className="w-[17px] h-[17px]" />
                         {item.liveDot && (
                           <span className="absolute -top-0.5 -end-1 w-1.5 h-1.5 rounded-full bg-[#EF4444]" />
                         )}
                       </span>
-                      <span className={active ? 'relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[64px]' : 'sr-only'}>
-                        {lang === 'ar' ? item.ar : item.en}
-                      </span>
+                      {active && (
+                        <motion.span
+                          initial={{ opacity: 0, scale: 0.92 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.24 }}
+                          className="relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[64px]"
+                        >
+                          {lang === 'ar' ? item.ar : item.en}
+                        </motion.span>
+                      )}
                     </button>
                   );
                 })}
@@ -924,26 +931,33 @@ export function AppShell({
                   onClick={() => setAccountOpen(true)}
                   aria-label={lang === 'ar' ? 'حسابي' : 'Me'}
                   title={lang === 'ar' ? 'حسابي' : 'Me'}
-                  className={`relative flex items-center justify-center gap-1 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
-                    accountOpen ? 'h-[34px] px-2.5 text-white' : 'w-[33px] h-[33px] text-[#8A8A96] hover:text-white'
+                  className={`relative flex items-center justify-center rounded-full transition-all duration-300 cursor-pointer shrink-0 ${
+                    accountOpen ? 'h-[36px] px-2.5 gap-1.5 text-white' : 'w-[34px] h-[34px] text-[#8A8A96] hover:text-white'
                   }`}
                 >
                   {accountOpen && (
                     <motion.span
                       layoutId="dock-active-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.12]"
+                      transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.88 }}
+                      className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
                     />
                   )}
-                  <span className="relative z-10 flex items-center justify-center shrink-0">
+                  <span className="relative z-10 w-[20px] h-[20px] grid place-items-center leading-none shrink-0">
                     <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={20} />
                     {unreadNotifications > 0 && (
                       <span className="absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full bg-gradient-to-tr from-[#EF4444] to-[#F97316] border border-black" />
                     )}
                   </span>
-                  <span className={accountOpen ? 'relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[54px]' : 'sr-only'}>
-                    {lang === 'ar' ? 'حسابي' : 'Me'}
-                  </span>
+                  {accountOpen && (
+                    <motion.span
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.24 }}
+                      className="relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[54px]"
+                    >
+                      {lang === 'ar' ? 'حسابي' : 'Me'}
+                    </motion.span>
+                  )}
                 </button>
               </div>
 

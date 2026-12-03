@@ -80,6 +80,14 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
   const [pinMode, setPinMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [mediaVolume, setMediaVolume] = useState<number>(() => readSavedMediaVolume(0.85));
+  const [volumeSliderOpen, setVolumeSliderOpen] = useState(false);
+  const lastVolumeCloseTsRef = useRef(0);
+  const handleVolumeSliderOpenChange = useCallback((open: boolean) => {
+    setVolumeSliderOpen(prev => {
+      if (prev && !open) lastVolumeCloseTsRef.current = Date.now();
+      return open;
+    });
+  }, []);
   const [statusMsg, setStatusMsg] = useState('');
   const [cleanView, setCleanView] = useState(false);
   const twoFingerSwipeRef = useRef<{ startX: number; startY: number; triggered: boolean } | null>(null);
@@ -1000,9 +1008,12 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
           twoFingerSwipeRef.current = null;
         }}
         onClick={e => {
-          if (muted) setMuted(false);
           setComposerFocused(false);
           setMobileNavExpanded(false);
+          if (volumeSliderOpen || Date.now() - lastVolumeCloseTsRef.current < 420) {
+            return;
+          }
+          if (muted) setMuted(false);
           if (!cleanView) triggerStageTapBurst(e.clientX, e.clientY);
         }}
         className="relative w-full h-full max-w-[520px] mx-auto bg-black overflow-hidden cursor-pointer"
@@ -1014,6 +1025,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
           initialSlide={activeIndex}
           speed={400}
           slidesPerView={1}
+          watchSlidesProgress
           onSwiper={(sw: SwiperClass) => {
             swiperRef.current = sw;
           }}
@@ -1091,30 +1103,24 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                   muted={muted}
                   className="w-full h-full object-cover"
                 />
+              ) : Math.abs(idx - activeIndex) <= 1 ? (
+                <video
+                  src={room.videoUrl}
+                  loop
+                  playsInline
+                  preload="metadata"
+                  muted
+                  className="w-full h-full object-cover pointer-events-none"
+                />
               ) : (
-                <div className="w-full h-full bg-gradient-to-b from-[#140D12] via-[#0A0A0E] to-black flex flex-col items-center justify-center gap-3 px-6 text-center">
-                  <UserAvatar initials={room.hostInitials} avatarUrl={room.hostAvatarUrl} size={76} online />
-                  <div className="text-sm font-bold text-white">{room.title}</div>
-                </div>
+                <div className="w-full h-full bg-black" />
               )
             ) : (
-              <div className="w-full h-full bg-gradient-to-b from-[#170E11] via-[#0B0B0F] to-black flex flex-col items-center justify-center gap-3 px-6 text-center">
-                <UserAvatar initials={room.hostInitials} avatarUrl={room.hostAvatarUrl} size={84} online />
-                <div className="text-sm font-bold text-white">{room.title || (lang === 'en' ? 'Live' : 'بث مباشر')}</div>
-                <div className="text-xs text-[#9E9EA8]">
-                  {isCurrent && viewerConnecting
-                    ? lang === 'en'
-                      ? 'Connecting to host stream...'
-                      : 'جارٍ الاتصال بكاميرا المذيع عبر WebRTC...'
-                    : lang === 'en'
-                      ? 'Waiting for host broadcast'
-                      : 'بانتظار بث الفيديو من المذيع'}
-                </div>
-              </div>
+              <div className="w-full h-full bg-black" />
             );
 
             return (
-              <SwiperSlide key={room.id} className="w-full h-full relative bg-black">
+              <SwiperSlide key={room.id} className="w-full h-full relative bg-black overflow-hidden">
                 {isLandscape ? (
                   <div
                     style={{
@@ -1167,24 +1173,32 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
           }`}
         >
           {activeRoom && (
-            <div className="flex flex-col items-start gap-1.5 min-w-0">
+            <div className="flex flex-col items-start gap-1.5 min-w-0 shrink">
               <button
                 type="button"
                 onClick={() => onOpenProfile?.(activeRoom.hostId)}
-                className="flex items-center gap-2 ps-1.5 pe-3 py-1 rounded-full bg-black/55 hover:bg-black/70 cursor-pointer text-start transition-colors min-w-0 max-w-full"
+                className={`flex items-center rounded-full bg-black/55 hover:bg-black/70 cursor-pointer text-start transition-all duration-200 min-w-0 max-w-full overflow-hidden ${
+                  volumeSliderOpen ? 'p-1 gap-0' : 'gap-2 ps-1.5 pe-3 py-1'
+                }`}
               >
                 <UserAvatar initials={activeRoom.hostInitials} avatarUrl={activeRoom.hostAvatarUrl} size={32} online />
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white truncate max-w-[96px] sm:max-w-[122px]">
-                    {activeRoom.hostName}
+                <div
+                  className={`flex items-center overflow-hidden transition-all duration-200 ${
+                    volumeSliderOpen ? 'max-w-0 opacity-0 pointer-events-none' : 'max-w-[210px] opacity-100'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate max-w-[96px] sm:max-w-[122px]">
+                      {activeRoom.hostName}
+                    </div>
+                    <div className="text-[10.5px] text-white/75 truncate max-w-[96px] sm:max-w-[122px]">
+                      {activeRoom.title}
+                    </div>
                   </div>
-                  <div className="text-[10.5px] text-white/75 truncate max-w-[96px] sm:max-w-[122px]">
-                    {activeRoom.title}
-                  </div>
+                  <span className="ms-1.5 px-2 py-0.5 rounded-full bg-[#FE2C55] text-white text-[10px] font-bold shrink-0">
+                    {isHostingActiveRoom ? `LIVE · ${formatLiveDuration(liveElapsedSec)}` : 'LIVE'}
+                  </span>
                 </div>
-                <span className="ms-1 px-2 py-0.5 rounded-full bg-[#FE2C55] text-white text-[10px] font-bold shrink-0">
-                  {isHostingActiveRoom ? `LIVE · ${formatLiveDuration(liveElapsedSec)}` : 'LIVE'}
-                </span>
               </button>
 
               <div
@@ -1219,11 +1233,13 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
             </div>
           )}
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <VolumeOrbControl
               muted={muted}
               volume={mediaVolume}
               popoverSide="start"
+              inlineFlow
+              onSliderOpenChange={handleVolumeSliderOpenChange}
               onToggleMute={() => {
                 setMuted(prev => {
                   const next = !prev;
@@ -1250,9 +1266,13 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                   remoteLiveVideoRef.current.muted = nextMuted;
                 }
               }}
-              className="w-10 h-10 rounded-full bg-black/50 backdrop-blur-md justify-center"
+              className="h-10 min-w-[40px] px-1.5 rounded-full bg-black/50 backdrop-blur-md justify-center"
             />
-            <div className="h-10 px-3 rounded-full bg-black/55 flex items-center gap-1.5 text-xs font-semibold font-mono-num text-white max-w-[82px]">
+            <div
+              className={`h-10 rounded-full bg-black/55 items-center gap-1.5 text-xs font-semibold font-mono-num text-white transition-all duration-200 overflow-hidden ${
+                volumeSliderOpen ? 'hidden sm:flex px-3 max-w-[82px]' : 'flex px-3 max-w-[82px]'
+              }`}
+            >
               <Eye className="w-4 h-4 text-white/85 shrink-0" />
               <span className="truncate">{formatCompact(displayedViewers)}</span>
             </div>

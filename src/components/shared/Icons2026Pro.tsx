@@ -314,15 +314,15 @@ function ShareIconCopy() {
   return (
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
-        <linearGradient id={gid} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2A2D38" />
-          <stop offset="100%" stopColor="#161820" />
+        <linearGradient id={gid} x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2A2E39" />
+          <stop offset="100%" stopColor="#14161D" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="23.25" stroke="#FFFFFF" strokeOpacity="0.14" strokeWidth="1.5" />
-      <path d="M21 26.5a5.5 5.5 0 0 0 7.78.38l3.1-3.1a5.5 5.5 0 0 0-7.78-7.78l-1.65 1.65" stroke="#25F4EE" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M27 21.5a5.5 5.5 0 0 0-7.78-.38l-3.1 3.1a5.5 5.5 0 0 0 7.78 7.78l1.65-1.65" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+      <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="23.25" stroke="#FFFFFF" strokeOpacity="0.16" strokeWidth="1.5" />
+      <path d="M21.4 26.6a5.1 5.1 0 0 0 7.22.15l3.2-3.2a5.1 5.1 0 0 0-7.21-7.21l-1.55 1.55" stroke="#25F4EE" strokeWidth="2.7" strokeLinecap="round" />
+      <path d="M26.6 21.4a5.1 5.1 0 0 0-7.22-.15l-3.2 3.2a5.1 5.1 0 1 0 7.21 7.21l1.55-1.55" stroke="#FFFFFF" strokeWidth="2.7" strokeLinecap="round" />
     </svg>
   );
 }
@@ -332,15 +332,19 @@ function ShareIconWhatsapp() {
   return (
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
-        <linearGradient id={gid} x1="8" y1="4" x2="40" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#42E66F" />
+        <linearGradient id={gid} x1="10" y1="4" x2="38" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5FF281" />
           <stop offset="55%" stopColor="#25D366" />
           <stop offset="100%" stopColor="#129E48" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <path d="M24.08 11.5C17.2 11.5 11.6 17.02 11.6 23.82C11.6 26.15 12.26 28.34 13.42 30.2L11.75 36.25L18.02 34.62C19.82 35.6 21.88 36.14 24.08 36.14C30.96 36.14 36.56 30.62 36.56 23.82C36.56 17.02 30.96 11.5 24.08 11.5Z" stroke="#FFFFFF" strokeWidth="2.35" strokeLinejoin="round" />
-      <path d="M20.32 18.6C19.98 18.6 19.44 18.74 19.06 19.16C18.62 19.64 17.56 20.62 17.56 22.64C17.56 24.66 19.04 26.6 19.24 26.88C19.44 27.16 22.1 31.34 26.22 33.02C29.66 34.42 30.36 34.14 31.1 34.06C31.84 33.98 33.5 33.08 33.84 32.12C34.18 31.16 34.18 30.34 34.08 30.16C33.98 29.98 33.7 29.88 33.28 29.68C32.86 29.48 30.82 28.48 30.44 28.34C30.06 28.2 29.78 28.14 29.5 28.56C29.22 28.98 28.42 29.9 28.18 30.18C27.94 30.46 27.7 30.5 27.28 30.3C26.86 30.1 25.52 29.66 23.94 28.26C22.7 27.16 21.86 25.8 21.62 25.38C21.38 24.96 21.6 24.74 21.8 24.54C22 24.34 22.22 24.04 22.42 23.8C22.62 23.56 22.7 23.38 22.84 23.1C22.98 22.82 22.9 22.58 22.8 22.38C22.7 22.18 21.88 20.14 21.52 19.32C21.2 18.62 20.86 18.62 20.32 18.6Z" fill="#FFFFFF" />
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M24.1 11.4C17.1 11.4 11.5 17 11.5 23.9C11.5 26.35 12.2 28.65 13.45 30.6L11.75 36.6L17.95 34.95C19.8 35.95 21.9 36.5 24.1 36.5C31.05 36.5 36.65 30.85 36.65 23.95C36.65 17.05 31.05 11.4 24.1 11.4ZM24.1 33.9C22.15 33.9 20.25 33.35 18.65 32.35L18.25 32.1L14.95 33L15.85 29.75L15.6 29.35C14.5 27.7 13.95 25.8 13.95 23.9C13.95 18.35 18.5 13.85 24.1 13.85C29.65 13.85 34.2 18.35 34.2 23.9C34.2 29.45 29.65 33.9 24.1 33.9ZM29.75 26.35C29.45 26.2 27.95 25.45 27.65 25.35C27.35 25.25 27.15 25.2 26.95 25.5C26.75 25.8 26.15 26.5 25.95 26.75C25.75 26.95 25.6 27 25.3 26.85C25 26.7 24.05 26.4 22.9 25.35C22 24.55 21.4 23.55 21.2 23.25C21.05 22.95 21.18 22.8 21.33 22.65C21.46 22.52 21.63 22.3 21.78 22.13C21.93 21.95 21.98 21.82 22.08 21.62C22.18 21.42 22.13 21.25 22.05 21.1C21.98 20.95 21.38 19.45 21.13 18.85C20.88 18.28 20.63 18.35 20.43 18.35H19.83C19.63 18.35 19.3 18.42 19.03 18.72C18.76 19.02 18 19.72 18 21.18C18 22.64 19.05 24.05 19.2 24.25C19.35 24.45 21.3 27.45 24.3 28.75C26.75 29.8 27.3 29.6 27.85 29.55C28.4 29.5 29.65 28.82 29.9 28.12C30.15 27.42 30.15 26.82 30.08 26.7C30 26.58 29.85 26.45 29.75 26.35Z"
+        fill="#FFFFFF"
+      />
     </svg>
   );
 }
@@ -351,13 +355,13 @@ function ShareIconTelegram() {
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
         <linearGradient id={gid} x1="24" y1="0" x2="24" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#37AEE2" />
-          <stop offset="100%" stopColor="#1E96C8" />
+          <stop offset="0%" stopColor="#42B9F5" />
+          <stop offset="100%" stopColor="#1B8ED1" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <path d="M34.8 14.3L11.6 23.25C10.55 23.66 10.6 25.14 11.68 25.48L17.4 27.28L30.85 18.85C31.35 18.54 31.82 19.2 31.38 19.6L20.52 29.42L20.1 34.95C20.1 35.62 20.9 35.95 21.38 35.48L24.78 32.18L30.52 36.42C31.46 37.1 32.8 36.58 33.05 35.44L36.55 15.95C36.8 14.62 35.96 13.85 34.8 14.3Z" fill="#FFFFFF" />
-      <path d="M17.4 27.28L20.1 34.95L20.52 29.42L31.38 19.6L17.4 27.28Z" fill="#D2E8F5" />
+      <path d="M35.1 14.3L11.7 23.3C10.65 23.7 10.7 25.15 11.75 25.5L17.6 27.35L31.1 18.85C31.6 18.54 32.05 19.2 31.62 19.6L20.7 29.45L20.28 34.95C20.28 35.62 21.05 35.95 21.55 35.48L24.95 32.2L30.72 36.45C31.66 37.12 32.98 36.6 33.24 35.46L36.8 15.95C37.05 14.62 36.22 13.86 35.1 14.3Z" fill="#FFFFFF" />
+      <path d="M17.6 27.35L20.28 34.95L20.7 29.45L31.62 19.6L17.6 27.35Z" fill="#C7E4F8" />
     </svg>
   );
 }
@@ -367,17 +371,18 @@ function ShareIconInstagram() {
   return (
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
-        <radialGradient id={gid} cx="14" cy="42" r="46" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFDD55" />
-          <stop offset="30%" stopColor="#FF543E" />
-          <stop offset="65%" stopColor="#C837AB" />
-          <stop offset="100%" stopColor="#5851DB" />
+        <radialGradient id={gid} cx="13" cy="43" r="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFDC80" />
+          <stop offset="25%" stopColor="#FCAF45" />
+          <stop offset="52%" stopColor="#F56040" />
+          <stop offset="76%" stopColor="#D62976" />
+          <stop offset="100%" stopColor="#4F5BD5" />
         </radialGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <rect x="13" y="13" width="22" height="22" rx="6.5" stroke="#FFFFFF" strokeWidth="2.4" />
-      <circle cx="24" cy="24" r="5.4" stroke="#FFFFFF" strokeWidth="2.4" />
-      <circle cx="30.6" cy="17.4" r="1.5" fill="#FFFFFF" />
+      <rect x="13" y="13" width="22" height="22" rx="6.6" stroke="#FFFFFF" strokeWidth="2.5" />
+      <circle cx="24" cy="24" r="5.3" stroke="#FFFFFF" strokeWidth="2.5" />
+      <circle cx="30.8" cy="17.2" r="1.55" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -388,13 +393,13 @@ function ShareIconX() {
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
         <linearGradient id={gid} x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1E2028" />
+          <stop offset="0%" stopColor="#23252F" />
           <stop offset="100%" stopColor="#090A0D" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="23.25" stroke="#FFFFFF" strokeOpacity="0.18" strokeWidth="1.5" />
-      <path d="M29.9 14.5H33.55L25.55 23.62L34.95 36H27.58L21.82 28.48L15.22 36H11.56L20.12 26.22L11.1 14.5H18.66L23.86 21.38L29.9 14.5ZM28.62 33.82H30.65L17.52 16.56H15.35L28.62 33.82Z" fill="#FFFFFF" />
+      <rect x="0.75" y="0.75" width="46.5" height="46.5" rx="23.25" stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="1.5" />
+      <path d="M29.8 14.5H33.4L25.55 23.45L34.75 35.5H27.5L21.85 28.1L15.35 35.5H11.75L20.15 25.9L11.3 14.5H18.75L23.85 21.25L29.8 14.5ZM28.55 33.35H30.55L17.6 16.55H15.45L28.55 33.35Z" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -405,12 +410,12 @@ function ShareIconFacebook() {
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
         <linearGradient id={gid} x1="24" y1="0" x2="24" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1E88FF" />
-          <stop offset="100%" stopColor="#0D5BDD" />
+          <stop offset="0%" stopColor="#2592FF" />
+          <stop offset="100%" stopColor="#0859DC" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <path d="M26.5 39V26.5H30.7L31.4 21.6H26.5V18.5C26.5 17.08 26.9 16.12 28.95 16.12H31.5V11.75C31.05 11.68 29.52 11.55 27.75 11.55C24.02 11.55 21.5 13.82 21.5 17.98V21.6H17.3V26.5H21.5V39H26.5Z" fill="#FFFFFF" />
+      <path d="M26.4 39V26.6H30.6L31.3 21.6H26.4V18.45C26.4 17.02 26.8 16.05 28.85 16.05H31.45V11.6C31 11.53 29.45 11.4 27.68 11.4C23.95 11.4 21.4 13.68 21.4 17.85V21.6H17.2V26.6H21.4V39H26.4Z" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -420,16 +425,16 @@ function ShareIconSms() {
   return (
     <svg viewBox="0 0 48 48" className="w-full h-full block" fill="none">
       <defs>
-        <linearGradient id={gid} x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#34D399" />
+        <linearGradient id={gid} x1="8" y1="4" x2="40" y2="44" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4CE8A7" />
           <stop offset="100%" stopColor="#059669" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="24" fill={`url(#${gid})`} />
-      <path d="M24 13C16.8 13 11.5 17.7 11.5 23.6C11.5 26.8 13.15 29.65 15.75 31.6L14 35.8L19.45 34.05C20.88 34.45 22.4 34.7 24 34.7C31.2 34.7 36.5 30 36.5 23.6C36.5 17.7 31.2 13 24 13Z" fill="#FFFFFF" />
-      <circle cx="19.5" cy="23.8" r="1.75" fill="#059669" />
-      <circle cx="24" cy="23.8" r="1.75" fill="#059669" />
-      <circle cx="28.5" cy="23.8" r="1.75" fill="#059669" />
+      <path d="M24 12.8C16.7 12.8 11.4 17.55 11.4 23.55C11.4 26.8 13.05 29.7 15.68 31.65L13.95 36L19.45 34.2C20.9 34.62 22.42 34.85 24 34.85C31.3 34.85 36.6 30.1 36.6 23.55C36.6 17.55 31.3 12.8 24 12.8Z" fill="#FFFFFF" />
+      <circle cx="19.2" cy="23.7" r="1.75" fill="#059669" />
+      <circle cx="24" cy="23.7" r="1.75" fill="#059669" />
+      <circle cx="28.8" cy="23.7" r="1.75" fill="#059669" />
     </svg>
   );
 }

@@ -190,6 +190,8 @@ export function AiView({
     }
   });
   const [sessions, setSessions] = useState<AiSessionRow[]>([]);
+  const [sessionUsage, setSessionUsage] = useState<{ count: number; max: number; limitReached: boolean } | null>(null);
+  const [continuingSession, setContinuingSession] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [pinnedSessionIds, setPinnedSessionIds] = useState<string[]>(() => {
@@ -249,6 +251,7 @@ export function AiView({
       if (detail?.tab === 'ai') {
         setTurns([]);
         setSessionIdState(null);
+        setSessionUsage(null);
       }
     };
     window.addEventListener('lm:quick-create', onQuickCreate);
@@ -593,6 +596,9 @@ export function AiView({
     if (savedSess) {
       apiGet<{
         ok: boolean;
+        sessionMessageCount?: number;
+        sessionMaxMessages?: number;
+        sessionLimitReached?: boolean;
         messages: Array<{
           id: string;
           role: 'user' | 'assistant';
@@ -619,8 +625,14 @@ export function AiView({
                 feedback: null,
               }))
             );
+            setSessionUsage({
+              count: res.sessionMessageCount ?? res.messages.length,
+              max: res.sessionMaxMessages ?? 30,
+              limitReached: Boolean(res.sessionLimitReached) || res.messages.length >= (res.sessionMaxMessages ?? 30),
+            });
           } else {
             setSessionId(null);
+            setSessionUsage(null);
           }
         })
         .catch(() => {});
@@ -671,6 +683,9 @@ export function AiView({
     try {
       const res = await apiGet<{
         ok: boolean;
+        sessionMessageCount?: number;
+        sessionMaxMessages?: number;
+        sessionLimitReached?: boolean;
         messages: Array<{
           id: string;
           role: 'user' | 'assistant';
@@ -695,6 +710,11 @@ export function AiView({
           feedback: null,
         }))
       );
+      setSessionUsage({
+        count: res.sessionMessageCount ?? res.messages.length,
+        max: res.sessionMaxMessages ?? 30,
+        limitReached: Boolean(res.sessionLimitReached) || res.messages.length >= (res.sessionMaxMessages ?? 30),
+      });
     } catch {
       // ignore
     }
@@ -707,6 +727,7 @@ export function AiView({
     if (sessionId === id) {
       setSessionId(null);
       setTurns([]);
+      setSessionUsage(null);
     }
   }
 
@@ -740,6 +761,9 @@ export function AiView({
       sessionId?: string | null;
       userMsgId?: string | null;
       transcribedPrompt?: string | null;
+      sessionMessageCount?: number;
+      sessionMaxMessages?: number;
+      sessionLimitReached?: boolean;
       modelUsed?: string;
       needsApiKey?: boolean;
       missingProvider?: string;
@@ -788,6 +812,9 @@ export function AiView({
             sessionId?: string | null;
             userMsgId?: string | null;
             transcribedPrompt?: string | null;
+            sessionMessageCount?: number;
+            sessionMaxMessages?: number;
+            sessionLimitReached?: boolean;
             needsApiKey?: boolean;
             missingProvider?: string;
             pendingActions?: PendingAiAction[];
@@ -824,6 +851,13 @@ export function AiView({
                   : t
               )
             );
+            if (typeof ev.sessionMessageCount === 'number' || ev.sessionLimitReached) {
+              setSessionUsage({
+                count: ev.sessionMessageCount ?? 0,
+                max: ev.sessionMaxMessages ?? 30,
+                limitReached: Boolean(ev.sessionLimitReached),
+              });
+            }
             onDoneMeta?.(ev);
           } else if (ev.type === 'error') {
             setTurns(prev =>
@@ -833,6 +867,13 @@ export function AiView({
                   : t
               )
             );
+            if (ev.sessionLimitReached) {
+              setSessionUsage({
+                count: ev.sessionMessageCount ?? 30,
+                max: ev.sessionMaxMessages ?? 30,
+                limitReached: true,
+              });
+            }
           }
         } catch {
           // ignore partial JSON frame
@@ -841,7 +882,73 @@ export function AiView({
     }
   }
 
+  const sessionMax = sessionUsage?.max ?? 30;
+  const sessionLimitReached = Boolean(sessionUsage?.limitReached) || turns.length >= sessionMax;
+
+  async function handleContinueInNewChat() {
+    if (continuingSession) return;
+    setContinuingSession(true);
+    try {
+      if (sessionId) {
+        const res = await apiPost<{
+          ok: boolean;
+          newSessionId: string;
+          messages: Array<{ id: string; role: 'assistant' | 'user'; content: string; company_id?: string; model_label?: string }>;
+          sessionMessageCount?: number;
+          sessionMaxMessages?: number;
+          sessionLimitReached?: boolean;
+        }>(`/api/ai/sessions/${sessionId}/continue`, {});
+        if (res.ok && res.newSessionId) {
+          setSessionId(res.newSessionId);
+          setTurns(
+            (res.messages || []).map(m => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              companyId: m.company_id || activeCompany.id,
+              modelLabel: m.model_label ? shortenModelLabel(m.model_label) : undefined,
+              feedback: null,
+            }))
+          );
+          setSessionUsage({
+            count: res.sessionMessageCount ?? 1,
+            max: res.sessionMaxMessages ?? 30,
+            limitReached: false,
+          });
+          loadSessions();
+          window.setTimeout(() => desktopTaRef.current?.focus(), 60);
+          return;
+        }
+      }
+      const bullets = turns
+        .slice(-6)
+        .map(t => `- ${t.role === 'assistant' ? 'LM AI' : 'أنت'}: ${(t.transcript || t.content).replace(/\s+/g, ' ').trim().slice(0, 140)}`)
+        .join('\n');
+      setSessionId(null);
+      setSessionUsage(null);
+      setTurns([
+        {
+          id: `handoff_${Date.now()}`,
+          role: 'assistant',
+          content: `تم بدء محادثة جديدة من حيث توقفت${bullets ? `:\n\n${bullets}` : '.'}`,
+          companyId: activeCompany.id,
+          modelLabel: shortenModelLabel(activeModel.label),
+          feedback: null,
+        },
+      ]);
+      window.setTimeout(() => desktopTaRef.current?.focus(), 60);
+    } catch {
+      // ignore and fall back cleanly
+      setSessionId(null);
+      setSessionUsage(null);
+      setTurns([]);
+    } finally {
+      setContinuingSession(false);
+    }
+  }
+
   async function sendPrompt(textToSend: string, reuseLastUser = false) {
+    if (sessionLimitReached && !reuseLastUser) return;
     const clean = textToSend.trim();
     const currentAttachment = attachedFile;
     if ((!clean && !currentAttachment) || loading) return;
@@ -1150,6 +1257,7 @@ export function AiView({
               onClick={() => {
                 setTurns([]);
                 setSessionId(null);
+                setSessionUsage(null);
               }}
               className="h-9 px-3 rounded-full bg-[#181922]/78 hover:bg-[#222430]/90 backdrop-blur-xl text-xs text-[#D4D4D8] hover:text-white flex items-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -1810,7 +1918,7 @@ export function AiView({
                 {uploadNotice}
               </div>
             )}
-            {attachedFile && (
+            {attachedFile && !sessionLimitReached && (
               <div className="relative w-fit">
                 <img
                   src={attachedFile.url}
@@ -1826,6 +1934,38 @@ export function AiView({
               </div>
             )}
 
+            {sessionLimitReached ? (
+              <div className="w-full rounded-[24px] bg-[#181A22]/95 backdrop-blur-xl border border-white/[0.14] px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+                <div className="min-w-0 flex-1 text-start">
+                  <div className="text-xs font-bold text-white">
+                    {lang === 'en' ? 'Conversation limit reached' : 'وصلت المحادثة للحد الأقصى'}
+                  </div>
+                  <div className="text-[11px] text-[#9E9EA8] mt-0.5">
+                    {lang === 'en'
+                      ? 'Continue smoothly in a fresh chat with a concise handoff summary.'
+                      : 'تابع في محادثة جديدة مع حفظ ملخص ما وصلت إليه تلقائيًا.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={continuingSession}
+                  onClick={() => void handleContinueInNewChat()}
+                  className="h-9 px-4 rounded-full bg-white text-black hover:opacity-90 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-opacity disabled:opacity-60"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>
+                    {continuingSession
+                      ? lang === 'en'
+                        ? 'Preparing...'
+                        : 'جارٍ التجهيز...'
+                      : lang === 'en'
+                        ? 'Continue in New Chat'
+                        : 'متابعة في محادثة جديدة'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <>
             {/* DESKTOP ChatGPT-Style 2-Row Floating Card (Unified Voice/Send Button — Zero Blue!) */}
             <div className="hidden md:block">
               {recordingVoice ? (
@@ -1921,6 +2061,8 @@ export function AiView({
                 )}
               </div>
             </div>
+              </>
+            )}
           </div>
         </div>
       )}
