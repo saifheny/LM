@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 /**
- * 2026 Figma Gradient-Blend Close Orb with Soft Subtle Glow (Static X — zero spin)
+ * 2026 Figma Gradient-Blend Close Orb (Static X — zero spin, zero hover glow, zero hover movement)
  */
 export function CloseOrbButton({
   onClick,
@@ -24,7 +24,7 @@ export function CloseOrbButton({
   return (
     <motion.button
       type="button"
-      whileTap={{ scale: 0.92 }}
+      whileTap={{ scale: 0.94 }}
       onClick={onClick}
       title={title}
       aria-label={title}
@@ -47,7 +47,7 @@ export function CloseOrbButton({
 }
 
 /**
- * 2026 Figma Gradient-Blend Back Orb with Soft Subtle Glow
+ * 2026 Figma Gradient-Blend Back Orb (Static — zero glow, zero hover movement)
  */
 export function BackOrbButton({
   onClick,
@@ -69,7 +69,7 @@ export function BackOrbButton({
   return (
     <motion.button
       type="button"
-      whileTap={{ scale: 0.92 }}
+      whileTap={{ scale: 0.94 }}
       onClick={onClick}
       title={label}
       aria-label={label}
@@ -120,7 +120,6 @@ export function PublishActionButton({
   return (
     <motion.button
       type={type}
-      whileHover={disabled ? undefined : { scale: 1.02 }}
       whileTap={disabled ? undefined : { scale: 0.96 }}
       disabled={disabled || loading}
       onClick={onClick}

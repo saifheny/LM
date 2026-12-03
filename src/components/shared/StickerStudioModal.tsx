@@ -1,25 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowRight,
   Check,
-  Crop,
   Eraser,
-  Film,
-  Image as ImageIcon,
   Loader2,
   Paintbrush,
   RotateCcw,
-  Scissors,
   Square,
   Type,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import type { Lang } from '../../types';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { useBackLayer } from '../../context/LayoutContext';
+import {
+  AudioWave2026Icon,
+  CutoutMagic2026Icon,
+  GalleryMedia2026Icon,
+  ShapeMorph2026Icon,
+  StudioLayers2026Icon,
+} from './Icons2026Pro';
+import { BackOrbButton, CloseOrbButton } from './ModalChrome2026';
 import type { SavedStickerItem } from './StickerPickerSheet';
 
 export interface StickerSoundPreset {
@@ -458,24 +459,29 @@ export function StickerStudioModal({
         className="hidden"
       />
 
-      {/* Top Full-Page Bar */}
+      {/* Top Full-Page Bar (Open Borderless) */}
       <header
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
-        className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0"
+        className="px-4 pb-3 flex items-center justify-between gap-3 shrink-0"
       >
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (mode === 'pick') onClose();
-              else resetAll();
-            }}
-            aria-label={mode === 'pick' ? (lang === 'en' ? 'Close' : 'إغلاق') : lang === 'en' ? 'Back' : 'رجوع'}
-            className="lm-blend-nav-btn w-9 h-9 flex items-center justify-center cursor-pointer"
-          >
-            {mode === 'pick' ? <X className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-          </button>
-          <span className="text-sm font-bold">{lang === 'en' ? 'Create Sticker' : 'إنشاء ملصق'}</span>
+          {mode === 'pick' ? (
+            <CloseOrbButton
+              size="md"
+              onClick={onClose}
+              title={lang === 'en' ? 'Close' : 'إغلاق'}
+            />
+          ) : (
+            <BackOrbButton
+              lang={lang}
+              size="md"
+              onClick={resetAll}
+            />
+          )}
+          <span className="text-sm font-bold flex items-center gap-2">
+            <StudioLayers2026Icon className="w-5 h-5" />
+            <span>{lang === 'en' ? 'Create Sticker' : 'إنشاء ملصق'}</span>
+          </span>
         </div>
 
         {mode !== 'pick' && (
@@ -492,7 +498,7 @@ export function StickerStudioModal({
       </header>
 
       {errorMsg && (
-        <div className="mx-4 mt-3 px-4 py-2 rounded-2xl bg-[#FE2C55]/15 border border-[#FE2C55]/40 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
+        <div className="mx-4 mt-3 px-4 py-2 rounded-2xl bg-[#FE2C55]/15 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
           <span>{errorMsg}</span>
           <button type="button" onClick={() => setErrorMsg(null)} className="text-white cursor-pointer">
             <X className="w-3.5 h-3.5" />
@@ -500,36 +506,22 @@ export function StickerStudioModal({
         </div>
       )}
 
-      {/* Stage */}
+      {/* Stage: Open Containerless 2026 Floating Workspace */}
       <div className="flex-1 flex flex-col items-center justify-center p-4 overflow-y-auto">
         {mode === 'pick' ? (
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full max-w-[340px] aspect-square rounded-[32px] border border-dashed border-white/[0.2] bg-white/[0.03] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-4 cursor-pointer transition-colors"
+            className="w-full max-w-[340px] py-12 flex flex-col items-center justify-center gap-5 cursor-pointer bg-transparent"
           >
-            <div className="flex items-center gap-3">
-              <span className="w-14 h-14 rounded-2xl bg-[#FE2C55]/20 text-[#FE2C55] flex items-center justify-center">
-                <ImageIcon className="w-7 h-7" />
-              </span>
-              <span className="w-14 h-14 rounded-2xl bg-[#25F4EE]/20 text-[#25F4EE] flex items-center justify-center">
-                <Film className="w-7 h-7" />
-              </span>
-            </div>
+            <StudioLayers2026Icon className="w-24 h-24" />
             <span className="text-base font-bold text-white">
               {lang === 'en' ? 'Choose Photo or Video' : 'اختيار صورة أو فيديو'}
             </span>
           </button>
         ) : mode === 'image' ? (
           <div className="w-full max-w-[380px] flex flex-col items-center gap-4">
-            <div
-              style={{
-                backgroundImage:
-                  'linear-gradient(45deg, rgba(255,255,255,0.04) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.04) 25%, transparent 25%)',
-                backgroundSize: '20px 20px',
-              }}
-              className="w-[290px] h-[290px] sm:w-[320px] sm:h-[320px] rounded-3xl overflow-hidden flex items-center justify-center"
-            >
+            <div className="w-[290px] h-[290px] sm:w-[320px] sm:h-[320px] overflow-hidden flex items-center justify-center bg-transparent">
               <canvas
                 ref={canvasRef}
                 width={CANVAS_SIZE}
@@ -549,12 +541,12 @@ export function StickerStudioModal({
                 maxLength={26}
                 autoFocus
                 placeholder={lang === 'en' ? 'Caption...' : 'نص قصير...'}
-                className="w-full h-10 rounded-full bg-white/[0.08] border border-white/[0.15] px-4 text-sm text-white outline-none text-center"
+                className="w-full h-10 bg-transparent border-b border-white/25 px-4 text-sm text-white outline-none text-center"
               />
             )}
 
             {drawActive === 'brush' && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 {BRUSH_COLORS.map(c => (
                   <button
                     key={c}
@@ -562,7 +554,7 @@ export function StickerStudioModal({
                     onClick={() => setBrushColor(c)}
                     style={{ backgroundColor: c }}
                     className={`w-6 h-6 rounded-full cursor-pointer border-2 ${
-                      brushColor === c ? 'border-white scale-110' : 'border-transparent'
+                      brushColor === c ? 'border-white' : 'border-transparent'
                     }`}
                   />
                 ))}
@@ -571,7 +563,7 @@ export function StickerStudioModal({
           </div>
         ) : (
           <div className="w-full max-w-[400px] flex flex-col items-center gap-4">
-            {/* Video Preview with Top Sound Toggle */}
+            {/* Containerless Floating Video Preview */}
             <div className="relative w-[240px] h-[240px] sm:w-[270px] sm:h-[270px] flex items-center justify-center">
               {videoPreviewUrl && (
                 <video
@@ -589,7 +581,7 @@ export function StickerStudioModal({
                     e.currentTarget.currentTime = 0;
                     void e.currentTarget.play().catch(() => {});
                   }}
-                  className={`w-full h-full rounded-[24px] bg-black ${cropSquare ? 'object-cover' : 'object-contain'}`}
+                  className={`w-full h-full rounded-[26px] bg-black ${cropSquare ? 'object-cover' : 'object-contain'}`}
                 />
               )}
 
@@ -597,17 +589,17 @@ export function StickerStudioModal({
                 type="button"
                 onClick={() => setMuteVideo(m => !m)}
                 aria-label={muteVideo ? 'تشغيل الصوت' : 'كتم الصوت'}
-                className={`absolute top-2.5 end-2.5 w-9 h-9 rounded-full flex items-center justify-center shadow-lg cursor-pointer transition-colors ${
-                  muteVideo ? 'bg-black/75 text-white border border-white/25' : 'bg-[#25F4EE] text-black'
+                className={`absolute top-2.5 end-2.5 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                  muteVideo ? 'bg-black/75 text-white' : 'bg-[#25F4EE] text-black'
                 }`}
               >
-                {muteVideo ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                <AudioWave2026Icon muted={muteVideo} className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            {/* Segment Trimmer when Video > 6s */}
+            {/* Borderless Open Video Segment Trimmer */}
             {videoDuration > 0 && (
-              <div className="w-full rounded-2xl bg-white/[0.05] border border-white/[0.09] p-3.5 space-y-2.5">
+              <div className="w-full px-2 py-2 space-y-2.5">
                 <div className="flex items-center justify-between text-xs font-mono-num text-[#D4D4D8]">
                   <span>
                     {fmtSec(startSec)} ← {fmtSec(Math.min(videoDuration, startSec + clipLen))}
@@ -659,31 +651,31 @@ export function StickerStudioModal({
         )}
       </div>
 
-      {/* Bottom Minimalist Action Dock */}
+      {/* Containerless 2026 Floating Tool Strip (ZERO boxed button grids!) */}
       {mode === 'image' && (
         <footer
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
-          className="px-3 pt-2.5 border-t border-white/[0.08] flex items-center justify-center gap-2 flex-wrap shrink-0"
+          className="px-4 pt-2.5 flex items-center justify-center gap-4 flex-wrap shrink-0"
         >
           <button
             type="button"
             onClick={() => setBgRemove(v => !v)}
-            className={`h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              bgRemove ? 'bg-[#25F4EE] text-black' : 'bg-white/[0.08] text-white'
+            className={`py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              bgRemove ? 'text-[#25F4EE]' : 'text-[#D4D4D8] hover:text-white'
             }`}
           >
-            <Scissors className="w-3.5 h-3.5" />
+            <CutoutMagic2026Icon className="w-4.5 h-4.5" />
             <span>{lang === 'en' ? 'Cutout' : 'قص الخلفية'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setOutlineOn(v => !v)}
-            className={`h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              outlineOn ? 'bg-white text-black' : 'bg-white/[0.08] text-white'
+            className={`py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              outlineOn ? 'text-white' : 'text-[#71717A] hover:text-white'
             }`}
           >
-            <Square className="w-3.5 h-3.5" />
+            <Square className="w-4 h-4" />
             <span>{lang === 'en' ? 'Border' : 'إطار'}</span>
           </button>
 
@@ -693,9 +685,9 @@ export function StickerStudioModal({
               const order: StickerShape[] = ['freeform', 'squircle', 'circle', 'heart'];
               setShape(order[(order.indexOf(shape) + 1) % order.length]);
             }}
-            className="h-9 px-3 rounded-full bg-white/[0.08] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+            className="py-1.5 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
           >
-            <Crop className="w-3.5 h-3.5 text-[#FACC15]" />
+            <ShapeMorph2026Icon className="w-4.5 h-4.5" />
             <span>
               {shape === 'freeform'
                 ? lang === 'en' ? 'Original' : 'أصلي'
@@ -710,41 +702,44 @@ export function StickerStudioModal({
           <button
             type="button"
             onClick={() => setShowTextBar(v => !v)}
-            className={`h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              showTextBar || caption.trim() ? 'bg-[#FACC15] text-black' : 'bg-white/[0.08] text-white'
+            className={`py-1.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              showTextBar || caption.trim() ? 'text-[#FACC15]' : 'text-[#D4D4D8] hover:text-white'
             }`}
           >
-            <Type className="w-3.5 h-3.5" />
+            <Type className="w-4 h-4" />
             <span>{lang === 'en' ? 'Text' : 'نص'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setDrawActive(d => (d === 'brush' ? 'none' : 'brush'))}
-            className={`h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              drawActive === 'brush' ? 'bg-[#FE2C55] text-white' : 'bg-white/[0.08] text-white'
+            aria-label="فرشاة"
+            className={`p-1.5 cursor-pointer transition-colors ${
+              drawActive === 'brush' ? 'text-[#FE2C55]' : 'text-[#D4D4D8] hover:text-white'
             }`}
           >
-            <Paintbrush className="w-3.5 h-3.5" />
+            <Paintbrush className="w-4 h-4" />
           </button>
 
           <button
             type="button"
             onClick={() => setDrawActive(d => (d === 'erase' ? 'none' : 'erase'))}
-            className={`h-9 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              drawActive === 'erase' ? 'bg-[#FE2C55] text-white' : 'bg-white/[0.08] text-white'
+            aria-label="ممحاة"
+            className={`p-1.5 cursor-pointer transition-colors ${
+              drawActive === 'erase' ? 'text-[#FE2C55]' : 'text-[#D4D4D8] hover:text-white'
             }`}
           >
-            <Eraser className="w-3.5 h-3.5" />
+            <Eraser className="w-4 h-4" />
           </button>
 
           {strokes.length > 0 && (
             <button
               type="button"
               onClick={() => setStrokes(prev => prev.slice(0, -1))}
-              className="h-9 px-3 rounded-full bg-white/[0.08] text-white flex items-center justify-center cursor-pointer"
+              aria-label="تراجع"
+              className="p-1.5 text-white cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
             </button>
           )}
         </footer>
@@ -753,27 +748,27 @@ export function StickerStudioModal({
       {mode === 'video' && (
         <footer
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
-          className="px-4 pt-2.5 border-t border-white/[0.08] flex items-center justify-center gap-3 shrink-0"
+          className="px-4 pt-2.5 flex items-center justify-center gap-6 shrink-0"
         >
           <button
             type="button"
             onClick={() => setMuteVideo(m => !m)}
-            className={`h-10 px-4 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer ${
-              muteVideo ? 'bg-white/[0.08] text-[#A1A1AA]' : 'bg-[#25F4EE] text-black'
+            className={`py-1.5 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+              muteVideo ? 'text-[#A1A1AA]' : 'text-[#25F4EE]'
             }`}
           >
-            {muteVideo ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            <AudioWave2026Icon muted={muteVideo} className="w-4.5 h-4.5" />
             <span>{muteVideo ? (lang === 'en' ? 'Muted' : 'بدون صوت') : lang === 'en' ? 'Video Sound On' : 'تشغيل صوت الفيديو'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setCropSquare(c => !c)}
-            className={`h-10 px-4 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer ${
-              cropSquare ? 'bg-white text-black' : 'bg-white/[0.08] text-white'
+            className={`py-1.5 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+              cropSquare ? 'text-white' : 'text-[#A1A1AA]'
             }`}
           >
-            <Crop className="w-4 h-4" />
+            <GalleryMedia2026Icon active={cropSquare} className="w-4.5 h-4.5" />
             <span>{cropSquare ? '1:1' : lang === 'en' ? 'Original Ratio' : 'المقاس الأصلي'}</span>
           </button>
         </footer>

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CornerUpLeft, Eye, Lock, Mic, Pencil, Sparkles, Sticker, UserPlus, X } from 'lucide-react';
+import { Check, CornerUpLeft, Eye, Lock, Mic, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import type { ChatMessageItem, ConversationItem, Lang } from '../../types';
 import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { LiveVoiceRecorder } from '../shared/VoiceStudio2026';
-import { NavAiIcon, TelegramVideoNoteIcon } from '../shared/Icons2026Pro';
+import { NavAiIcon, StickerCluster2026Icon, TelegramVideoNoteIcon } from '../shared/Icons2026Pro';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
 import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import { SplitComposerOrb } from '../layout/AppShell';
@@ -605,9 +605,9 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
                                 type="button"
                                 onClick={() => setStickerOpen(true)}
                                 title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
-                                className="w-8 h-8 rounded-full flex items-center justify-center text-[#7A7A85] hover:text-[#25F4EE] transition-colors cursor-pointer shrink-0"
+                                className="w-8 h-8 flex items-center justify-center cursor-pointer shrink-0"
                               >
-                                <Sticker className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                                <StickerCluster2026Icon className="w-[21px] h-[21px]" />
                               </button>
                               <button
                                 type="button"

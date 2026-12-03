@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, MessageCircle, Plus, Send } from 'lucide-react';
 import type { Lang, StoryItem, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { AudioWave2026Icon } from '../shared/Icons2026Pro';
 import { REACTION_LIST, resolveReaction } from '../shared/TelegramReactions';
 import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
@@ -103,40 +104,57 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
       .catch(() => {});
   }, [activeStory?.id, user.id, onStoriesChange]);
 
+  const [storyMuted, setStoryMuted] = useState(false);
+  const storyVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const advanceToNextStory = useCallback(() => {
+    setActiveStory(curr => {
+      if (!curr) return null;
+      const authorSlides = stories.filter(s => s.userId === curr.userId);
+      const slideIdx = authorSlides.findIndex(s => s.id === curr.id);
+      if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
+        return authorSlides[slideIdx + 1];
+      }
+      const authorIds: string[] = [];
+      for (const st of stories) {
+        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
+      }
+      const aIdx = authorIds.indexOf(curr.userId);
+      if (aIdx >= 0 && aIdx < authorIds.length - 1) {
+        return stories.find(s => s.userId === authorIds[aIdx + 1]) || null;
+      }
+      return null;
+    });
+    setStoryProgressPct(0);
+  }, [stories]);
+
+  useEffect(() => {
+    const vid = storyVideoRef.current;
+    if (!vid) return;
+    if (storyPaused || storyViewersOpen) {
+      vid.pause();
+    } else {
+      void vid.play().catch(() => {});
+    }
+  }, [storyPaused, storyViewersOpen, activeStory?.id]);
+
   useEffect(() => {
     if (!activeStory || storyPaused || storyViewersOpen) return;
+    if (isVideoMediaUrl(activeStory.mediaUrl)) return;
     const durationMs = 6000;
     const stepMs = 60;
     const timer = window.setInterval(() => {
       setStoryProgressPct(prev => {
         const next = prev + (stepMs / durationMs) * 100;
         if (next >= 100) {
-          const authorSlides = stories.filter(s => s.userId === activeStory.userId);
-          const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
-          if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
-            setActiveStory(authorSlides[slideIdx + 1]);
-            return 0;
-          }
-          const authorIds: string[] = [];
-          for (const st of stories) {
-            if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
-          }
-          const aIdx = authorIds.indexOf(activeStory.userId);
-          if (aIdx >= 0 && aIdx < authorIds.length - 1) {
-            const nextAuthorFirst = stories.find(s => s.userId === authorIds[aIdx + 1]);
-            if (nextAuthorFirst) {
-              setActiveStory(nextAuthorFirst);
-              return 0;
-            }
-          }
-          setActiveStory(null);
+          advanceToNextStory();
           return 100;
         }
         return next;
       });
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [activeStory, storyPaused, storyViewersOpen, stories]);
+  }, [activeStory, storyPaused, storyViewersOpen, advanceToNextStory]);
 
   async function openStoryViewers(storyId: string) {
     setStoryViewersOpen(true);
@@ -235,7 +253,7 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                   setStoryStudioOpen(true);
                 }
               }}
-              className="block rounded-full cursor-pointer transition-transform group-hover:scale-[1.03]"
+              className="block rounded-full cursor-pointer"
             >
               <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={50} />
             </button>
@@ -246,7 +264,7 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                 setStoryStudioOpen(true);
               }}
               title="نشر قصة جديدة"
-              className="absolute -bottom-0.5 -end-0.5 w-5 h-5 rounded-full bg-white text-black border-2 border-[#0A0A0C] flex items-center justify-center shadow-md hover:scale-110 transition-transform cursor-pointer"
+              className="absolute -bottom-0.5 -end-0.5 w-5 h-5 rounded-full bg-white text-black border-2 border-[#0A0A0C] flex items-center justify-center shadow-md cursor-pointer"
             >
               <Plus className="w-3 h-3" strokeWidth={2.8} />
             </button>
@@ -269,7 +287,7 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
               onClick={() => setActiveStory(st)}
               className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
             >
-              <div className="relative group-hover:scale-[1.04] transition-transform">
+              <div className="relative">
                 <UserAvatar initials={st.avatarInitials} avatarUrl={st.avatarUrl} size={50} />
                 {slideCount > 1 && (
                   <span className="absolute -bottom-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#181920] text-white text-[9.5px] font-mono-num font-bold flex items-center justify-center">
@@ -321,7 +339,31 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                 </div>
               </div>
             ) : isVideoMediaUrl(activeStory.mediaUrl) ? (
-              <video src={activeStory.mediaUrl} autoPlay loop playsInline className="w-full h-full object-cover" />
+              <video
+                ref={storyVideoRef}
+                key={activeStory.id}
+                src={activeStory.mediaUrl}
+                autoPlay
+                playsInline
+                muted={storyMuted}
+                onLoadedMetadata={e => {
+                  e.currentTarget.currentTime = 0;
+                  setStoryProgressPct(0);
+                  if (!storyPaused && !storyViewersOpen) {
+                    void e.currentTarget.play().catch(() => {});
+                  }
+                }}
+                onTimeUpdate={e => {
+                  const vid = e.currentTarget;
+                  const capDur = Math.min(60, Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 60);
+                  setStoryProgressPct(Math.min(100, (vid.currentTime / capDur) * 100));
+                  if (vid.currentTime >= 60) {
+                    advanceToNextStory();
+                  }
+                }}
+                onEnded={() => advanceToNextStory()}
+                className="w-full h-full object-contain bg-black"
+              />
             ) : (
               <img src={activeStory.mediaUrl} alt="" className="w-full h-full object-cover" />
             )}
@@ -443,6 +485,19 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                 </div>
               </button>
               <div className="flex items-center gap-2">
+                {isVideoMediaUrl(activeStory.mediaUrl) && (
+                  <button
+                    type="button"
+                    onClick={e => {
+                      e.stopPropagation();
+                      setStoryMuted(m => !m);
+                    }}
+                    title={storyMuted ? 'تشغيل الصوت' : 'كتم الصوت'}
+                    className="w-8 h-8 rounded-full bg-black/65 border border-white/15 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <AudioWave2026Icon muted={storyMuted} className="w-4 h-4" />
+                  </button>
+                )}
                 {activeStory.userId === user.id && (
                   <>
                     <button
@@ -554,14 +609,11 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
                     <motion.button
                       key={rx.id}
                       type="button"
-                      animate={{ y: [0, -3, 0] }}
-                      transition={{ duration: 2.2, repeat: Infinity, delay: REACTION_LIST.indexOf(rx) * 0.18 }}
-                      whileHover={{ scale: 1.24, y: -4 }}
-                      whileTap={{ scale: 0.85 }}
+                      whileTap={{ scale: 0.9 }}
                       onClick={() => handleStoryReact(activeStory.id, rx.id)}
                       title={rx.label}
-                      className={`px-1.5 py-1 flex items-center gap-1 cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] transition-transform ${
-                        chosen ? 'scale-110' : ''
+                      className={`px-1.5 py-1 flex items-center gap-1 cursor-pointer drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] ${
+                        chosen ? 'opacity-100' : 'opacity-90'
                       }`}
                     >
                       {rx.renderIcon(24)}

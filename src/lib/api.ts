@@ -4,6 +4,7 @@ export type UploadContext =
   | 'cover'
   | 'post_image'
   | 'story'
+  | 'story_raw'
   | 'pulse_video'
   | 'pulse_poster'
   | 'voice'
@@ -21,6 +22,7 @@ const CLIENT_LIMITS: Record<UploadContext, { maxBytes: number; imageOnly?: boole
   post_image: { maxBytes: 10 * MB, imageOnly: true, labelAr: 'صورة منشور (JPG/PNG/WebP/GIF) بحد أقصى 10MB' },
   pulse_poster: { maxBytes: 6 * MB, imageOnly: true, labelAr: 'صورة غلاف (JPG/PNG/WebP) بحد أقصى 6MB' },
   story: { maxBytes: 35 * MB, labelAr: 'صورة (10MB) أو فيديو قصير (35MB)' },
+  story_raw: { maxBytes: 65 * MB, videoOnly: true, labelAr: 'فيديو القصة (حتى 65MB)' },
   pulse_video: { maxBytes: 60 * MB, videoOnly: true, labelAr: 'فيديو (MP4/WebM) بحد أقصى 60MB' },
   voice: { maxBytes: 15 * MB, audioOnly: true, labelAr: 'رسالة صوتية بحد أقصى 15MB' },
   music: { maxBytes: 15 * MB, audioOnly: true, labelAr: 'ملف صوتي (MP3/WAV/M4A/OGG) بحد أقصى 15MB' },
@@ -225,7 +227,7 @@ export async function uploadFile(
     throw new Error(`حجم الملف يتجاوز الحد المسموح (${maxMb}MB).`);
   }
 
-  if (context !== 'general' && context !== 'sticker' && (/^video\//i.test(file.type) || /^audio\//i.test(file.type))) {
+  if (context !== 'general' && context !== 'sticker' && context !== 'story_raw' && (/^video\//i.test(file.type) || /^audio\//i.test(file.type))) {
     const mediaDur = await readBrowserMediaDurationSec(file);
     if (mediaDur !== null && mediaDur > MAX_MEDIA_DURATION_SEC) {
       throw new Error('الحد الأقصى للملف الصوتي أو الفيديو هو 60 ثانية (دقيقة واحدة) فقط.');

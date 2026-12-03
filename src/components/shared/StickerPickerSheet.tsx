@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Image as ImageIcon, Plus, Star, Trash2, Volume2, X } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 import type { Lang } from '../../types';
 import { api, apiGet, apiPost } from '../../lib/api';
 import { useBackLayer } from '../../context/LayoutContext';
 import { isVideoStickerUrl } from './StickerAttachment';
+import {
+  AudioWave2026Icon,
+  FavoriteStar2026Icon,
+  GalleryMedia2026Icon,
+  StudioLayers2026Icon,
+} from './Icons2026Pro';
+import { CloseOrbButton } from './ModalChrome2026';
 import { StickerStudioModal, type StickerSoundPreset } from './StickerStudioModal';
 
 export interface SavedStickerItem {
@@ -97,27 +104,32 @@ export function StickerTrayPanel({
   const list = tab === 'mine' ? myStickers : favoriteStickers;
 
   return (
-    <div className={`space-y-2.5 ${compact ? '' : 'p-3.5'}`}>
-      {/* Top TikTok Segmented Tabs + Photo Reply Button */}
+    <div className={`space-y-3 ${compact ? '' : 'px-4 pb-4 pt-2'}`}>
+      {/* Open Borderless 2026 Navigation Bar (Zero boxed pill containers!) */}
       <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5">
+        <div className="inline-flex items-center gap-4">
           <button
             type="button"
             onClick={() => setTab('mine')}
-            className={`h-8 px-3 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-              tab === 'mine' ? 'bg-white text-black' : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
+            className={`pb-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
+              tab === 'mine'
+                ? 'border-[#25F4EE] text-white'
+                : 'border-transparent text-[#8E8E93] hover:text-white'
             }`}
           >
-            {lang === 'en' ? `My Stickers (${myStickers.length})` : `ملصقاتي (${myStickers.length})`}
+            <StudioLayers2026Icon className="w-4 h-4" />
+            <span>{lang === 'en' ? `My Stickers (${myStickers.length})` : `ملصقاتي (${myStickers.length})`}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('favorites')}
-            className={`h-8 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-              tab === 'favorites' ? 'bg-[#FACC15] text-black' : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
+            className={`pb-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
+              tab === 'favorites'
+                ? 'border-[#FACC15] text-[#FACC15]'
+                : 'border-transparent text-[#8E8E93] hover:text-white'
             }`}
           >
-            <Star className={`w-3 h-3 ${tab === 'favorites' ? 'fill-current' : ''}`} />
+            <FavoriteStar2026Icon active={tab === 'favorites'} className="w-4 h-4" />
             <span>{lang === 'en' ? `Favorites (${favoriteStickers.length})` : `المفضلة (${favoriteStickers.length})`}</span>
           </button>
         </div>
@@ -126,30 +138,30 @@ export function StickerTrayPanel({
           <button
             type="button"
             onClick={onPickPhoto}
-            className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            className="pb-1.5 text-xs font-bold text-[#E4E4E7] hover:text-[#25F4EE] inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
           >
-            <ImageIcon className="w-3.5 h-3.5 text-[#25F4EE]" />
+            <GalleryMedia2026Icon active className="w-4 h-4" />
             <span>{lang === 'en' ? 'Photo' : 'صورة'}</span>
           </button>
         )}
       </div>
 
-      {/* Grid: First slot in My Stickers is always "+ إنشاء" */}
-      <div className={`${compact ? 'max-h-[210px]' : 'max-h-[300px]'} overflow-y-auto`}>
+      {/* Containerless Open Sticker Grid (ZERO outer squares, ZERO dashed boxes!) */}
+      <div className={`${compact ? 'max-h-[210px]' : 'max-h-[300px]'} overflow-y-auto no-scrollbar`}>
         {loading && list.length === 0 ? (
           <div className="py-8 text-center text-xs text-[#8E8E93]">
             {lang === 'en' ? 'Loading...' : 'جارٍ التحميل...'}
           </div>
         ) : (
-          <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-4 sm:grid-cols-5 gap-3 py-1">
             {tab === 'mine' && (
               <button
                 type="button"
                 onClick={onOpenFullStudio}
-                className="aspect-square rounded-2xl border border-dashed border-white/[0.22] bg-white/[0.04] hover:bg-white/[0.09] flex flex-col items-center justify-center gap-1 text-xs font-bold text-white cursor-pointer transition-colors"
+                className="aspect-square flex flex-col items-center justify-center gap-1.5 text-xs font-bold text-white cursor-pointer bg-transparent"
               >
-                <Plus className="w-5 h-5 text-[#FE2C55]" strokeWidth={2.5} />
-                <span className="text-[11px]">{lang === 'en' ? 'Create' : 'إنشاء'}</span>
+                <StudioLayers2026Icon className="w-10 h-10" />
+                <span className="text-[11px] text-[#E4E4E7]">{lang === 'en' ? 'Create' : 'إنشاء'}</span>
               </button>
             )}
 
@@ -159,7 +171,7 @@ export function StickerTrayPanel({
                 <div
                   key={`${tab}_${s.id}_${s.imageUrl}`}
                   onClick={() => onSelectSticker({ imageUrl: s.imageUrl, audioUrl: s.audioUrl, title: s.title })}
-                  className="group relative aspect-square rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.06] p-1 flex items-center justify-center cursor-pointer overflow-hidden transition-colors"
+                  className="group relative aspect-square flex items-center justify-center cursor-pointer bg-transparent select-none"
                 >
                   {isVid ? (
                     <video
@@ -168,15 +180,15 @@ export function StickerTrayPanel({
                       loop
                       muted
                       playsInline
-                      className="w-full h-full object-cover rounded-xl pointer-events-none"
+                      className="w-full h-full object-cover rounded-2xl pointer-events-none"
                     />
                   ) : (
                     <img src={s.imageUrl} alt={s.title} className="w-full h-full object-contain pointer-events-none" />
                   )}
 
                   {s.audioUrl && (
-                    <span className="absolute bottom-1 end-1 w-4.5 h-4.5 rounded-full bg-black/75 text-[#25F4EE] flex items-center justify-center pointer-events-none">
-                      <Volume2 className="w-2.5 h-2.5" />
+                    <span className="absolute bottom-0.5 end-0.5 w-4.5 h-4.5 rounded-full bg-black/75 text-[#25F4EE] flex items-center justify-center pointer-events-none">
+                      <AudioWave2026Icon className="w-3 h-3" />
                     </span>
                   )}
 
@@ -185,7 +197,7 @@ export function StickerTrayPanel({
                       type="button"
                       onClick={e => void removeMySticker(e, s.id)}
                       title={lang === 'en' ? 'Delete' : 'حذف'}
-                      className="opacity-0 group-hover:opacity-100 absolute top-1 start-1 w-5 h-5 rounded-full bg-black/80 text-[#F87171] flex items-center justify-center cursor-pointer transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 absolute top-0 start-0 w-5 h-5 rounded-full bg-black/80 text-[#F87171] flex items-center justify-center cursor-pointer transition-opacity"
                     >
                       <Trash2 className="w-2.5 h-2.5" />
                     </button>
@@ -194,7 +206,7 @@ export function StickerTrayPanel({
                       type="button"
                       onClick={e => void removeFavoriteSticker(e, s.imageUrl)}
                       title={lang === 'en' ? 'Remove favorite' : 'إزالة من المفضلة'}
-                      className="opacity-0 group-hover:opacity-100 absolute top-1 start-1 w-5 h-5 rounded-full bg-black/80 text-[#FACC15] flex items-center justify-center cursor-pointer transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 absolute top-0 start-0 w-5 h-5 rounded-full bg-black/80 text-[#FACC15] flex items-center justify-center cursor-pointer transition-opacity"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -248,17 +260,12 @@ export function StickerPickerSheet({
             onClick={e => e.stopPropagation()}
             className="w-full sm:max-w-[460px] rounded-t-[28px] sm:rounded-[28px] bg-[#16171F] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col"
           >
-            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-white">
-                {lang === 'en' ? 'Stickers' : 'الملصقات'}
+            <div className="px-4 py-3 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-white flex items-center gap-2">
+                <StudioLayers2026Icon className="w-5 h-5" />
+                <span>{lang === 'en' ? 'Stickers' : 'الملصقات'}</span>
               </span>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] text-[#D4D4D8] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <CloseOrbButton size="sm" onClick={onClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
             </div>
 
             <StickerTrayPanel

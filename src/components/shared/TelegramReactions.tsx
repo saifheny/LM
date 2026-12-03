@@ -876,8 +876,7 @@ export function TelegramReactionPill({
   return (
     <motion.button
       type="button"
-      whileHover={{ scale: 1.1, y: -2 }}
-      whileTap={{ scale: 0.9 }}
+      whileTap={{ scale: 0.92 }}
       onClick={handleClick}
       title={hasAi ? 'تفاعل معه LM AI أيضًا' : undefined}
       className={`relative shrink-0 px-0.5 py-0.5 text-xs flex items-center gap-1 transition-colors cursor-pointer select-none ${

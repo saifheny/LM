@@ -449,3 +449,287 @@ export const SharePlatformIcons = {
   facebook: <ShareIconFacebook />,
   sms: <ShareIconSms />,
 };
+
+/**
+ * 2026 Interlocking Multi-Layered Vector Cluster for Stickers & Unified Composer
+ * Overlapping tilted rose card + translucent cyan peeled sticker + champagne spark (zero outer glow)
+ */
+export function StickerCluster2026Icon({ className = 'w-6 h-6' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gA = `stk_a_${uid}`;
+  const gB = `stk_b_${uid}`;
+  const gC = `stk_c_${uid}`;
+  return (
+    <svg viewBox="0 0 28 28" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gA} x1="2" y1="4" x2="18" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF5E84" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+        <linearGradient id={gB} x1="10" y1="6" x2="26" y2="24" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#06B6D4" />
+        </linearGradient>
+        <linearGradient id={gC} x1="17" y1="2" x2="26" y2="11" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      {/* Back tilted rounded media frame */}
+      <rect
+        x="3.2"
+        y="6.2"
+        width="14.2"
+        height="15.2"
+        rx="4.6"
+        transform="rotate(-9 10.3 13.8)"
+        fill={`url(#${gA})`}
+        fillOpacity="0.34"
+        stroke={`url(#${gA})`}
+        strokeWidth="1.6"
+      />
+      {/* Interlocking foreground translucent sticker sheet with curled bottom-right corner */}
+      <path
+        d="M11.6 7.4C11.6 5.95 12.78 4.8 14.22 4.8H21.2C22.65 4.8 23.8 5.95 23.8 7.4V16.6L18.4 22H14.22C12.78 22 11.6 20.85 11.6 19.4V7.4Z"
+        fill="#131620"
+        fillOpacity="0.82"
+        stroke={`url(#${gB})`}
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M11.6 7.4C11.6 5.95 12.78 4.8 14.22 4.8H21.2C22.65 4.8 23.8 5.95 23.8 7.4V16.6L18.4 22H14.22C12.78 22 11.6 20.85 11.6 19.4V7.4Z"
+        fill={`url(#${gB})`}
+        fillOpacity="0.22"
+      />
+      {/* Curled peel fold */}
+      <path
+        d="M18.4 22V17.9C18.4 17.18 18.98 16.6 19.7 16.6H23.8L18.4 22Z"
+        fill={`url(#${gB})`}
+      />
+      {/* Interlocked interior smile arc */}
+      <circle cx="15.3" cy="11.2" r="1.05" fill="#E0FFFE" />
+      <circle cx="19.9" cy="11.2" r="1.05" fill="#E0FFFE" />
+      <path d="M15.4 14.1C16.5 15.35 18.7 15.35 19.8 14.1" stroke="#E0FFFE" strokeWidth="1.45" strokeLinecap="round" />
+      {/* Interlocking 4-point spark gem overlapping the corner */}
+      <path
+        d="M8.4 2.4C8.8 4.5 9.7 5.4 11.8 5.8C9.7 6.2 8.8 7.1 8.4 9.2C8 7.1 7.1 6.2 5 5.8C7.1 5.4 8 4.5 8.4 2.4Z"
+        fill={`url(#${gC})`}
+      />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Multi-Plane Studio Layers Cluster (Photo + Motion Reel + Peel Corner)
+ */
+export function StudioLayers2026Icon({ className = 'w-8 h-8' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gBack = `st_bk_${uid}`;
+  const gFront = `st_fr_${uid}`;
+  const gGold = `st_gd_${uid}`;
+  return (
+    <svg viewBox="0 0 36 36" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gBack} x1="4" y1="6" x2="24" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FB7185" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+        <linearGradient id={gFront} x1="12" y1="8" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#0891B2" />
+        </linearGradient>
+        <linearGradient id={gGold} x1="22" y1="2" x2="32" y2="12" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      {/* Rear overlapping film card */}
+      <rect
+        x="4.5"
+        y="7.5"
+        width="17"
+        height="19"
+        rx="5"
+        transform="rotate(-10 13 17)"
+        fill={`url(#${gBack})`}
+        fillOpacity="0.28"
+        stroke={`url(#${gBack})`}
+        strokeWidth="1.75"
+      />
+      <path d="M8.4 13.5L12.6 15.8L8.8 18.6Z" fill="#FFE4E6" fillOpacity="0.88" />
+      {/* Interlocking foreground frosted sticker card */}
+      <path
+        d="M14.5 9.2C14.5 7.45 15.92 6 17.7 6H27.3C29.08 6 30.5 7.45 30.5 9.2V21.8L24.2 28.1H17.7C15.92 28.1 14.5 26.68 14.5 24.9V9.2Z"
+        fill="#141722"
+        fillOpacity="0.86"
+        stroke={`url(#${gFront})`}
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M14.5 9.2C14.5 7.45 15.92 6 17.7 6H27.3C29.08 6 30.5 7.45 30.5 9.2V21.8L24.2 28.1H17.7C15.92 28.1 14.5 26.68 14.5 24.9V9.2Z"
+        fill={`url(#${gFront})`}
+        fillOpacity="0.18"
+      />
+      {/* Peeled layer fold */}
+      <path d="M24.2 28.1V23.2C24.2 22.42 24.82 21.8 25.6 21.8H30.5L24.2 28.1Z" fill={`url(#${gFront})`} />
+      {/* Intersecting mountain & sun horizon */}
+      <circle cx="20.2" cy="12.6" r="1.9" fill={`url(#${gGold})`} />
+      <path d="M16.8 21.5L20.3 17.6C20.9 16.95 21.95 16.95 22.55 17.6L24.5 19.7L26.2 18.1C26.75 17.55 27.65 17.58 28.18 18.16L29.1 19.2" stroke="#E0FFFE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Interlocked + glyph floating upper left */}
+      <path d="M27.8 3.2V8.8M25 6H30.6" stroke={`url(#${gGold})`} strokeWidth="2.1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Background Cutout Vector (Sliced Prism + Separated Layer Plane)
+ */
+export function CutoutMagic2026Icon({ className = 'w-5 h-5' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `cut_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#A7F3D0" />
+        </linearGradient>
+      </defs>
+      <path d="M5 14.5C5 10.6 8.1 7.5 12 7.5C15.9 7.5 19 10.6 19 14.5" fill={`url(#${gid})`} fillOpacity="0.22" stroke={`url(#${gid})`} strokeWidth="1.75" strokeLinecap="round" />
+      <path d="M9.2 14.2L12 4.2L14.8 14.2" stroke="#FFFFFF" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4.2 18.2H19.8" stroke={`url(#${gid})`} strokeWidth="1.8" strokeLinecap="round" strokeDasharray="3.2 2.6" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Geometric Morph Icon (Overlapping Circle + Squircle Plane)
+ */
+export function ShapeMorph2026Icon({ className = 'w-5 h-5' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `shp_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#FB7185" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="11.5" height="11.5" rx="3.8" fill={`url(#${gid})`} fillOpacity="0.24" stroke={`url(#${gid})`} strokeWidth="1.7" />
+      <circle cx="14.5" cy="14.5" r="5.5" fill="#141722" fillOpacity="0.82" stroke="#67FFF9" strokeWidth="1.7" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Dual-Plane Star Icon for Favorites
+ */
+export function FavoriteStar2026Icon({ active = false, className = 'w-5 h-5' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `fav_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M14.8 4.4L16.5 8.1L20.5 8.7L17.6 11.5L18.3 15.5L14.8 13.6L11.3 15.5L12 11.5L9.1 8.7L13.1 8.1L14.8 4.4Z"
+        fill={active ? `url(#${gid})` : 'none'}
+        fillOpacity={active ? '0.32' : '0'}
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeOpacity={active ? '0.65' : '0.45'}
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10.4 5.5L12.1 9.1L16.1 9.7L13.2 12.5L13.9 16.5L10.4 14.6L6.9 16.5L7.6 12.5L4.7 9.7L8.7 9.1L10.4 5.5Z"
+        fill={active ? `url(#${gid})` : '#141722'}
+        fillOpacity={active ? '0.92' : '0.88'}
+        stroke={active ? '#FEF08A' : 'currentColor'}
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Twin-Card Gallery Media Icon
+ */
+export function GalleryMedia2026Icon({ active = false, className = 'w-5 h-5' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `gal_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF7A98" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+      </defs>
+      <rect
+        x="4"
+        y="6.2"
+        width="12"
+        height="13.5"
+        rx="3.4"
+        transform="rotate(-8 10 13)"
+        stroke={active ? '#FF7A98' : 'currentColor'}
+        strokeOpacity={active ? '0.85' : '0.5'}
+        strokeWidth="1.55"
+      />
+      <rect
+        x="8.2"
+        y="5.2"
+        width="12"
+        height="13.5"
+        rx="3.4"
+        fill="#141722"
+        fillOpacity="0.88"
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeWidth="1.7"
+      />
+      <circle cx="12.2" cy="9.4" r="1.35" fill={active ? '#FEF08A' : 'currentColor'} />
+      <path
+        d="M9.6 16.4L12.6 13.2L14.7 15.1L16.5 13.5L18.8 15.8"
+        stroke={active ? '#25F4EE' : 'currentColor'}
+        strokeWidth="1.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Interlocking Dual Acoustic Ribbon Icon
+ */
+export function AudioWave2026Icon({ muted = false, className = 'w-5 h-5' }: { muted?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `aud_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="5" x2="20" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#34D399" />
+        </linearGradient>
+      </defs>
+      <path d="M4.5 9.8V14.2H7.8L12.4 18V6L7.8 9.8H4.5Z" fill={muted ? 'none' : `url(#${gid})`} fillOpacity="0.26" stroke={muted ? 'currentColor' : `url(#${gid})`} strokeWidth="1.75" strokeLinejoin="round" />
+      {muted ? (
+        <path d="M16 9.5L20 14.5M20 9.5L16 14.5" stroke="#FB7185" strokeWidth="1.9" strokeLinecap="round" />
+      ) : (
+        <>
+          <path d="M15.8 9.2A4.2 4.2 0 0 1 15.8 14.8" stroke={`url(#${gid})`} strokeWidth="1.75" strokeLinecap="round" />
+          <path d="M18.4 6.8A7.4 7.4 0 0 1 18.4 17.2" stroke="#A7F3D0" strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}

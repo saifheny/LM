@@ -236,7 +236,6 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   <div className="flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
                     <motion.button
                       type="button"
-                      whileHover={{ scale: 1.025 }}
                       whileTap={{ scale: 0.97 }}
                       onClick={() => {
                         setRegisterInlineOpen(true);
@@ -250,7 +249,6 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
                     <motion.button
                       type="button"
-                      whileHover={{ scale: 1.025 }}
                       whileTap={{ scale: 0.97 }}
                       disabled={enteringGuest}
                       onClick={handleEnterAsGuest}
@@ -324,11 +322,10 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
                     <motion.button
                       type="submit"
-                      whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.94 }}
                       disabled={submittingName || tooManyWords || nameInput.trim().length < 2}
                       title="Continue"
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white hover:bg-[#ECECF2] text-[#07060B] flex items-center justify-center shrink-0 cursor-pointer shadow-[0_10px_28px_rgba(255,255,255,0.22)] disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white text-[#07060B] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                     >
                       {submittingName ? (
                         <span className="w-4 h-4 rounded-full border-2 border-[#07060B] border-t-transparent animate-spin" />

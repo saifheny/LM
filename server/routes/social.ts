@@ -1,10 +1,15 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { Router } from 'express';
+import ffmpegPath from 'ffmpeg-static';
 import { v4 as uuid } from 'uuid';
-import { db } from '../db.ts';
+import { db, UPLOADS_DIR } from '../db.ts';
 import { scheduleCloudDbSync } from '../cloudPersistence.ts';
-import { isTrustedMediaUrl } from '../cloudStorage.ts';
+import { isTrustedMediaUrl, storeVerifiedMedia } from '../cloudStorage.ts';
+
+const execFileAsync = promisify(execFile);
 import {
   buildMentionedPlatformAccountsContext,
   buildPostRecentCommentsContext,
@@ -293,6 +298,126 @@ export function createSocialRouter(): Router {
 
     emitConversationEvent(conv.id, 'chat:message', { conversationId: conv.id, msgId });
     res.json({ ok: true, conversationId: conv.id, messageId: msgId });
+  });
+
+  router.post('/api/stories/trim-video', async (req, res) => {
+    const { userId, videoUrl, startSec, durationSec, muteAudio } = req.body as {
+      userId?: string;
+      videoUrl?: string;
+      startSec?: number;
+      durationSec?: number;
+      muteAudio?: boolean;
+    };
+
+    if (!userId || !videoUrl || !isTrustedMediaUrl(videoUrl)) {
+      return res.status(400).json({ ok: false, error: 'ملف فيديو القصة غير صالح.' });
+    }
+    if (!ffmpegPath) {
+      return res.status(500).json({ ok: false, error: 'أداة معالجة الفيديو غير متاحة حالياً.' });
+    }
+
+    const safeStart = Math.max(0, Number.isFinite(Number(startSec)) ? Number(startSec) : 0);
+    const clipDur = Math.min(60, Math.max(1, Number.isFinite(Number(durationSec)) ? Number(durationSec) : 60));
+    const shouldMute = Boolean(muteAudio);
+    const outName = `story_vid_${uuid().slice(0, 8)}.mp4`;
+    const outPath = path.join(UPLOADS_DIR, outName);
+
+    let tempDownloadPath: string | null = null;
+    let sourceLocalPath: string | null = null;
+
+    try {
+      if (videoUrl.startsWith('/uploads/')) {
+        const rel = videoUrl.replace(/^\/uploads\//, '').replace(/\.\./g, '');
+        const resolved = path.resolve(UPLOADS_DIR, rel);
+        if (!resolved.startsWith(path.resolve(UPLOADS_DIR)) || !fs.existsSync(resolved)) {
+          return res.status(404).json({ ok: false, error: 'تعذر العثور على الفيديو المرفوع.' });
+        }
+        sourceLocalPath = resolved;
+      } else {
+        const resp = await fetch(videoUrl, { signal: AbortSignal.timeout(25_000) });
+        if (!resp.ok) return res.status(400).json({ ok: false, error: 'تعذر تحميل الفيديو لمعالجته.' });
+        const buf = Buffer.from(await resp.arrayBuffer());
+        tempDownloadPath = path.join(UPLOADS_DIR, `tmp_story_src_${uuid().slice(0, 8)}.mp4`);
+        fs.writeFileSync(tempDownloadPath, buf);
+        sourceLocalPath = tempDownloadPath;
+      }
+
+      const args = [
+        '-y',
+        '-ss',
+        String(safeStart),
+        '-t',
+        String(clipDur),
+        '-i',
+        sourceLocalPath,
+        '-map',
+        '0:v:0',
+        ...(shouldMute ? ['-an'] : ['-map', '0:a?', '-c:a', 'aac', '-b:a', '96k', '-ac', '2']),
+        '-vf',
+        "scale='min(1080,iw)':'-2':flags=lanczos",
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '24',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ];
+
+      await execFileAsync(ffmpegPath, args, { timeout: 90_000 });
+      if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 256) {
+        return res.status(500).json({ ok: false, error: 'تعذر قص وتجهيز فيديو القصة.' });
+      }
+
+      const stored = await storeVerifiedMedia({
+        filePath: outPath,
+        safeFilename: outName,
+        mimeType: 'video/mp4',
+      });
+
+      if (tempDownloadPath && fs.existsSync(tempDownloadPath)) {
+        try {
+          fs.unlinkSync(tempDownloadPath);
+        } catch {
+          // ignore
+        }
+      } else if (sourceLocalPath && sourceLocalPath !== outPath && videoUrl.startsWith('/uploads/') && !videoUrl.includes('/seed/')) {
+        try {
+          fs.unlinkSync(sourceLocalPath);
+        } catch {
+          // ignore
+        }
+      }
+
+      res.json({
+        ok: true,
+        mediaUrl: stored.url,
+        durationSec: Math.round(clipDur * 10) / 10,
+      });
+    } catch (err) {
+      if (tempDownloadPath && fs.existsSync(tempDownloadPath)) {
+        try {
+          fs.unlinkSync(tempDownloadPath);
+        } catch {
+          // ignore
+        }
+      }
+      if (fs.existsSync(outPath)) {
+        try {
+          fs.unlinkSync(outPath);
+        } catch {
+          // ignore
+        }
+      }
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'تعذر قص وتجهيز فيديو القصة.',
+      });
+    }
   });
 
   router.post('/api/stories', (req, res) => {

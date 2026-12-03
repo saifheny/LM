@@ -7,6 +7,7 @@ export type UploadContext =
   | 'cover'
   | 'post_image'
   | 'story'
+  | 'story_raw'
   | 'pulse_video'
   | 'pulse_poster'
   | 'voice'
@@ -73,6 +74,11 @@ const CONTEXT_POLICIES: Record<UploadContext, ContextPolicy> = {
     allowed: ['image', 'video'],
     maxBytes: { image: 10 * MB, video: 35 * MB },
     labelAr: 'القصة (صورة حتى 10MB أو فيديو حتى 35MB)',
+  },
+  story_raw: {
+    allowed: ['video'],
+    maxBytes: { video: 65 * MB },
+    labelAr: 'فيديو القصة قبل التوقيت والقص (حتى 65MB)',
   },
   pulse_video: {
     allowed: ['video'],

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AtSign, Heart, Loader2, Mic, Pin, SmilePlus, X } from 'lucide-react';
+import { AtSign, Heart, Loader2, Mic, Pin, X } from 'lucide-react';
 import type { Lang } from '../../types';
 import { apiUploadFile } from '../../lib/api';
-import { NavAiIcon } from './Icons2026Pro';
+import { NavAiIcon, StickerCluster2026Icon } from './Icons2026Pro';
 import { ChromeArrowButton } from './HardwareUI';
 import { StickerAttachment } from './StickerAttachment';
 import { StickerTrayPanel } from './StickerPickerSheet';
@@ -293,8 +293,8 @@ export function TikTokCommentComposer({
               title={lang === 'en' ? 'Toggle LM AI' : 'تفعيل أو إيقاف الذكاء الاصطناعي'}
               className={`h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors ${
                 aiMode
-                  ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
-                  : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
+                  ? 'bg-[#7C5CFF]/25 text-white'
+                  : 'text-[#A1A1AA] hover:text-white'
               }`}
             >
               <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />
@@ -308,9 +308,9 @@ export function TikTokCommentComposer({
                 setTrayOpen(true);
               }}
               title={lang === 'en' ? 'Stickers & Photo' : 'ملصقات وصور'}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-[#25F4EE] cursor-pointer transition-colors"
+              className="w-8 h-8 flex items-center justify-center cursor-pointer"
             >
-              <SmilePlus className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              <StickerCluster2026Icon className="w-[21px] h-[21px]" />
             </button>
 
             <button
@@ -362,13 +362,11 @@ export function TikTokCommentComposer({
                   type="button"
                   onClick={() => setTrayOpen(v => !v)}
                   title={lang === 'en' ? 'Stickers & Photo' : 'ملصقات وصور'}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                    trayOpen || imageUrl
-                      ? 'bg-[#25F4EE]/20 text-[#25F4EE]'
-                      : 'bg-white/[0.06] hover:bg-white/[0.12] text-[#D4D4D8] hover:text-white'
+                  className={`w-8 h-8 flex items-center justify-center cursor-pointer transition-opacity ${
+                    trayOpen || imageUrl ? 'opacity-100' : 'opacity-90'
                   }`}
                 >
-                  <SmilePlus className="w-4 h-4" strokeWidth={2} />
+                  <StickerCluster2026Icon className="w-[22px] h-[22px]" />
                 </button>
 
                 <button
@@ -377,8 +375,8 @@ export function TikTokCommentComposer({
                   title={lang === 'en' ? 'Toggle LM AI' : 'تفعيل أو إيقاف الذكاء الاصطناعي'}
                   className={`h-8 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors ${
                     aiMode
-                      ? 'bg-[#7C5CFF]/35 text-white border border-[#7C5CFF]/60'
-                      : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
+                      ? 'bg-[#7C5CFF]/25 text-white'
+                      : 'text-[#A1A1AA] hover:text-white'
                   }`}
                 >
                   <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />

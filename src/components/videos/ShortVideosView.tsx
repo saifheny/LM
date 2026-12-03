@@ -873,7 +873,7 @@ export function ShortVideosView({
                           type="button"
                           onClick={() => onOpenProfile?.(v.userId)}
                           title={formatShortDisplayName(v.displayName)}
-                          className="block rounded-full cursor-pointer hover:scale-105 transition-transform"
+                          className="block rounded-full cursor-pointer"
                         >
                           <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
                         </button>

@@ -543,4 +543,61 @@ describe('TikTok Stickers (Photo/Video/Favorites), Comment Media/Pinning & AI DM
     expect(body.user.displayName).toBe('كريم أحمد فؤاد');
     expect(body.user.username).toBe('karim_pro_26');
   });
+
+  it('trims story video with strict 60-second max cap & mute support via /api/stories/trim-video', async () => {
+    expect(ffmpegPath).toBeTruthy();
+    const srcStoryVid = path.join(tempUploadsDir, 'src_story_video.mp4');
+    await execFileAsync(ffmpegPath!, [
+      '-y',
+      '-f', 'lavfi', '-i', 'color=c=#10B981:s=240x360:d=3',
+      '-f', 'lavfi', '-i', 'sine=frequency=520:duration=3',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-shortest',
+      srcStoryVid,
+    ]);
+
+    const badStoryRes = await fetch(`${baseUrl}/api/stories/trim-video`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        videoUrl: 'https://evil.example.invalid/story.mp4',
+      }),
+    });
+    expect(badStoryRes.status).toBe(400);
+
+    const trimRes = await fetch(`${baseUrl}/api/stories/trim-video`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        videoUrl: '/uploads/src_story_video.mp4',
+        startSec: 0,
+        durationSec: 95,
+        muteAudio: false,
+      }),
+    });
+    expect(trimRes.status).toBe(200);
+    const trimmed = (await trimRes.json()) as { ok: boolean; mediaUrl: string; durationSec: number };
+    expect(trimmed.ok).toBe(true);
+    expect(trimmed.durationSec).toBe(60);
+    expect(trimmed.mediaUrl).toMatch(/^\/uploads\/story_vid_.*\.mp4$/);
+    const outStoryPath = path.join(tempUploadsDir, path.basename(trimmed.mediaUrl));
+    expect(fs.existsSync(outStoryPath)).toBe(true);
+    expect(fs.readFileSync(outStoryPath).subarray(4, 8).toString('ascii')).toBe('ftyp');
+
+    const postStoryRes = await fetch(`${baseUrl}/api/stories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        mediaUrl: trimmed.mediaUrl,
+        caption: 'قصة فيديو واتساب',
+      }),
+    });
+    expect(postStoryRes.status).toBe(200);
+    const postStory = (await postStoryRes.json()) as { ok: boolean; id: string };
+    expect(postStory.ok).toBe(true);
+    expect(postStory.id).toMatch(/^st_/);
+  });
 });

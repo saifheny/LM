@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Star, Volume2, VolumeX } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { apiPost } from '../../lib/api';
 
 export type StickerDisplaySize = 'preview' | 'comment' | 'post' | 'chat';
@@ -162,15 +161,12 @@ export function StickerAttachment({
   }
 
   return (
-    <motion.div
+    <div
       onClick={e => {
         e.stopPropagation();
         if (hasSound) toggleSound(e);
         else onImageClick?.();
       }}
-      whileHover={{ scale: size === 'preview' ? 1.02 : 1.03 }}
-      animate={soundOn && !isVideo ? { scale: [1, 1.05, 0.98, 1.02, 1] } : undefined}
-      transition={{ duration: 0.6, repeat: soundOn && !isVideo ? Infinity : 0 }}
       className={`group/stk relative inline-flex items-center justify-center bg-transparent select-none ${
         hasSound ? 'cursor-pointer' : ''
       } ${SIZE_CLASSES[size]} ${className}`}
@@ -183,8 +179,7 @@ export function StickerAttachment({
           loop
           playsInline
           muted={!soundOn}
-          style={{ filter: 'drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5))' }}
-          className="w-full h-full object-cover rounded-[18px] bg-black/20"
+          className="w-full h-full object-cover rounded-[18px] bg-transparent"
         />
       ) : (
         <img
@@ -192,24 +187,23 @@ export function StickerAttachment({
           alt={alt}
           loading="lazy"
           draggable={false}
-          style={{ filter: 'drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5))' }}
           className="w-full h-full object-contain pointer-events-none select-none"
         />
       )}
 
-      {/* Top Sound Toggle Pill (Matches TikTok upper corner audio icon directly on sticker) */}
+      {/* Top Sound Toggle Pill (Static, zero scale pop) */}
       {hasSound && (
         <button
           type="button"
           onClick={toggleSound}
           aria-label={soundOn ? 'كتم صوت الملصق' : 'تشغيل صوت الملصق'}
           title={soundOn ? 'كتم الصوت' : 'تشغيل الصوت'}
-          className={`absolute top-1 end-1 z-10 flex items-center justify-center rounded-full shadow-md cursor-pointer transition-all ${
+          className={`absolute top-1 end-1 z-10 flex items-center justify-center rounded-full cursor-pointer transition-colors ${
             size === 'preview' ? 'w-5 h-5' : 'w-6 h-6'
           } ${
             soundOn
-              ? 'bg-[#25F4EE] text-[#081214] scale-105'
-              : 'bg-black/70 text-white hover:bg-black/90 border border-white/20'
+              ? 'bg-[#25F4EE] text-[#081214]'
+              : 'bg-black/75 text-white border border-white/20'
           }`}
         >
           {soundOn ? (
@@ -228,10 +222,10 @@ export function StickerAttachment({
             onClick={e => void toggleFavorite(e)}
             title={favorited ? 'في المفضلة' : 'حفظ في المفضلة'}
             aria-label={favorited ? 'في المفضلة' : 'حفظ في المفضلة'}
-            className={`w-6 h-6 rounded-full flex items-center justify-center shadow cursor-pointer transition-colors ${
+            className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
               favorited
                 ? 'bg-[#FACC15] text-black'
-                : 'bg-black/70 hover:bg-black/90 text-white border border-white/20'
+                : 'bg-black/75 text-white border border-white/20'
             }`}
           >
             <Star className={`w-3 h-3 ${favorited ? 'fill-current' : ''}`} strokeWidth={2.2} />
@@ -245,12 +239,12 @@ export function StickerAttachment({
             }}
             title="إخفاء الملصق"
             aria-label="إخفاء الملصق"
-            className="w-6 h-6 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center shadow cursor-pointer"
+            className="w-6 h-6 rounded-full bg-black/75 border border-white/20 text-white flex items-center justify-center cursor-pointer"
           >
             <EyeOff className="w-3 h-3" strokeWidth={2.1} />
           </button>
         </div>
       )}
-    </motion.div>
+    </div>
   );
 }

@@ -65,9 +65,10 @@ export function createMediaRouter(): Router {
 
         const safeFilename = path.basename(finalPath);
 
-        // Enforce strict 60-second (1 minute) cap for audio/video uploads (sticker source videos get trimmed <=6s in /api/stickers/trim-video!)
+        // Enforce strict 60-second (1 minute) cap for audio/video uploads (sticker & raw story source videos get trimmed via ffmpeg!)
         if (
           uploadContext !== 'sticker' &&
+          uploadContext !== 'story_raw' &&
           (verdict.category === 'audio' ||
             verdict.category === 'video' ||
             uploadContext === 'voice' ||

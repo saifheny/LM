@@ -883,7 +883,7 @@ export function PreviewCommentVoiceButton({
         onClick={togglePlay}
         aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'}
         className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-          playing ? 'bg-[#25F4EE] text-black' : 'bg-white text-black hover:scale-105'
+          playing ? 'bg-[#25F4EE] text-black' : 'bg-white text-black'
         }`}
       >
         {playing ? (
