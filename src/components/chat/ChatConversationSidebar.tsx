@@ -5,6 +5,7 @@ import { UserAvatar } from '../shared/LmBrandMark';
 import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
 import { t } from '../../lib/i18n';
 import { formatChatListTime, formatRelativeTime } from '../../lib/time';
+import { PullRefreshBlack2026, usePullRefreshTouch } from '../shared/PullRefreshBlack2026';
 import { Pin2026Icon, Unpin2026Icon } from './chatHelpers';
 
 interface ChatConversationSidebarProps {
@@ -22,6 +23,7 @@ interface ChatConversationSidebarProps {
   onOpenNewChat: () => void;
   onStartCall?: (req: CallLaunchRequest) => void;
   onScrollList: (scrollTop: number) => void;
+  onRefreshList?: () => Promise<void> | void;
 }
 
 export const ChatConversationSidebar = React.memo(function ChatConversationSidebar({
@@ -39,11 +41,18 @@ export const ChatConversationSidebar = React.memo(function ChatConversationSideb
   onOpenNewChat,
   onStartCall,
   onScrollList,
+  onRefreshList,
 }: ChatConversationSidebarProps) {
   const [search, setSearch] = useState('');
   const [copiedCallId, setCopiedCallId] = useState<string | null>(null);
   const convHoldTimerRef = useRef<number | null>(null);
   const convDidHoldRef = useRef(false);
+  const canPullConvList = React.useCallback((el: HTMLDivElement) => el.scrollTop <= 1, []);
+  const convPull = usePullRefreshTouch<HTMLDivElement>({
+    enabled: Boolean(onRefreshList),
+    onRefresh: () => onRefreshList?.(),
+    canPull: canPullConvList,
+  });
 
   const filteredConvs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -120,8 +129,10 @@ export const ChatConversationSidebar = React.memo(function ChatConversationSideb
 
       <div
         onScroll={e => onScrollList(e.currentTarget.scrollTop)}
-        className="flex-1 overflow-y-auto divide-y divide-white/[0.05] pb-20 md:pb-0"
+        {...convPull.touchHandlers}
+        className="flex-1 overflow-y-auto divide-y divide-white/[0.05] pb-20 md:pb-0 relative"
       >
+        <PullRefreshBlack2026 pullDistance={convPull.pullDistance} refreshing={convPull.refreshing} />
         {folder === 'calls' ? (
           callLogs.length === 0 ? (
             <div className="py-16 px-6 text-center space-y-2.5">

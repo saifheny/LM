@@ -871,66 +871,68 @@ export function PollPulse2026Icon({ active = false, className = 'w-5 h-5' }: { a
 }
 
 /**
- * Executive 2026 Default Profile Cover Backdrop (Shown when a user has no custom cover photo)
- * Clean dark architectural horizon with centered sculptural LM Monogram emblem (zero glow).
+ * 2026 Containerless TikTok-Style Live TV Badge Icon (For Top Corner Navigation)
+ */
+export function LiveTv2026Icon({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" className={className}>
+      <path d="M9.5 4.2L14 7.8L18.5 4.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="3.5" y="7.8" width="21" height="15.2" rx="4.2" stroke="currentColor" strokeWidth="1.9" />
+      <text
+        x="14"
+        y="17.8"
+        textAnchor="middle"
+        fill="currentColor"
+        fontSize="7.4"
+        fontWeight="800"
+        fontFamily="Inter, system-ui, sans-serif"
+        letterSpacing="0.4"
+      >
+        LIVE
+      </text>
+    </svg>
+  );
+}
+
+/**
+ * Executive 2026 Pure Pitch-Black Default Profile Cover Backdrop (Shown when user has no custom cover photo)
  */
 export function DefaultProfileCoverArt({ compact = false }: { compact?: boolean }) {
-  const uid = useId().replace(/:/g, '');
-  const gBg = `cov_bg_${uid}`;
-  const gRim = `cov_rim_${uid}`;
   return (
-    <div className="relative w-full h-full overflow-hidden select-none bg-[#0B0D13]">
+    <div className="relative w-full h-full overflow-hidden select-none bg-black">
       <svg
         viewBox="0 0 800 320"
         preserveAspectRatio="xMidYMid slice"
         className="w-full h-full block"
         fill="none"
       >
-        <defs>
-          <linearGradient id={gBg} x1="0" y1="0" x2="800" y2="320" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#12141E" />
-            <stop offset="52%" stopColor="#0E1017" />
-            <stop offset="100%" stopColor="#131922" />
-          </linearGradient>
-          <linearGradient id={gRim} x1="340" y1="90" x2="460" y2="210" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
-            <stop offset="50%" stopColor="#25F4EE" stopOpacity="0.45" />
-            <stop offset="100%" stopColor="#FE2C55" stopOpacity="0.55" />
-          </linearGradient>
-        </defs>
-        <rect width="800" height="320" fill={`url(#${gBg})`} />
-        {/* Architectural hairline symmetry */}
-        <circle cx="400" cy="146" r="185" stroke="#FFFFFF" strokeOpacity="0.045" strokeWidth="1" />
-        <circle cx="400" cy="146" r="126" stroke="#25F4EE" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="5 6" />
-        <circle cx="400" cy="146" r="76" stroke="#FE2C55" strokeOpacity="0.075" strokeWidth="1" />
-        <path d="M0 146H315M485 146H800" stroke="#FFFFFF" strokeOpacity="0.05" strokeWidth="1" />
-        <path d="M250 0L342 92M550 0L458 92M250 320L342 200M550 320L458 200" stroke="#FFFFFF" strokeOpacity="0.035" strokeWidth="1" />
+        <rect width="800" height="320" fill="#000000" />
+        <circle cx="400" cy="146" r="185" stroke="#FFFFFF" strokeOpacity="0.035" strokeWidth="1" />
+        <circle cx="400" cy="146" r="118" stroke="#FFFFFF" strokeOpacity="0.05" strokeWidth="1" />
       </svg>
 
-      {/* Dead-Center Executive Sculpted Emblem */}
+      {/* Dead-Center Minimalist Pure-Black Architectural Emblem */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-5">
         <div
           className={`${
             compact ? 'w-11 h-11 rounded-[15px]' : 'w-14 h-14 sm:w-16 sm:h-16 rounded-[20px]'
-          } bg-[#161924]/90 border border-white/[0.14] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)]`}
+          } bg-[#060606] border border-white/[0.12] flex items-center justify-center`}
         >
           <svg viewBox="0 0 36 36" fill="none" className={compact ? 'w-6 h-6' : 'w-8 h-8 sm:w-9 sm:h-9'}>
-            {/* Interlocking dual LM monogram ribbons */}
             <path
               d="M9.5 10V24.5H15.5"
               stroke="#FFFFFF"
-              strokeWidth="2.4"
+              strokeWidth="2.3"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
             <path
               d="M17.5 24.5V11L22.2 17.5L26.8 11V24.5"
-              stroke="#25F4EE"
-              strokeWidth="2.3"
+              stroke="#E4E4E7"
+              strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-            <circle cx="26.8" cy="8.2" r="1.7" fill="#FE2C55" />
           </svg>
         </div>
       </div>

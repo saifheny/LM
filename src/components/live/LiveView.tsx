@@ -27,6 +27,7 @@ import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { VolumeOrbControl, readSavedMediaVolume, saveMediaVolume } from '../shared/VolumeOrbControl';
+import { PullRefreshBlack2026, usePullRefreshTouch } from '../shared/PullRefreshBlack2026';
 import { api, apiGet, apiPost } from '../../lib/api';
 import { RTC_CONFIG, sendWsSignal, subscribeWs } from '../../lib/wsHub';
 import { t } from '../../lib/i18n';
@@ -895,7 +896,13 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
     [startingLive, user.id, lang, showNotice]
   );
 
+  const livePull = usePullRefreshTouch<HTMLDivElement>({
+    enabled: activeIndex === 0,
+    onRefresh: loadRooms,
+  });
+
   function handleStageTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    livePull.touchHandlers.onTouchStart(e);
     if (e.touches.length === 2) {
       const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
       const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -906,6 +913,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
   }
 
   function handleStageTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    livePull.touchHandlers.onTouchMove(e);
     const g = twoFingerSwipeRef.current;
     if (!g || g.triggered || e.touches.length !== 2) return;
     const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
@@ -1000,13 +1008,16 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
       onWheel={handleSingleLiveWheel}
       className="w-full h-full bg-black relative overflow-hidden flex items-center justify-center"
     >
+      <PullRefreshBlack2026 pullDistance={livePull.pullDistance} refreshing={livePull.refreshing} />
       <div
         ref={stageRef}
         onTouchStart={handleStageTouchStart}
         onTouchMove={handleStageTouchMove}
         onTouchEnd={() => {
           twoFingerSwipeRef.current = null;
+          livePull.touchHandlers.onTouchEnd();
         }}
+        onTouchCancel={livePull.touchHandlers.onTouchCancel}
         onClick={e => {
           setComposerFocused(false);
           setMobileNavExpanded(false);

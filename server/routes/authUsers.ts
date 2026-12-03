@@ -4,7 +4,7 @@ import { v4 as uuid } from 'uuid';
 import { db, mapUserRow } from '../db.ts';
 import { provisionAiCompanionForUser } from '../aiAgentEngine.ts';
 import { liveEngine } from '../liveEngine.ts';
-import { recordUserInteraction } from '../recommendEngine.ts';
+import { LICENSED_MUSIC_LIBRARY, recordUserInteraction } from '../recommendEngine.ts';
 import type { CountryCode } from '../types.ts';
 import {
   extractDeviceId,
@@ -1015,20 +1015,141 @@ export function createAuthUsersRouter(): Router {
   });
 
   // ============================================================
-  // FTS5 FULL-TEXT PLATFORM SEARCH + WEB PUSH + E2EE PUBLIC KEYS
+  // FTS5 FULL-TEXT + SMART SEMANTIC PLATFORM SEARCH & TRENDING
   // ============================================================
+  router.get('/api/search/trending', (_req, res) => {
+    const items: Array<{ query: string; kind: 'hashtag' | 'music' | 'video' | 'creator' | 'topic'; sublabel: string; hot?: boolean }> = [];
+    const seen = new Set<string>();
+    const addItem = (
+      query: string,
+      kind: 'hashtag' | 'music' | 'video' | 'creator' | 'topic',
+      sublabel: string,
+      hot = false
+    ) => {
+      const clean = query.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) return;
+      seen.add(key);
+      items.push({ query: clean, kind, sublabel, hot });
+    };
+
+    try {
+      const recentTagsRows = db
+        .prepare("SELECT content FROM posts WHERE content LIKE '%#%' ORDER BY rowid DESC LIMIT 60")
+        .all() as Array<{ content: string }>;
+      const tagFreq = new Map<string, number>();
+      for (const r of recentTagsRows) {
+        const matches = r.content.match(/#[\p{L}\p{N}_]+/gu) || [];
+        for (const t of matches) {
+          tagFreq.set(t, (tagFreq.get(t) || 0) + 1);
+        }
+      }
+      Array.from(tagFreq.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .forEach(([tag, cnt], idx) => {
+          addItem(tag, 'hashtag', `${cnt} منشور متداول`, idx < 2);
+        });
+    } catch {
+      // ignore
+    }
+
+    try {
+      const topVideos = db
+        .prepare('SELECT title, audio_title, views_count FROM short_videos ORDER BY views_count DESC LIMIT 5')
+        .all() as Array<{ title: string; audio_title?: string | null; views_count: number }>;
+      for (const v of topVideos) {
+        const shortTitle = (v.title || '').split(/[#\n]/)[0].trim().slice(0, 34);
+        if (shortTitle) addItem(shortTitle, 'video', 'فيديو نبض رائج', items.length < 3);
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const userAudio = db
+        .prepare('SELECT title, kind FROM user_audio_tracks ORDER BY rowid DESC LIMIT 4')
+        .all() as Array<{ title: string; kind?: string | null }>;
+      for (const tr of userAudio) {
+        addItem(tr.title, 'music', tr.kind === 'voice' ? 'تسجيل صوتي' : 'موسيقى مرفوعة', false);
+      }
+      for (const tr of LICENSED_MUSIC_LIBRARY.slice(0, 4)) {
+        addItem(tr.title, 'music', tr.artist || 'LM Studio', false);
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      const topCreators = db
+        .prepare('SELECT display_name, username FROM users ORDER BY followers_count DESC LIMIT 4')
+        .all() as Array<{ display_name: string; username: string }>;
+      for (const u of topCreators) {
+        addItem(u.display_name, 'creator', `@${u.username}`, false);
+      }
+    } catch {
+      // ignore
+    }
+
+    res.json({ ok: true, trending: items.slice(0, 12) });
+  });
+
   router.get('/api/search', (req, res) => {
     const q = String(req.query.q || '').trim();
-    if (!q) return res.json({ ok: true, users: [], posts: [], videos: [], groups: [] });
+    if (!q) return res.json({ ok: true, users: [], posts: [], videos: [], groups: [], tracks: [], hashtags: [] });
 
-    const userIds = searchUserIdsFts(q, 12);
+    const normAr = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه')
+        .replace(/[\u064B-\u065F\u0670]/g, '');
+
+    const cleanQ = q.replace(/^[#@]+/, '').trim();
+    const like = `%${cleanQ || q}%`;
+    const normQuery = normAr(cleanQ || q);
+
+    let userIds = searchUserIdsFts(q, 12);
+    if (userIds.length < 5 && cleanQ) {
+      const fallbackUsers = (
+        db.prepare('SELECT id, display_name, display_name_en, username FROM users ORDER BY followers_count DESC LIMIT 80').all() as Array<{
+          id: string;
+          display_name: string;
+          display_name_en?: string | null;
+          username: string;
+        }>
+      )
+        .filter(
+          u =>
+            normAr(u.display_name).includes(normQuery) ||
+            normAr(u.display_name_en || '').includes(normQuery) ||
+            u.username.toLowerCase().includes(normQuery)
+        )
+        .map(u => u.id);
+      userIds = Array.from(new Set([...userIds, ...fallbackUsers])).slice(0, 12);
+    }
+
     const users = userIds.length
       ? (db
-          .prepare(`SELECT * FROM users WHERE id IN (${userIds.map(() => '?').join(',')}) ORDER BY followers_count DESC LIMIT 8`)
+          .prepare(`SELECT * FROM users WHERE id IN (${userIds.map(() => '?').join(',')}) ORDER BY followers_count DESC LIMIT 10`)
           .all(...userIds) as Array<Record<string, unknown>>).map(mapUserRow)
       : [];
 
-    const postIds = searchPostIdsFts(q, 24);
+    let postIds = searchPostIdsFts(q, 24);
+    if (postIds.length < 6 && normQuery) {
+      const recentPosts = (
+        db.prepare('SELECT id, content, music_title FROM posts ORDER BY rowid DESC LIMIT 120').all() as Array<{
+          id: string;
+          content: string;
+          music_title?: string | null;
+        }>
+      )
+        .filter(p => normAr(`${p.content} ${p.music_title || ''}`).includes(normQuery))
+        .map(p => p.id);
+      postIds = Array.from(new Set([...postIds, ...recentPosts])).slice(0, 24);
+    }
+
     const posts = postIds.length
       ? db
           .prepare(`
@@ -1040,7 +1161,22 @@ export function createAuthUsersRouter(): Router {
           .all(...postIds)
       : [];
 
-    const videoIds = searchVideoIdsFts(q, 24);
+    let videoIds = searchVideoIdsFts(q, 24);
+    if (videoIds.length < 6 && normQuery) {
+      const recentVids = (
+        db.prepare('SELECT id, title, description, tags, audio_title FROM short_videos ORDER BY views_count DESC LIMIT 80').all() as Array<{
+          id: string;
+          title: string;
+          description?: string | null;
+          tags?: string | null;
+          audio_title?: string | null;
+        }>
+      )
+        .filter(v => normAr(`${v.title} ${v.description || ''} ${v.tags || ''} ${v.audio_title || ''}`).includes(normQuery))
+        .map(v => v.id);
+      videoIds = Array.from(new Set([...videoIds, ...recentVids])).slice(0, 24);
+    }
+
     const videos = videoIds.length
       ? db
           .prepare(`
@@ -1052,12 +1188,96 @@ export function createAuthUsersRouter(): Router {
           .all(...videoIds)
       : [];
 
-    const like = `%${q}%`;
     const groups = db
       .prepare('SELECT * FROM conversations WHERE type != ? AND (LOWER(title) LIKE LOWER(?) OR LOWER(description) LIKE LOWER(?)) LIMIT 8')
       .all('dm', like, like);
 
-    res.json({ ok: true, users, posts, videos, groups });
+    const tracksMap = new Map<
+      string,
+      { id: string; title: string; artist?: string | null; mood: string; duration_sec: number; url: string }
+    >();
+    try {
+      const userAudioRows = db
+        .prepare(
+          `SELECT t.id, t.title, t.url, t.duration_sec, t.kind, u.display_name
+           FROM user_audio_tracks t LEFT JOIN users u ON t.user_id = u.id
+           ORDER BY t.rowid DESC LIMIT 120`
+        )
+        .all() as Array<{
+        id: string;
+        title: string;
+        url: string;
+        duration_sec?: number;
+        kind?: string;
+        display_name?: string | null;
+      }>;
+      for (const tr of userAudioRows) {
+        if (normAr(`${tr.title} ${tr.display_name || ''} ${tr.kind || ''}`).includes(normQuery)) {
+          tracksMap.set(tr.url, {
+            id: tr.id,
+            title: tr.title,
+            artist: tr.display_name || 'LM Audio',
+            mood: tr.kind === 'voice' ? 'صوتي' : 'مقطع مرفوع',
+            duration_sec: Number(tr.duration_sec || 15),
+            url: tr.url,
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+    for (const st of LICENSED_MUSIC_LIBRARY) {
+      if (normAr(`${st.title} ${st.artist || ''} ${st.mood || ''}`).includes(normQuery) && !tracksMap.has(st.url)) {
+        tracksMap.set(st.url, {
+          id: st.id,
+          title: st.title,
+          artist: st.artist || 'LM Studio',
+          mood: st.mood || 'موسيقى',
+          duration_sec: Number(st.durationSec || 15),
+          url: st.url,
+        });
+      }
+    }
+    for (const p of posts as Array<{ id?: string; music_url?: string | null; music_title?: string | null; display_name?: string }>) {
+      if (p.music_url && p.music_title && !tracksMap.has(p.music_url)) {
+        if (normAr(`${p.music_title} ${p.display_name || ''}`).includes(normQuery)) {
+          tracksMap.set(p.music_url, {
+            id: `post_aud_${p.id || p.music_url}`,
+            title: p.music_title,
+            artist: p.display_name || 'LM Community',
+            mood: 'من منشور',
+            duration_sec: 30,
+            url: p.music_url,
+          });
+        }
+      }
+    }
+    const tracks = Array.from(tracksMap.values()).slice(0, 12);
+
+    const hashtagsSet = new Set<string>();
+    for (const p of posts as Array<{ content?: string }>) {
+      for (const m of String(p.content || '').match(/#[\p{L}\p{N}_]+/gu) || []) {
+        hashtagsSet.add(m);
+      }
+    }
+    for (const v of videos as Array<{ tags?: string; title?: string }>) {
+      for (const m of `${v.tags || ''} ${v.title || ''}`.match(/#[\p{L}\p{N}_]+/gu) || []) {
+        hashtagsSet.add(m);
+      }
+    }
+    if (hashtagsSet.size === 0 && cleanQ) {
+      hashtagsSet.add(`#${cleanQ.replace(/\s+/g, '_')}`);
+    }
+
+    res.json({
+      ok: true,
+      users,
+      posts,
+      videos,
+      groups,
+      tracks,
+      hashtags: Array.from(hashtagsSet).slice(0, 10),
+    });
   });
 
   router.post('/api/push/subscribe', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {

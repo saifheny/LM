@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Heart, ImagePlus, Repeat2, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronLeft, ChevronRight, Download, Heart, ImagePlus, Repeat2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Lang, SocialPost, UserProfile } from '../../types';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { PhotoLens2026Icon } from '../shared/Icons2026Pro';
 import { resolveReaction } from '../shared/TelegramReactions';
 import { CloseOrbButton, PublishActionButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import { useBackLayer } from '../../context/LayoutContext';
-import { apiGet, apiPost } from '../../lib/api';
+import { apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { countTags, isVideoMediaUrl, QuotedPostCard } from './socialHelpers';
 
 interface LightboxState {
@@ -191,22 +193,42 @@ export const SocialQuoteComposerModal = React.memo(function SocialQuoteComposerM
   onQuotePublished: () => Promise<void>;
 }) {
   const [quoteDraft, setQuoteDraft] = useState('');
+  const [quoteMediaUrl, setQuoteMediaUrl] = useState<string | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [publishingQuote, setPublishingQuote] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   useBackLayer(Boolean(post), 'soc_quote', onClose);
 
   useEffect(() => {
     if (post) {
       setQuoteDraft('');
+      setQuoteMediaUrl(null);
       setPublishingQuote(false);
+      setUploadingMedia(false);
     }
   }, [post?.id]);
 
-  if (!post) return null;
+  if (!post || typeof document === 'undefined') return null;
+
+  async function handleAttachPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setUploadingMedia(true);
+    try {
+      const up = await apiUploadFile(f, 'post_image');
+      setQuoteMediaUrl(up.url);
+    } catch (err) {
+      onUploadError(err);
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
 
   async function publishQuotePost() {
-    if (!post || publishingQuote) return;
-    if (!quoteDraft.trim()) {
+    if (!post || publishingQuote || uploadingMedia) return;
+    if (!quoteDraft.trim() && !quoteMediaUrl) {
       await onRepost(post.id);
       onClose();
       return;
@@ -217,9 +239,11 @@ export const SocialQuoteComposerModal = React.memo(function SocialQuoteComposerM
       await apiPost('/api/posts', {
         userId: user.id,
         content: quoteDraft.trim(),
+        mediaUrls: quoteMediaUrl ? [quoteMediaUrl] : undefined,
         quotedPostId: post.id,
       });
       setQuoteDraft('');
+      setQuoteMediaUrl(null);
       onClose();
       await onQuotePublished();
     } catch (err) {
@@ -229,85 +253,164 @@ export const SocialQuoteComposerModal = React.memo(function SocialQuoteComposerM
     }
   }
 
-  return (
-    <StudioModalOverlay onClose={onClose}>
-      <div className="p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
+  return createPortal(
+    <div
+      dir={lang === 'en' ? 'ltr' : 'rtl'}
+      style={{ height: 'var(--lm-vv-h, 100dvh)' }}
+      className="fixed inset-0 z-[240] bg-[#0B0C10] text-white flex flex-col overflow-hidden"
+    >
+      <input ref={fileRef} type="file" accept="image/*" onChange={handleAttachPhoto} className="hidden" />
+
+      {/* Open Borderless Top Header */}
+      <header
+        style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
+        className="px-4 sm:px-6 pb-3 flex items-center justify-between gap-3 shrink-0"
+      >
+        <div className="flex items-center gap-2.5">
+          <CloseOrbButton onClick={onClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
+          <span className="text-sm font-bold text-white flex items-center gap-2">
             <Repeat2 className="w-4 h-4 text-[#25F4EE]" />
-            <span>{lang === 'en' ? 'Repost or Quote' : 'إعادة النشر أو الاقتباس'}</span>
-          </div>
-          <CloseOrbButton onClick={onClose} />
-        </div>
-
-        <button
-          type="button"
-          onClick={async () => {
-            await onRepost(post.id);
-            onClose();
-          }}
-          className={`w-full py-2.5 px-4 rounded-2xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-            post.repostedByMe
-              ? 'bg-[#25F4EE]/15 border-[#25F4EE]/40 text-[#25F4EE]'
-              : 'bg-white/[0.06] border-white/[0.1] text-white hover:bg-white/[0.12]'
-          }`}
-        >
-          <Repeat2 className="w-4 h-4" />
-          <span>
-            {post.repostedByMe
-              ? lang === 'en'
-                ? 'Undo repost'
-                : 'إلغاء إعادة النشر'
-              : lang === 'en'
-                ? 'Repost now to followers'
-                : 'إعادة نشر مباشر للمتابعين'}
+            <span>{lang === 'en' ? 'Repost & Quote Studio' : 'إعادة النشر والاقتباس'}</span>
           </span>
-        </button>
-
-        <div className="space-y-2">
-          <textarea
-            rows={3}
-            value={quoteDraft}
-            onChange={e => setQuoteDraft(e.target.value)}
-            placeholder={lang === 'en' ? 'Add a comment to quote this post...' : 'أضف تعليقك لاقتباس هذا المنشور...'}
-            className="w-full rounded-2xl bg-[#111116] border border-white/[0.12] p-3 text-sm text-white placeholder-[#7A7A85] outline-none resize-none"
-          />
-          {countTags(quoteDraft) > 5 && (
-            <div className="text-[11px] font-semibold text-[#FE2C55]">الحد الأقصى هو 5 هاشتاجات فقط.</div>
-          )}
         </div>
 
-        <QuotedPostCard
-          quoted={{
-            id: post.id,
-            userId: post.userId,
-            displayName: post.displayName,
-            username: post.username,
-            avatarInitials: post.avatarInitials,
-            avatarUrl: post.avatarUrl,
-            verified: post.verified,
-            content: post.content,
-            mediaUrl: post.mediaUrl,
-            mediaUrls: post.mediaUrls,
-            musicUrl: post.musicUrl,
-            musicTitle: post.musicTitle,
-            musicTranscript: post.musicTranscript,
-            createdAt: post.createdAt,
-          }}
-          lang={lang}
+        <PublishActionButton
+          type="button"
+          disabled={publishingQuote || uploadingMedia || countTags(quoteDraft) > 5}
+          loading={publishingQuote}
+          label={
+            quoteDraft.trim() || quoteMediaUrl
+              ? lang === 'en'
+                ? 'Publish Quote'
+                : 'نشر الاقتباس'
+              : lang === 'en'
+                ? 'Repost'
+                : 'إعادة نشر'
+          }
+          onClick={publishQuotePost}
         />
+      </header>
 
-        <div className="flex justify-end pt-1">
-          <PublishActionButton
+      {/* Containerless Full-Page Stage (ZERO Boxed Containers!) */}
+      <div
+        style={{ paddingBottom: 'max(28px, env(safe-area-inset-bottom))' }}
+        className="flex-1 overflow-y-auto px-4 sm:px-6 pt-2 max-w-[660px] w-full mx-auto space-y-5"
+      >
+        {/* Instant One-Tap Direct Repost Action (Open Borderless) */}
+        <div className="pb-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <button
             type="button"
-            disabled={publishingQuote || countTags(quoteDraft) > 5}
-            loading={publishingQuote}
-            label={quoteDraft.trim() ? (lang === 'en' ? 'Publish Quote' : 'نشر الاقتباس') : lang === 'en' ? 'Repost' : 'إعادة نشر'}
-            onClick={publishQuotePost}
-          />
+            onClick={async () => {
+              await onRepost(post.id);
+              onClose();
+            }}
+            className={`inline-flex items-center gap-2 text-sm font-bold cursor-pointer transition-colors ${
+              post.repostedByMe ? 'text-[#25F4EE]' : 'text-white hover:text-[#25F4EE]'
+            }`}
+          >
+            <Repeat2 className="w-5 h-5" />
+            <span>
+              {post.repostedByMe
+                ? lang === 'en'
+                  ? 'Undo direct repost'
+                  : 'إلغاء إعادة النشر المباشرة'
+                : lang === 'en'
+                  ? 'Repost directly to your followers'
+                  : 'إعادة نشر مباشرة لمتابعيك'}
+            </span>
+          </button>
+
+          <span className="text-[11px] font-mono-num text-[#7A7A85]">{post.sharesCount || 0}</span>
+        </div>
+
+        {/* Author + Open Borderless Quote Textarea */}
+        <div className="flex items-start gap-3">
+          <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={42} />
+          <div className="flex-1 min-w-0 space-y-3">
+            <div className="text-sm font-bold text-white flex items-center gap-1.5">
+              <span>{user.displayName}</span>
+              {user.verified && <VerifiedIcon />}
+            </div>
+
+            <textarea
+              autoFocus
+              rows={4}
+              value={quoteDraft}
+              onChange={e => setQuoteDraft(e.target.value)}
+              placeholder={lang === 'en' ? 'Add your thoughts, @mentions or #hashtags...' : 'أضف تعليقك أو رأيك لاقتباس هذا المنشور...'}
+              className="w-full bg-transparent text-[16px] leading-relaxed text-white placeholder-[#686A75] outline-none resize-none"
+            />
+
+            {countTags(quoteDraft) > 5 && (
+              <div className="text-xs font-semibold text-[#FE2C55]">الحد الأقصى هو 5 هاشتاجات فقط.</div>
+            )}
+
+            {quoteMediaUrl && (
+              <div className="relative w-fit max-w-full">
+                <img src={quoteMediaUrl} alt="" className="max-h-60 rounded-2xl object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setQuoteMediaUrl(null)}
+                  className="absolute top-2 end-2 w-7 h-7 rounded-full bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Open Floating Toolbar (Quick Photo + Instant Mood Chips) */}
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+              <button
+                type="button"
+                disabled={uploadingMedia}
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4D4D8] hover:text-[#25F4EE] cursor-pointer"
+              >
+                <PhotoLens2026Icon active className="w-5 h-5" />
+                <span>{uploadingMedia ? (lang === 'en' ? 'Uploading...' : 'جارٍ الرفع...') : lang === 'en' ? 'Add Photo' : 'إرفاق صورة'}</span>
+              </button>
+
+              <div className="flex items-center gap-3 text-xs text-[#8E8E93]">
+                {['#LM', '#رأي', '#متداول'].map(tag => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setQuoteDraft(prev => (prev.trim() ? `${prev.trim()} ${tag} ` : `${tag} `))}
+                    className="hover:text-[#25F4EE] cursor-pointer transition-colors"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Containerless Original Quoted Post (Vertical Accent Hairline ONLY — Zero Boxes!) */}
+            <div className="pt-2">
+              <QuotedPostCard
+                quoted={{
+                  id: post.id,
+                  userId: post.userId,
+                  displayName: post.displayName,
+                  username: post.username,
+                  avatarInitials: post.avatarInitials,
+                  avatarUrl: post.avatarUrl,
+                  verified: post.verified,
+                  content: post.content,
+                  mediaUrl: post.mediaUrl,
+                  mediaUrls: post.mediaUrls,
+                  musicUrl: post.musicUrl,
+                  musicTitle: post.musicTitle,
+                  musicTranscript: post.musicTranscript,
+                  createdAt: post.createdAt,
+                }}
+                lang={lang}
+              />
+            </div>
+          </div>
         </div>
       </div>
-    </StudioModalOverlay>
+    </div>,
+    document.body
   );
 });
 

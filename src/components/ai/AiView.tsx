@@ -717,6 +717,32 @@ export function AiView({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [turns.length, loading]);
 
+  // Accept prompt prefill from Smart Search ("Ask LM AI")
+  useEffect(() => {
+    try {
+      const pending = localStorage.getItem('lm_ai_prefill_prompt');
+      if (pending) {
+        localStorage.removeItem('lm_ai_prefill_prompt');
+        setPrompt(pending);
+      }
+    } catch {
+      // ignore
+    }
+    const onAiAsk = (ev: Event) => {
+      const q = (ev as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (q) {
+        try {
+          localStorage.removeItem('lm_ai_prefill_prompt');
+        } catch {
+          // ignore
+        }
+        setPrompt(q);
+      }
+    };
+    window.addEventListener('lm:ai-ask', onAiAsk);
+    return () => window.removeEventListener('lm:ai-ask', onAiAsk);
+  }, []);
+
   const activeCompany = AI_COMPANIES.find(c => c.id === selectedCompanyId) || AI_COMPANIES[0];
   const activeCompanyModels = liveModelsByCompany[activeCompany.id] || activeCompany.models;
   const activeModel = activeCompanyModels.find(m => m.id === selectedModelId) || activeCompanyModels[0] || activeCompany.models[0];

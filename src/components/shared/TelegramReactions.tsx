@@ -507,7 +507,7 @@ export function TelegramReactionStrip({
 
       <div
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-        className="flex items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-32px)] sm:max-w-none overflow-x-auto [&::-webkit-scrollbar]:hidden pt-4 -mt-3 pb-1 px-1.5 touch-pan-x"
+        className="flex items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-32px)] sm:max-w-none overflow-x-auto [&::-webkit-scrollbar]:hidden pt-4 -mt-3 pb-1 px-1.5 touch-none"
       >
         {CORE_PICKER_REACTIONS.map((r, idx) => {
           const isLifted = focusedId === r.id;
@@ -636,12 +636,11 @@ export function FacebookReactionButton({
     };
   }, [dockOpen]);
 
-  // Press-hold-drag-and-release gesture tracking across the whole strip
+  // Press-hold-drag-and-release gesture tracking across the whole strip (pointer + non-passive touch for mobile Safari/Chrome!)
   useEffect(() => {
     if (!dockOpen) return;
-    const onMove = (ev: PointerEvent) => {
-      if (!longPressedRef.current && ev.pointerType !== 'touch') return;
-      const hit = hitTestReactionFromPoint(stripRef.current, ev.clientX, ev.clientY);
+    const updateHit = (clientX: number, clientY: number) => {
+      const hit = hitTestReactionFromPoint(stripRef.current, clientX, clientY);
       if (hit !== dragHoverRef.current) {
         dragHoverRef.current = hit;
         setDragHoverId(hit);
@@ -653,6 +652,15 @@ export function FacebookReactionButton({
           }
         }
       }
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!longPressedRef.current && ev.pointerType !== 'touch') return;
+      updateHit(ev.clientX, ev.clientY);
+    };
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!longPressedRef.current || ev.touches.length === 0) return;
+      ev.preventDefault();
+      updateHit(ev.touches[0].clientX, ev.touches[0].clientY);
     };
     const onUp = () => {
       const picked = dragHoverRef.current;
@@ -667,11 +675,15 @@ export function FacebookReactionButton({
       }
     };
     window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('touchend', onUp, true);
     window.addEventListener('pointercancel', onUp, true);
     return () => {
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('touchend', onUp, true);
       window.removeEventListener('pointercancel', onUp, true);
     };
   }, [dockOpen, myReaction, onReact]);
@@ -793,7 +805,7 @@ export function FacebookReactionButton({
           onPointerUp={cancelHold}
           onPointerCancel={cancelHold}
           onClick={handleQuickTap}
-          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', touchAction: dockOpen ? 'none' : 'manipulation' }}
           className={`relative inline-flex items-center gap-2 py-1.5 min-h-[36px] text-[13px] transition-colors cursor-pointer select-none ${
             activeDef ? 'text-white font-semibold' : 'text-[#A6A7B2] hover:text-white'
           }`}

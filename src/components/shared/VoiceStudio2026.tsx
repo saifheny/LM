@@ -57,6 +57,7 @@ export function SmartVoicePill({
   recordId,
   table,
   title,
+  onTitleClick,
   onPlayActive,
   compact = false,
 }: {
@@ -66,6 +67,7 @@ export function SmartVoicePill({
   recordId?: string;
   table?: 'messages' | 'post_comments' | 'video_comments' | 'ai_messages';
   title?: string | null;
+  onTitleClick?: () => void;
   onPlayActive?: (el: HTMLAudioElement) => void;
   isMine?: boolean;
   compact?: boolean;
@@ -352,10 +354,24 @@ export function SmartVoicePill({
       />
 
       {title && (
-        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#D4D4D8] truncate px-0.5">
-          <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
-          <span className="truncate">{title}</span>
-        </div>
+        onTitleClick ? (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              onTitleClick();
+            }}
+            className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#D4D4D8] hover:text-[#25F4EE] truncate px-0.5 cursor-pointer transition-colors"
+          >
+            <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
+            <span className="truncate underline decoration-white/25 underline-offset-2">{title}</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#D4D4D8] truncate px-0.5">
+            <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
+            <span className="truncate">{title}</span>
+          </div>
+        )
       )}
 
       <div className="space-y-1">

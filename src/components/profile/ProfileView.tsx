@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowUp,
   Bookmark,
   Check,
   Globe,
@@ -101,7 +102,9 @@ export function ProfileView({
   const [loading, setLoading] = useState(true);
   const [qrOpen, setQrOpen] = useState(false);
   const [stickyHeaderVisible, setStickyHeaderVisible] = useState(false);
+  const [tabsFloating, setTabsFloating] = useState(false);
   const coverSentinelRef = useRef<HTMLDivElement | null>(null);
+  const tabsSentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Interactive Followers / Following Directory Sheet
   const [peopleSheet, setPeopleSheet] = useState<'followers' | 'following' | null>(null);
@@ -193,9 +196,21 @@ export function ProfileView({
   useEffect(() => {
     setPeopleSheet(null);
     setStickyHeaderVisible(false);
+    setTabsFloating(false);
     setProfileUser(null);
     setTab('posts');
     loadProfile();
+  }, [loadProfile]);
+
+  useEffect(() => {
+    const onPullRefresh = (ev: Event) => {
+      const targetTab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
+      if (targetTab === 'profile') {
+        void loadProfile();
+      }
+    };
+    window.addEventListener('lm:pull-refresh', onPullRefresh);
+    return () => window.removeEventListener('lm:pull-refresh', onPullRefresh);
   }, [loadProfile]);
 
   useEffect(() => {
@@ -210,6 +225,30 @@ export function ProfileView({
     obs.observe(el);
     return () => obs.disconnect();
   }, [profileUser?.id]);
+
+  useEffect(() => {
+    const el = tabsSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (!entry) return;
+        setTabsFloating(!entry.isIntersecting && entry.boundingClientRect.top < 40);
+      },
+      { threshold: 0 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [profileUser?.id]);
+
+  function scrollToProfileTop() {
+    const scroller = tabsSentinelRef.current?.closest('main') as HTMLElement | null;
+    if (scroller) {
+      scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
 
   async function togglePinPost(postId: string) {
     if (!isMe || !profileUser) return;
@@ -565,10 +604,114 @@ export function ProfileView({
       : `https://${profileUser.website}`
     : '';
 
+  const profileTabItems: Array<{
+    id: 'posts' | 'videos' | 'media' | 'likes' | 'saved';
+    label: string;
+    shortLabel: string;
+    indicatorClass: string;
+    renderIcon: (active: boolean) => React.ReactNode;
+  }> = [
+    {
+      id: 'posts',
+      label: lang === 'ar' ? `المنشورات (${posts.length})` : `Posts (${posts.length})`,
+      shortLabel: lang === 'ar' ? 'المنشورات' : 'Posts',
+      indicatorClass: 'bg-[#FE2C55]',
+      renderIcon: active => <NavCommunityIcon active={active} className="w-5 h-5" />,
+    },
+    {
+      id: 'videos',
+      label: lang === 'ar' ? `نبض (${videos.length})` : `Pulse (${videos.length})`,
+      shortLabel: lang === 'ar' ? 'نبض' : 'Pulse',
+      indicatorClass: 'bg-[#25F4EE]',
+      renderIcon: active => <NavPulseIcon active={active} className="w-5 h-5" />,
+    },
+    {
+      id: 'media',
+      label: lang === 'ar' ? 'الوسائط' : 'Media',
+      shortLabel: lang === 'ar' ? 'الوسائط' : 'Media',
+      indicatorClass: 'bg-[#FBBF24]',
+      renderIcon: active => <Grid className={`w-4 h-4 ${active ? 'text-[#FBBF24]' : ''}`} />,
+    },
+    {
+      id: 'likes',
+      label: lang === 'ar' ? `الإعجابات (${likedPosts.length})` : `Likes (${likedPosts.length})`,
+      shortLabel: lang === 'ar' ? 'الإعجابات' : 'Likes',
+      indicatorClass: 'bg-[#FE2C55]',
+      renderIcon: active => <Heart className={`w-4 h-4 ${active ? 'text-[#FE2C55] fill-current' : ''}`} />,
+    },
+    ...(isMe
+      ? [
+          {
+            id: 'saved' as const,
+            label:
+              lang === 'ar'
+                ? `المحفوظات (${savedPosts.length + savedVideos.length})`
+                : `Saved (${savedPosts.length + savedVideos.length})`,
+            shortLabel: lang === 'ar' ? 'المحفوظات' : 'Saved',
+            indicatorClass: 'bg-[#34D399]',
+            renderIcon: (active: boolean) => (
+              <Bookmark className={`w-5 h-5 ${active ? 'text-[#FE2C55] fill-current' : ''}`} />
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  function renderProfileTabButtons(floatingMode: boolean) {
+    return profileTabItems.map(item => {
+      const active = tab === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => {
+            setTab(item.id);
+            if (floatingMode) {
+              scrollToProfileTop();
+            }
+          }}
+          className={`${
+            floatingMode ? 'pb-2 text-[12.5px]' : 'pb-3 text-[13px]'
+          } font-semibold flex items-center gap-1.5 cursor-pointer transition-colors relative shrink-0 ${
+            active ? 'text-white' : 'text-[#A1A1AA] hover:text-white'
+          }`}
+        >
+          {item.renderIcon(active)}
+          <span>{floatingMode ? item.shortLabel : item.label}</span>
+          {active && (
+            <span className={`absolute bottom-0 inset-x-0 h-[2.5px] rounded-full ${item.indicatorClass}`} />
+          )}
+        </button>
+      );
+    });
+  }
+
   return (
-    <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5] relative">
-      {/* Floating Scroll-Reveal Profile Pill (Zero Solid Top Bar!) */}
-      {stickyHeaderVisible && (
+    <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5] relative overflow-x-clip">
+      {/* Containerless Floating Top Tabs Strip when scrolled past inline tabs — click any tab to switch & return to top */}
+      {tabsFloating && (
+        <div
+          style={{ paddingTop: 'max(10px, env(safe-area-inset-top))' }}
+          className="fixed top-0 inset-x-0 md:ps-[76px] z-40 px-3 sm:px-6 pb-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent pointer-events-none"
+        >
+          <div className="pointer-events-auto max-w-[700px] mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+              {renderProfileTabButtons(true)}
+            </div>
+            <button
+              type="button"
+              onClick={scrollToProfileTop}
+              aria-label={lang === 'en' ? 'Back to top' : 'العودة للأعلى'}
+              className="shrink-0 w-8 h-8 flex items-center justify-center text-white/80 hover:text-white cursor-pointer"
+            >
+              <ArrowUp className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Scroll-Reveal Profile Pill (visible past cover before reaching tabs) */}
+      {stickyHeaderVisible && !tabsFloating && (
         <div
           style={{ top: 'max(10px, env(safe-area-inset-top))' }}
           className="sticky z-30 px-3 sm:px-6 pointer-events-none"
@@ -608,7 +751,7 @@ export function ProfileView({
 
       <div className="max-w-[720px] mx-auto pb-28">
         {/* 2026 BORDERLESS FULL-BLEED COVER (ZERO Outer Container Box!) */}
-        <div ref={coverSentinelRef} className="relative h-44 sm:h-56 w-full overflow-hidden bg-[#0E0E12]">
+        <div ref={coverSentinelRef} className="relative h-44 sm:h-56 w-full overflow-hidden bg-black">
           {profileUser.coverUrl ? (
             profileUser.coverUrl.startsWith('grad:') ? (
               <div className="w-full h-full" style={{ background: profileUser.coverUrl.slice(5) }} />
@@ -863,82 +1006,11 @@ export function ProfileView({
           </div>
 
           {/* BORDERLESS FLOATING UNDERLINE TABS */}
-          <div className="pt-2 border-b border-white/[0.08] flex items-center gap-7 overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setTab('posts')}
-              className={`pb-3 text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-colors relative shrink-0 ${
-                tab === 'posts' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
-              }`}
-            >
-              <NavCommunityIcon active={tab === 'posts'} className="w-5 h-5" />
-              <span>{lang === 'ar' ? `المنشورات (${posts.length})` : `Posts (${posts.length})`}</span>
-              {tab === 'posts' && (
-                <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#FE2C55]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('videos')}
-              className={`pb-3 text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-colors relative shrink-0 ${
-                tab === 'videos' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
-              }`}
-            >
-              <NavPulseIcon active={tab === 'videos'} className="w-5 h-5" />
-              <span>{lang === 'ar' ? `نبض (${videos.length})` : `Pulse (${videos.length})`}</span>
-              {tab === 'videos' && (
-                <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#25F4EE]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('media')}
-              className={`pb-3 text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-colors relative shrink-0 ${
-                tab === 'media' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
-              }`}
-            >
-              <Grid className={`w-4 h-4 ${tab === 'media' ? 'text-[#FBBF24]' : ''}`} />
-              <span>{lang === 'ar' ? 'الوسائط' : 'Media'}</span>
-              {tab === 'media' && (
-                <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#FBBF24]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTab('likes')}
-              className={`pb-3 text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-colors relative shrink-0 ${
-                tab === 'likes' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
-              }`}
-            >
-              <Heart className={`w-4 h-4 ${tab === 'likes' ? 'text-[#FE2C55] fill-current' : ''}`} />
-              <span>{lang === 'ar' ? `الإعجابات (${likedPosts.length})` : `Likes (${likedPosts.length})`}</span>
-              {tab === 'likes' && (
-                <span className="absolute bottom-0 inset-x-0 h-[2.5px] rounded-full bg-[#FE2C55]" />
-              )}
-            </button>
-
-            {isMe && (
-              <button
-                type="button"
-                onClick={() => setTab('saved')}
-                className={`pb-3 text-[13px] font-semibold flex items-center gap-2 cursor-pointer transition-colors relative shrink-0 ${
-                  tab === 'saved' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
-                }`}
-              >
-                <Bookmark className={`w-5 h-5 ${tab === 'saved' ? 'text-[#FE2C55] fill-current' : ''}`} />
-                <span>
-                  {lang === 'ar'
-                    ? `المحفوظات (${savedPosts.length + savedVideos.length})`
-                    : `Saved (${savedPosts.length + savedVideos.length})`}
-                </span>
-                {tab === 'saved' && (
-                  <span className="absolute bottom-0 inset-x-0 h-[2px] rounded-full bg-gradient-to-r from-[#34D399] to-[#10B981]" />
-                )}
-              </button>
-            )}
+          <div
+            ref={tabsSentinelRef}
+            className="pt-2 border-b border-white/[0.08] flex items-center gap-7 overflow-x-auto no-scrollbar"
+          >
+            {renderProfileTabButtons(false)}
           </div>
 
         {/* Content Area — Completely Open Borderless Feed (ZERO Card Boxes!) */}

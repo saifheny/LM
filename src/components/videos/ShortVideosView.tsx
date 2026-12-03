@@ -20,6 +20,7 @@ import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
 import { MusicDisc2026Icon, PulsePlayGlyph } from '../shared/Icons2026Pro';
 import { ActionMenuOrb } from '../shared/ActionOrb2026';
+import { PullRefreshBlack2026, usePullRefreshTouch } from '../shared/PullRefreshBlack2026';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { useLayout } from '../../context/LayoutContext';
 import { api, apiGet, apiPost } from '../../lib/api';
@@ -519,12 +520,18 @@ export function ShortVideosView({
   }, []);
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const pulsePull = usePullRefreshTouch<HTMLDivElement>({
+    enabled: activeIndex === 0,
+    onRefresh: loadVideos,
+  });
 
   return (
     <div
       onWheel={handleSingleVideoWheel}
+      {...pulsePull.touchHandlers}
       className="w-full h-full bg-black relative overflow-hidden flex items-center justify-center"
     >
+      <PullRefreshBlack2026 pullDistance={pulsePull.pullDistance} refreshing={pulsePull.refreshing} />
       <div className="relative w-full h-full max-w-[500px] mx-auto bg-black overflow-hidden">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/70 via-black/30 to-transparent z-20" />
         {/* Centered Top Tabs */}
@@ -857,17 +864,17 @@ export function ShortVideosView({
                           : 'bottom-[calc(118px+env(safe-area-inset-bottom))]'
                       }`}
                     >
-                      <div className="relative mb-1">
-                        <button
-                          type="button"
-                          onClick={() => onOpenProfile?.(v.userId)}
-                          title={formatShortDisplayName(v.displayName)}
-                          className="block rounded-full cursor-pointer"
-                        >
-                          <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
-                        </button>
+                      {!v.isFollowingAuthor && v.userId !== user.id && (
+                        <div className="relative mb-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenProfile?.(v.userId)}
+                            title={formatShortDisplayName(v.displayName)}
+                            className="block rounded-full cursor-pointer"
+                          >
+                            <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
+                          </button>
 
-                        {v.userId !== user.id && !v.isFollowingAuthor && (
                           <button
                             type="button"
                             onClick={() => followCreator(v.userId)}
@@ -876,8 +883,20 @@ export function ShortVideosView({
                           >
                             <Plus className="w-3 h-3" strokeWidth={3} />
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
+                      {v.userId === user.id && (
+                        <div className="relative mb-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenProfile?.(v.userId)}
+                            title={formatShortDisplayName(v.displayName)}
+                            className="block rounded-full cursor-pointer"
+                          >
+                            <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
+                          </button>
+                        </div>
+                      )}
 
                       <button
                         type="button"
@@ -948,9 +967,9 @@ export function ShortVideosView({
                             onClick={() => setBottomDockHidden(false)}
                             aria-label="إظهار الشريط السفلي"
                             title="الشريط السفلي"
-                            className="md:hidden absolute end-full me-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/40 backdrop-blur-xl border border-white/[0.16] text-white/90 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-all shadow-md"
+                            className="md:hidden absolute end-full me-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-transparent text-white/75 hover:text-white flex items-center justify-center cursor-pointer drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]"
                           >
-                            <LayoutGrid className="w-[16px] h-[16px]" strokeWidth={1.9} />
+                            <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={1.9} />
                           </button>
                         )}
                         <button

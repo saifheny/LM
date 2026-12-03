@@ -27,12 +27,13 @@ import {
   Contrast,
   Sparkles,
   ArrowUp,
-  RotateCw,
 } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from '../../types';
 import { LmBrandMark, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import { ScenicThemeToggle } from '../shared/ScenicThemeToggle';
+import { PullRefreshBlack2026 } from '../shared/PullRefreshBlack2026';
+import { SmartSearchStudio2026 } from '../shared/SmartSearchStudio2026';
 import {
   NavCommunityIcon,
   NavPulseIcon,
@@ -63,6 +64,11 @@ interface AppShellProps {
   onShareApp?: () => void;
   onLogout: () => void;
   scrollResetKey?: string;
+  onOpenPostFromSearch?: (postId: string) => void;
+  onOpenVideoFromSearch?: (videoId: string) => void;
+  onOpenHashtagFromSearch?: (tag: string) => void;
+  onOpenAiFromSearch?: (promptText: string) => void;
+  onUseMusicFromSearch?: (music: { url: string; title: string }) => void;
   children: React.ReactNode;
 }
 
@@ -292,6 +298,11 @@ export function AppShell({
   onShareApp,
   onLogout,
   scrollResetKey,
+  onOpenPostFromSearch,
+  onOpenVideoFromSearch,
+  onOpenHashtagFromSearch,
+  onOpenAiFromSearch,
+  onUseMusicFromSearch,
   children,
 }: AppShellProps) {
   const {
@@ -341,8 +352,6 @@ export function AppShell({
   const [accountOpen, setAccountOpen] = useState(false);
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchVisiblePosts, setSearchVisiblePosts] = useState(6);
-  const [searchVisibleVideos, setSearchVisibleVideos] = useState(6);
   const [installPromptEvt, setInstallPromptEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
   const [trustedDevices, setTrustedDevices] = useState<
     Array<{ deviceId: string; deviceName: string; screenInfo: string; lastIp: string; isCurrent: boolean; lastSeenAt: string }>
@@ -444,13 +453,6 @@ export function AppShell({
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, []);
-  const [searchQ, setSearchQ] = useState('');
-  const [searchRes, setSearchRes] = useState<{
-    users: UserProfile[];
-    posts: Array<Record<string, unknown>>;
-    videos: Array<Record<string, unknown>>;
-    groups: Array<Record<string, unknown>>;
-  } | null>(null);
 
   const mainRef = useRef<HTMLElement | null>(null);
   const lastScrollTopRef = useRef(0);
@@ -460,7 +462,7 @@ export function AppShell({
   useEffect(() => {
     setComposerFocused(false);
     setMobileNavExpanded(false);
-    setBottomDockHidden(false);
+    setBottomDockHidden(activeTab === 'videos');
   }, [activeTab, setComposerFocused, setMobileNavExpanded, setBottomDockHidden]);
 
   useLayoutEffect(() => {
@@ -470,9 +472,14 @@ export function AppShell({
   }, [activeTab, scrollResetKey]);
 
   useBackLayer(accountOpen, 'shell_account', () => setAccountOpen(false));
-  useBackLayer(searchOpen, 'shell_search', () => setSearchOpen(false));
   useBackLayer(notifsOpen, 'shell_notifs', () => setNotifsOpen(false));
   useRelativeTimeTick(30_000);
+
+  useEffect(() => {
+    const onOpenSearch = () => setSearchOpen(true);
+    window.addEventListener('lm:open-smart-search', onOpenSearch);
+    return () => window.removeEventListener('lm:open-smart-search', onOpenSearch);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -489,22 +496,6 @@ export function AppShell({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  useEffect(() => {
-    if (!searchOpen) return;
-    const t = setTimeout(() => {
-      apiGet<{
-        ok: boolean;
-        users: UserProfile[];
-        posts: Array<Record<string, unknown>>;
-        videos: Array<Record<string, unknown>>;
-        groups: Array<Record<string, unknown>>;
-      }>(`/api/search?q=${encodeURIComponent(searchQ)}`)
-        .then(d => setSearchRes(d))
-        .catch(() => {});
-    }, 150);
-    return () => clearTimeout(t);
-  }, [searchQ, searchOpen]);
 
   function handleMainScroll(e: React.UIEvent<HTMLElement>) {
     const top = e.currentTarget.scrollTop;
@@ -529,7 +520,7 @@ export function AppShell({
 
     // Reveal bottom bar INSTANTLY on gentle upward scroll (>= 10px cumulative), hide cleanly on downward scroll (>= 30px)
     // Only auto-hide on scrollable feed tabs (social/profile/settings), never lock out Live/Chat/AI
-    if (activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai' || activeTab === 'videos') {
+    if (activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai') {
       if (bottomDockHidden) setBottomDockHidden(false);
       return;
     }
@@ -798,17 +789,8 @@ export function AppShell({
             : 'overflow-y-auto pb-[calc(96px+env(safe-area-inset-bottom))] md:pb-24'
         }`}
       >
-        {(pullDistance > 8 || pullRefreshing) && !isFullHeightViewport && (
-          <div
-            style={{
-              transform: `translate3d(-50%, ${Math.max(8, pullDistance - 24)}px, 0)`,
-              opacity: Math.min(1, pullDistance / 36),
-            }}
-            className="pointer-events-none fixed top-2 left-1/2 z-50 px-3 py-1.5 rounded-full bg-[#191922]/95 border border-white/[0.14] text-white shadow-xl flex items-center gap-2 text-xs font-semibold"
-          >
-            <RotateCw className={`w-3.5 h-3.5 text-[#25F4EE] ${pullRefreshing ? 'animate-spin' : ''}`} />
-            <span>{pullRefreshing ? (lang === 'en' ? 'Refreshing...' : 'جارٍ التحديث...') : pullDistance >= 46 ? (lang === 'en' ? 'Release to refresh' : 'اترك للتحديث') : (lang === 'en' ? 'Pull to refresh' : 'اسحب للتحديث')}</span>
-          </div>
+        {!isFullHeightViewport && (
+          <PullRefreshBlack2026 pullDistance={pullDistance} refreshing={pullRefreshing} />
         )}
         {children}
       </main>
@@ -879,7 +861,7 @@ export function AppShell({
                     : 'bg-[#191B23]/92 border-white/[0.13]'
                 }`}
               >
-                {NAV_ITEMS.map(item => {
+                {NAV_ITEMS.filter(item => item.id !== 'live').map(item => {
                   const Icon = item.icon;
                   const active = activeTab === item.id && !accountOpen;
                   return (
@@ -1504,178 +1486,81 @@ export function AppShell({
         )}
       </AnimatePresence>
 
-      {/* Search Overlay (Desktop: Top Modal | Mobile: Smoothly Glides Down Above Virtual Keyboard!) */}
-      <AnimatePresence>
-        {searchOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setSearchOpen(false)}
-            style={{ paddingBottom: 'calc(max(12px, env(safe-area-inset-bottom) + 8px) + var(--lm-kb-offset, 0px))' }}
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex flex-col justify-end md:justify-start md:pt-16 md:pb-4 items-center px-3.5 md:px-4 transition-[padding] duration-150"
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -64, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 24, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-              onClick={e => e.stopPropagation()}
-              className="w-full max-w-[540px] flex flex-col-reverse md:flex-col gap-2"
-            >
-              <div className="bg-[#181920] border border-white/[0.12] focus-within:border-[#25F4EE]/45 rounded-full md:rounded-2xl px-4 py-2.5 md:py-3 flex items-center gap-3 shadow-2xl">
-                <Search className="w-4 h-4 text-[#8E8E93] shrink-0" />
-                <input
-                  autoFocus
-                  value={searchQ}
-                  onChange={e => setSearchQ(e.target.value)}
-                  placeholder={lang === 'ar' ? 'ابحث في LM أو اكتب أمراً سريعاً (⌘K)...' : 'Search LM or quick command (⌘K)...'}
-                  className="flex-1 bg-transparent text-sm text-white placeholder:text-[#8E8E93] outline-none"
-                />
-                <CloseOrbButton size="sm" onClick={() => setSearchOpen(false)} />
-              </div>
-
-              {!searchQ.trim() && (
-                <div className="rounded-2xl bg-[#131318]/96 border border-white/[0.1] p-2.5 flex flex-wrap items-center gap-1.5 shadow-xl">
-                  {[
-                    { label: lang === 'en' ? 'Ask LM AI ✨' : 'اسأل LM AI ✨', act: () => onSelectTab('ai') },
-                    { label: lang === 'en' ? 'Feed' : 'المجتمع', act: () => onSelectTab('social') },
-                    { label: lang === 'en' ? 'Pulse' : 'نبض', act: () => onSelectTab('videos') },
-                    { label: lang === 'en' ? 'Chat' : 'الدردشة', act: () => onSelectTab('chat') },
-                    { label: lang === 'en' ? 'Live' : 'مباشر', act: () => onSelectTab('live') },
-                    {
-                      label: appTheme === 'oled' ? (lang === 'en' ? 'Switch Matte Dark' : 'تبديل: داكن مطفي') : (lang === 'en' ? 'Switch Pure OLED' : 'تبديل: أسود OLED'),
-                      act: () => setAppTheme(appTheme === 'oled' ? 'dark' : 'oled'),
-                      accent: true,
-                    },
-                  ].map((cmd, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        cmd.act();
-                        if (!cmd.accent) setSearchOpen(false);
-                      }}
-                      className={`px-3 py-1.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        cmd.accent
-                          ? 'bg-[#25F4EE]/15 text-[#25F4EE] border border-[#25F4EE]/35 hover:bg-[#25F4EE]/25'
-                          : 'bg-white/[0.06] text-[#E4E4E7] hover:bg-white/[0.12]'
-                      }`}
-                    >
-                      {cmd.accent && <Sparkles className="w-3 h-3" />}
-                      <span>{cmd.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {(searchRes?.users?.length || searchRes?.posts?.length || searchRes?.videos?.length || searchRes?.groups?.length) ? (
-                <div className="bg-[#131318] border border-white/[0.12] rounded-2xl overflow-hidden text-start max-h-[44vh] md:max-h-[60vh] overflow-y-auto divide-y divide-white/[0.08] shadow-2xl">
-                  {searchRes?.users && searchRes.users.length > 0 && (
-                    <div className="py-2">
-                      {searchRes.users.map(u => (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => {
-                            onOpenProfile(u.id);
-                            setSearchOpen(false);
-                          }}
-                          className="w-full px-4 py-2 flex items-center gap-3 hover:bg-white/[0.04] cursor-pointer text-start"
-                        >
-                          <UserAvatar initials={u.avatarInitials} avatarUrl={u.avatarUrl} size={32} />
-                          <div>
-                            <div className="text-xs font-semibold text-white">{u.displayName}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {searchRes?.posts && searchRes.posts.length > 0 && (
-                    <div className="py-2">
-                      {searchRes.posts.slice(0, searchVisiblePosts).map(p => (
-                        <button
-                          key={String(p.id)}
-                          type="button"
-                          onClick={() => {
-                            onSelectTab('social');
-                            setSearchOpen(false);
-                          }}
-                          className="w-full px-4 py-2 hover:bg-white/[0.04] cursor-pointer text-start"
-                        >
-                          <div className="text-xs text-[#E4E4E7] line-clamp-1">{String(p.content)}</div>
-                        </button>
-                      ))}
-                      {searchRes.posts.length > searchVisiblePosts && (
-                        <button
-                          type="button"
-                          onClick={() => setSearchVisiblePosts(c => c + 6)}
-                          className="w-full px-4 py-2 text-start text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
-                        >
-                          عرض المزيد من المنشورات ({searchRes.posts.length - searchVisiblePosts})
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {searchRes?.groups && searchRes.groups.length > 0 && (
-                    <div className="py-2">
-                      {searchRes.groups.slice(0, 5).map(g => (
-                        <button
-                          key={String(g.id)}
-                          type="button"
-                          onClick={() => {
-                            try {
-                              localStorage.setItem('lm_chat_conv_id', String(g.id));
-                              localStorage.setItem('lm_chat_in_thread', '1');
-                            } catch {
-                              // ignore
-                            }
-                            onSelectTab('chat');
-                            setSearchOpen(false);
-                          }}
-                          className="w-full px-4 py-2 hover:bg-white/[0.04] cursor-pointer text-start flex items-center justify-between gap-2"
-                        >
-                          <div className="text-xs font-semibold text-white truncate">{String(g.title || '')}</div>
-                          <span className="text-[10.5px] text-[#25F4EE] shrink-0">دردشة</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {searchRes?.videos && searchRes.videos.length > 0 && (
-                    <div className="py-2">
-                      {searchRes.videos.slice(0, searchVisibleVideos).map(v => (
-                        <button
-                          key={String(v.id)}
-                          type="button"
-                          onClick={() => {
-                            onSelectTab('videos');
-                            setSearchOpen(false);
-                          }}
-                          className="w-full px-4 py-2 hover:bg-white/[0.04] cursor-pointer text-start"
-                        >
-                          <div className="text-xs text-[#E4E4E7] line-clamp-1">{String(v.title)}</div>
-                        </button>
-                      ))}
-                      {searchRes.videos.length > searchVisibleVideos && (
-                        <button
-                          type="button"
-                          onClick={() => setSearchVisibleVideos(c => c + 6)}
-                          className="w-full px-4 py-2 text-start text-[11.5px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
-                        >
-                          عرض المزيد من الفيديوهات ({searchRes.videos.length - searchVisibleVideos})
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <SmartSearchStudio2026
+        open={searchOpen}
+        lang={lang}
+        onClose={() => setSearchOpen(false)}
+        onOpenProfile={uid => {
+          onOpenProfile(uid);
+          setSearchOpen(false);
+        }}
+        onSelectPost={pid => {
+          if (onOpenPostFromSearch) {
+            onOpenPostFromSearch(pid);
+          } else {
+            onSelectTab('social');
+          }
+          setSearchOpen(false);
+        }}
+        onSelectVideo={vid => {
+          if (onOpenVideoFromSearch) {
+            onOpenVideoFromSearch(vid);
+          } else {
+            try {
+              localStorage.setItem('lm_pulse_focus_video', vid);
+            } catch {
+              // ignore
+            }
+            onSelectTab('videos');
+          }
+          setSearchOpen(false);
+        }}
+        onSelectHashtag={tag => {
+          if (onOpenHashtagFromSearch) {
+            onOpenHashtagFromSearch(tag);
+          } else {
+            onSelectTab('social');
+          }
+          setSearchOpen(false);
+        }}
+        onSelectGroup={gid => {
+          try {
+            localStorage.setItem('lm_chat_conv_id', gid);
+            localStorage.setItem('lm_chat_in_thread', '1');
+          } catch {
+            // ignore
+          }
+          onSelectTab('chat');
+          setSearchOpen(false);
+        }}
+        onAskAi={promptText => {
+          if (onOpenAiFromSearch) {
+            onOpenAiFromSearch(promptText);
+          } else {
+            try {
+              localStorage.setItem('lm_ai_prefill_prompt', promptText);
+            } catch {
+              // ignore
+            }
+            onSelectTab('ai');
+            window.dispatchEvent(new CustomEvent('lm:ai-ask', { detail: { prompt: promptText } }));
+          }
+          setSearchOpen(false);
+        }}
+        onUseMusic={music => {
+          if (onUseMusicFromSearch) {
+            onUseMusicFromSearch(music);
+          } else {
+            try {
+              localStorage.setItem('lm_pending_music_track', JSON.stringify(music));
+            } catch {
+              // ignore
+            }
+            onSelectTab('social');
+          }
+          setSearchOpen(false);
+        }}
+      />
       {/* Floating Simple Notifications Drawer */}
       {notifsOpen && (
         <div

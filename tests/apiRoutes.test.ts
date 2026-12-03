@@ -242,9 +242,26 @@ describe('HTTP API + Scoped WebSocket Integration Suite', () => {
     expect(page2.posts.every(p => !p1Ids.has(p.id))).toBe(true);
 
     const ftsRes = await fetch(`${baseUrl}/api/search?q=${encodeURIComponent(marker)}`);
-    const ftsBody = (await ftsRes.json()) as { ok: boolean; posts: Array<{ id: string; content: string }> };
+    const ftsBody = (await ftsRes.json()) as {
+      ok: boolean;
+      posts: Array<{ id: string; content: string }>;
+      tracks: Array<{ id: string }>;
+      hashtags: string[];
+    };
     expect(ftsBody.ok).toBe(true);
     expect(ftsBody.posts.some(p => p.content.includes(marker))).toBe(true);
+    expect(Array.isArray(ftsBody.tracks)).toBe(true);
+    expect(Array.isArray(ftsBody.hashtags)).toBe(true);
+
+    const trendingRes = await fetch(`${baseUrl}/api/search/trending`);
+    expect(trendingRes.status).toBe(200);
+    const trendingBody = (await trendingRes.json()) as {
+      ok: boolean;
+      trending: Array<{ query: string; kind: string }>;
+    };
+    expect(trendingBody.ok).toBe(true);
+    expect(Array.isArray(trendingBody.trending)).toBe(true);
+    expect(trendingBody.trending.length).toBeGreaterThan(0);
   });
 
   it('enforces AI session auth, E2EE public key registry, push subscriptions, and long-term agent memories', async () => {

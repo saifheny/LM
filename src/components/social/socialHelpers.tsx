@@ -62,8 +62,8 @@ export const QuotedPostCard = React.memo(function QuotedPostCard({
         e.stopPropagation();
         onOpenProfile?.(quoted.userId);
       }}
-      className={`rounded-2xl border border-white/[0.1] hover:border-white/[0.22] p-3 space-y-2 cursor-pointer transition-colors ${
-        depth === 0 ? 'mt-3 bg-[#111116]' : 'mt-2 bg-[#0B0C11]'
+      className={`border-s-2 border-white/[0.2] ps-3.5 py-0.5 space-y-2 cursor-pointer transition-colors ${
+        depth === 0 ? 'mt-3' : 'mt-2'
       }`}
     >
       <div className="flex items-center gap-2 text-xs min-w-0">

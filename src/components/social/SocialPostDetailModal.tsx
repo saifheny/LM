@@ -165,6 +165,11 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
   const [commentImageUrl, setCommentImageUrl] = useState<string | null>(null);
   const [uploadingCommentImg, setUploadingCommentImg] = useState(false);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(focusCommentId);
+
+  useEffect(() => {
+    setActiveHighlightId(focusCommentId);
+  }, [focusCommentId, postId]);
 
   const handleClose = useCallback(() => {
     setRecordingPostId(null);
@@ -755,7 +760,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   function renderCommentNode(c: PostCommentItem, isReply: boolean) {
     const tr = commentTranslations[c.id];
     const displayContent = tr ? tr.text : c.content;
-    const isFocused = focusCommentId === c.id;
+    const isFocused = activeHighlightId === c.id;
 
     return (
       <div
@@ -1077,7 +1082,16 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
         </header>
 
         {/* Scrollable Stage: OPEN BORDERLESS POST ON TOP + OPEN BORDERLESS COMMENTS BELOW */}
-        <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28">
+        <div
+          onClick={e => {
+            if (!activeHighlightId) return;
+            const target = e.target as HTMLElement | null;
+            if (!target?.closest(`#post-comment-${activeHighlightId}`)) {
+              setActiveHighlightId(null);
+            }
+          }}
+          className="flex-1 overflow-y-auto px-3.5 sm:px-5 pt-16 pb-28"
+        >
           <div className="max-w-[660px] mx-auto space-y-4">
             {!post ? (
               <div className="py-6">
@@ -1172,7 +1186,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         <SensitiveMediaShield compact revealed={false} onReveal={() => onRevealSensitive(post.id)} />
                       </div>
                     ) : (
-                      <div className="text-[15.5px] leading-[1.7] text-[#F2F6FB] whitespace-pre-wrap break-words">
+                      <div className="text-[15.5px] leading-[1.7] text-[#F2F6FB] whitespace-pre-wrap break-words select-text">
                         <RichMessageText
                           text={post.content}
                           maxChars={4000}
@@ -1201,6 +1215,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         url={post.musicUrl}
                         transcript={post.musicTranscript}
                         title={post.musicTitle || (lang === 'en' ? 'Attached Audio · LM' : 'مقطع صوتي · LM')}
+                        onTitleClick={() => onOpenAudioHub(post)}
                       />
                     </div>
                   )}
@@ -1224,10 +1239,17 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                       {post.musicUrl && !isPostSensitiveHidden && (
                         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2">
                           <div className="pointer-events-auto flex items-center gap-1.5 max-w-[82%]">
-                            <MusicDisc2026Icon active={isMusicPlaying} className="w-4 h-4 shrink-0" />
-                            <span className="text-[11.5px] font-medium text-white truncate drop-shadow">
-                              {post.musicTitle || 'موسيقى مرفقة'}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onOpenAudioHub(post)}
+                              title={lang === 'en' ? 'Use this sound' : 'استخدام هذه الموسيقى'}
+                              className="flex items-center gap-1.5 py-0.5 hover:text-[#25F4EE] cursor-pointer transition-colors min-w-0"
+                            >
+                              <MusicDisc2026Icon active={isMusicPlaying} className="w-4 h-4 shrink-0" />
+                              <span className="text-[11.5px] font-medium text-white truncate drop-shadow hover:underline">
+                                {post.musicTitle || 'موسيقى مرفقة'}
+                              </span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => onOpenAudioHub(post)}

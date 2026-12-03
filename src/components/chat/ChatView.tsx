@@ -1006,6 +1006,7 @@ export function ChatView({
         onOpenNewChat={() => setNewChatOpen(true)}
         onStartCall={onStartCall}
         onScrollList={handleConvListScroll}
+        onRefreshList={loadConversations}
       />
 
       <section className={`${mobileShowList ? 'hidden lg:flex' : 'flex'} flex-1 flex-col bg-[#121212] min-w-0 relative`}>

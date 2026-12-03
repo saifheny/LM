@@ -141,8 +141,21 @@ export const SocialPostCard = React.memo(function SocialPostCard({
   const totalPollVotes = post.poll ? post.poll.options.reduce((acc, o) => acc + o.votes, 0) : 0;
   const isPostSensitiveHidden = Boolean(post.isSensitive) && !isSensitiveRevealed;
 
+  function handlePostEmptyTap(e: React.MouseEvent<HTMLElement>) {
+    const sel = window.getSelection?.()?.toString().trim();
+    if (sel) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest('button, a, input, textarea, video, audio, [role="button"], .lm-post-interactive')) {
+      return;
+    }
+    onReact(post.id, post.myReaction || 'like');
+  }
+
   return (
-    <article className="relative px-3.5 sm:px-4 py-4 max-w-full overflow-x-clip">
+    <article
+      onClick={handlePostEmptyTap}
+      className="relative px-3.5 sm:px-4 py-4 max-w-full overflow-x-clip cursor-pointer"
+    >
       <PostTranslateSpoilerVeil phase={translatePhase} />
       {pinnedLabel && (
         <div className="mb-2 ps-12 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#25F4EE]">
@@ -329,12 +342,16 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 url={post.musicUrl}
                 transcript={post.musicTranscript}
                 title={post.musicTitle || (lang === 'en' ? 'Audio Post · LM' : 'مقطع صوتي · LM')}
+                onTitleClick={() => onOpenAudioHub(post)}
               />
             </div>
           )}
 
           {post.mediaUrls.length > 0 && (
-            <div className="relative mt-2.5 rounded-[16px] overflow-hidden border border-white/[0.08] bg-[#121212]">
+            <div
+              onClick={e => e.stopPropagation()}
+              className="relative mt-2.5 rounded-[16px] overflow-hidden border border-white/[0.08] bg-[#121212]"
+            >
               <MediaCollageGrid urls={post.mediaUrls} onSelect={handleMediaTap} />
 
               {isPostSensitiveHidden && (
@@ -347,7 +364,12 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                   className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2"
                 >
                   <div className="pointer-events-auto flex items-center gap-1.5 max-w-[82%]">
-                    <div className="flex items-center gap-1.5 py-0.5 drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAudioHub(post)}
+                      title={lang === 'en' ? 'Use this sound' : 'استخدام هذه الموسيقى'}
+                      className="flex items-center gap-1.5 py-0.5 drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] min-w-0 hover:text-[#25F4EE] cursor-pointer transition-colors"
+                    >
                       <MusicDisc2026Icon active={isMusicPlaying} className="w-4 h-4 shrink-0" />
                       {isMusicPlaying && (
                         <span className="inline-flex items-end gap-[2px] h-3 shrink-0">
@@ -356,10 +378,10 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                           <span className="w-[2px] h-1.5 bg-[#34D399] rounded-full animate-pulse [animation-delay:300ms]" />
                         </span>
                       )}
-                      <span className="text-[11.5px] font-medium text-white truncate">
+                      <span className="text-[11.5px] font-medium text-white truncate hover:underline">
                         {post.musicTitle || (lang === 'en' ? 'Attached Audio' : 'موسيقى مرفقة')}
                       </span>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       onClick={e => {
@@ -415,7 +437,7 @@ export const SocialPostCard = React.memo(function SocialPostCard({
           )}
 
           {post.poll && (
-            <div className="mt-3 space-y-2">
+            <div onClick={e => e.stopPropagation()} className="mt-3 space-y-2">
               <div className="text-[13.5px] font-medium text-[#E4E4E7]">{post.poll.question}</div>
               {post.poll.options.map(opt => {
                 const pct = totalPollVotes > 0 ? Math.round((opt.votes / totalPollVotes) * 100) : 0;

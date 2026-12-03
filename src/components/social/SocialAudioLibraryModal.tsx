@@ -1,11 +1,31 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Mic, Pause, Play, Plus, RefreshCw, Search, Square, Upload, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ListMusic,
+  Mic,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Repeat,
+  Search,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Square,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type { Lang, LicensedMusicTrack, SocialPost, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
 import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
-import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
+import { CloseOrbButton } from '../shared/ModalChrome2026';
 import { useBackLayer } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
@@ -50,6 +70,19 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
   const [libRecording, setLibRecording] = useState(false);
   const [libRecordSec, setLibRecordSec] = useState(0);
   const [libRecBars, setLibRecBars] = useState<number[]>(() => Array(18).fill(18));
+
+  // Full-Page 2026 Music Player & Side Queue Drawer state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeTrack, setActiveTrack] = useState<LicensedMusicTrack | null>(null);
+  const [deckPlaying, setDeckPlaying] = useState(false);
+  const [deckCurSec, setDeckCurSec] = useState(0);
+  const [deckDurSec, setDeckDurSec] = useState(0);
+  const [deckMuted, setDeckMuted] = useState(false);
+  const [deckSpeed, setDeckSpeed] = useState<number>(1);
+  const [shuffleOn, setShuffleOn] = useState(false);
+  const [repeatOn, setRepeatOn] = useState(false);
+
+  const deckAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const customAudioRef = useRef<HTMLInputElement | null>(null);
   const libRecRef = useRef<MediaRecorder | null>(null);
@@ -337,20 +370,80 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
     }
   }
 
+  const stopDeckAudio = () => {
+    if (deckAudioRef.current) {
+      try {
+        deckAudioRef.current.pause();
+      } catch {
+        // ignore
+      }
+    }
+    setDeckPlaying(false);
+  };
+
+  useEffect(() => {
+    if (!open) {
+      stopDeckAudio();
+      setDrawerOpen(false);
+      return;
+    }
+    onStopPreviewMusic();
+    if (!activeTrack && musicLibrary.length > 0) {
+      const matched = selectedMusic
+        ? musicLibrary.find(tr => tr.url === selectedMusic.url) || musicLibrary[0]
+        : musicLibrary[0];
+      setActiveTrack(matched);
+      setDeckCurSec(0);
+      setDeckDurSec(matched.durationSec || 30);
+    }
+  }, [open, musicLibrary.length]);
+
+  const playTrackOnDeck = (track: LicensedMusicTrack) => {
+    onStopPreviewMusic();
+    setActiveTrack(track);
+    setDeckCurSec(0);
+    setDeckDurSec(track.durationSec || 30);
+    setDeckPlaying(true);
+    window.setTimeout(() => {
+      const el = deckAudioRef.current;
+      if (!el) return;
+      el.currentTime = 0;
+      el.playbackRate = deckSpeed;
+      el.muted = deckMuted;
+      void el.play().catch(() => setDeckPlaying(false));
+    }, 30);
+  };
+
+  const toggleDeckPlayPause = () => {
+    const el = deckAudioRef.current;
+    if (!el || !activeTrack) return;
+    if (deckPlaying) {
+      el.pause();
+      setDeckPlaying(false);
+    } else {
+      el.playbackRate = deckSpeed;
+      el.muted = deckMuted;
+      void el.play().then(() => setDeckPlaying(true)).catch(() => setDeckPlaying(false));
+    }
+  };
+
   const handleClose = () => {
     cancelLibVoiceRec();
+    stopDeckAudio();
     onStopPreviewMusic();
     onClose();
   };
 
-  if (!open) return null;
-
-  const userTracks = musicLibrary.filter(tr => tr.isUserTrack);
-  const moods = Array.from(new Set(musicLibrary.filter(tr => !tr.isUserTrack).map(tr => tr.mood))).sort((a, b) => {
-    const rank = (m: string) =>
-      m === 'القرآن الكريم' ? 0 : m === 'أغاني عربية' ? 1 : m === 'أغاني أجنبية' ? 2 : 3;
-    return rank(a) - rank(b);
-  });
+  const userTracks = useMemo(() => musicLibrary.filter(tr => tr.isUserTrack), [musicLibrary]);
+  const moods = useMemo(
+    () =>
+      Array.from(new Set(musicLibrary.filter(tr => !tr.isUserTrack).map(tr => tr.mood))).sort((a, b) => {
+        const rank = (m: string) =>
+          m === 'القرآن الكريم' ? 0 : m === 'أغاني عربية' ? 1 : m === 'أغاني أجنبية' ? 2 : 3;
+        return rank(a) - rank(b);
+      }),
+    [musicLibrary]
+  );
   const activeList = musicSearchQuery.trim() && musicSearchResults !== null ? musicSearchResults : musicLibrary;
   const filteredTracks = musicSearchQuery.trim()
     ? activeList
@@ -360,8 +453,31 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
         ? userTracks
         : activeList.filter(tr => !tr.isUserTrack && tr.mood === musicMoodFilter);
 
-  return (
-    <StudioModalOverlay zClass="z-[75]" onClose={handleClose}>
+  const stepTrack = (dir: 1 | -1) => {
+    const pool = filteredTracks.length > 0 ? filteredTracks : musicLibrary;
+    if (pool.length === 0) return;
+    if (shuffleOn && pool.length > 1) {
+      const rand = pool[Math.floor(Math.random() * pool.length)];
+      playTrackOnDeck(rand);
+      return;
+    }
+    const idx = activeTrack ? pool.findIndex(tItem => tItem.id === activeTrack.id || tItem.url === activeTrack.url) : -1;
+    const nextIdx = idx < 0 ? 0 : (idx + dir + pool.length) % pool.length;
+    playTrackOnDeck(pool[nextIdx]);
+  };
+
+  if (!open || typeof document === 'undefined') return null;
+
+  const isRtl = lang !== 'en';
+  const currentAccent = activeTrack?.accent || (activeTrack?.isUserTrack ? '#34D399' : '#25F4EE');
+  const eqBars = [34, 68, 48, 88, 62, 95, 52, 78, 42, 84, 58, 74, 46, 90, 64, 40];
+
+  return createPortal(
+    <div
+      dir={isRtl ? 'rtl' : 'ltr'}
+      style={{ height: 'var(--lm-vv-h, 100dvh)' }}
+      className="fixed inset-0 z-[250] bg-[#07080B] text-white flex flex-col overflow-hidden select-none"
+    >
       <input
         ref={customAudioRef}
         type="file"
@@ -369,273 +485,474 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
         onChange={handleCustomAudioSelect}
         className="hidden"
       />
-      <div className="max-h-[85vh] flex flex-col">
-        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-2xl bg-[#10B981]/15 border border-[#34D399]/30 flex items-center justify-center">
-              <MusicDisc2026Icon active className="w-4.5 h-4.5" />
-            </span>
-            <div>
-              <div className="text-sm font-bold text-white">{t(lang, 'audio_library')}</div>
-            </div>
+
+      {activeTrack && (
+        <audio
+          ref={deckAudioRef}
+          src={activeTrack.url}
+          muted={deckMuted}
+          loop={repeatOn}
+          onLoadedMetadata={e => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) setDeckDurSec(d);
+          }}
+          onTimeUpdate={e => setDeckCurSec(e.currentTarget.currentTime)}
+          onEnded={() => {
+            if (!repeatOn) stepTrack(1);
+          }}
+          onError={() => setDeckPlaying(false)}
+          className="hidden"
+        />
+      )}
+
+      {/* Subtle Ambient Aura Behind Stage */}
+      <div
+        style={{
+          background: `radial-gradient(circle at 50% 34%, ${currentAccent}22 0%, rgba(7,8,11,0) 64%)`,
+        }}
+        className="pointer-events-none absolute inset-0"
+      />
+
+      {/* Top Full-Page Player Header */}
+      <header
+        style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
+        className="relative z-10 px-4 sm:px-6 pb-3 flex items-center justify-between gap-3 shrink-0"
+      >
+        <div className="flex items-center gap-2.5">
+          <CloseOrbButton onClick={handleClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold tracking-tight text-white">{t(lang, 'audio_library')}</div>
+            <div className="text-[11px] text-[#8E8E93]">{musicLibrary.length} مقطع صوتي</div>
           </div>
-          <CloseOrbButton onClick={handleClose} />
         </div>
 
-        <div className="p-4 space-y-3 overflow-y-auto">
-          {libRecording ? (
-            <div className="p-3.5 rounded-2xl bg-[#191C26] border border-[#25F4EE]/35 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#25F4EE] animate-pulse shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white truncate">{user.displayName} · LM</div>
-                    <div className="text-[11px] font-mono-num text-[#25F4EE]">
-                      {formatDurationMMSS(libRecordSec)}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={cancelLibVoiceRec}
-                    className="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] text-[#D4D4D8] cursor-pointer"
-                  >
-                    {t(lang, 'cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={stopLibVoiceRec}
-                    className="px-3.5 py-1.5 rounded-full bg-[#25F4EE] text-black text-[11px] font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-90"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                    <span>{lang === 'en' ? 'Save Audio' : 'حفظ الصوت'}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="h-7 flex items-center justify-center gap-[3px] px-1">
-                {libRecBars.map((h, i) => (
-                  <span
-                    key={i}
-                    style={{ height: `${h}%` }}
-                    className="flex-1 max-w-[8px] rounded-full bg-[#25F4EE]/85 transition-[height] duration-75"
-                  />
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2 border-b border-white/[0.1] focus-within:border-[#25F4EE] pb-1.5 transition-colors">
-                <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
-                <input
-                  value={customAudioTitle}
-                  onChange={e => setCustomAudioTitle(e.target.value)}
-                  maxLength={44}
-                  placeholder={lang === 'en' ? 'Audio title (optional)' : 'اسم الصوت (اختياري)'}
-                  className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
-                />
-                <span className="text-[10.5px] font-bold text-[#25F4EE] shrink-0">LM</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={uploadingCustomAudio}
-                  onClick={startLibVoiceRec}
-                  className="px-3 py-3 rounded-2xl border border-white/[0.12] hover:border-[#25F4EE]/55 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
-                >
-                  <Mic className="w-4 h-4 text-[#25F4EE] shrink-0" />
-                  <span className="truncate">{t(lang, 'record_voice_1m')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={uploadingCustomAudio}
-                  onClick={() => customAudioRef.current?.click()}
-                  className="px-3 py-3 rounded-2xl border border-dashed border-white/[0.18] hover:border-[#34D399]/60 bg-[#181A22] text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45"
-                >
-                  <Upload className="w-4 h-4 text-[#34D399] shrink-0" />
-                  <span className="truncate">
-                    {uploadingCustomAudio ? (lang === 'en' ? 'Uploading...' : 'جارٍ الرفع...') : t(lang, 'upload_audio')}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void refreshDiverseBatch()}
+            disabled={refreshingBatch}
+            title={lang === 'en' ? 'Discover fresh mix' : 'تشكيلة جديدة'}
+            className="h-9 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs font-bold text-[#25F4EE] inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshingBatch ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{lang === 'en' ? 'Discover' : 'تشكيلة'}</span>
+          </button>
 
-          <div className="flex items-center gap-2">
-            <div className="flex-1 flex items-center gap-2 rounded-full bg-white/[0.06] border border-white/[0.1] focus-within:border-[#25F4EE]/60 px-3 py-1.5">
-              <Search className="w-3.5 h-3.5 text-[#8E8E93] shrink-0" />
-              <input
-                value={musicSearchQuery}
-                onChange={e => setMusicSearchQuery(e.target.value)}
-                placeholder={lang === 'en' ? 'Search music, artist, or Quran...' : 'بحث عن أغنية، صوت، أو قارئ...'}
-                className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
-              />
-              {musicSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMusicSearchQuery('');
-                    setMusicSearchResults(null);
-                  }}
-                  className="text-[#8E8E93] hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={refreshingBatch}
-              onClick={() => void refreshDiverseBatch()}
-              title={lang === 'en' ? 'Load fresh diverse tracks' : 'تشكيلة جديدة متنوعة'}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-[#25F4EE] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3 h-3 ${refreshingBatch ? 'animate-spin' : ''}`} />
-              <span>{lang === 'en' ? 'Shuffle More' : 'تشكيلة جديدة'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="h-9 px-3.5 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-xs font-bold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <ListMusic className="w-4 h-4 text-[#25F4EE]" />
+            <span>{lang === 'en' ? 'Playlist & Studio' : 'القائمة والاستوديو'}</span>
+          </button>
+        </div>
+      </header>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => setMusicMoodFilter('all')}
-              className={`px-3 py-1 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
-                musicMoodFilter === 'all' ? 'bg-white text-black font-semibold' : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
-              }`}
-            >
-              {t(lang, 'all')} ({musicLibrary.length})
-            </button>
-            {userTracks.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setMusicMoodFilter('mine')}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
-                  musicMoodFilter === 'mine'
-                    ? 'bg-[#34D399] text-black font-semibold'
-                    : 'bg-[#10B981]/15 text-[#6EE7B7] border border-[#34D399]/30 hover:bg-[#10B981]/25'
-                }`}
-              >
-                {t(lang, 'my_uploads')} ({userTracks.length})
-              </button>
+      {/* Main Spotify/Apple-Style Full-Page Music Player Stage */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-between px-5 sm:px-8 py-4 max-w-[540px] w-full mx-auto overflow-y-auto">
+        {/* Spinning Vinyl / Album Centerpiece */}
+        <div className="flex-1 flex flex-col items-center justify-center w-full gap-5 py-2">
+          <motion.div
+            animate={deckPlaying ? { rotate: 360 } : { rotate: 0 }}
+            transition={
+              deckPlaying
+                ? { duration: 14, repeat: Infinity, ease: 'linear' }
+                : { duration: 0.45, ease: 'easeOut' }
+            }
+            className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-full bg-[#11131A] border border-white/[0.14] flex items-center justify-center shadow-[0_24px_64px_rgba(0,0,0,0.85)] overflow-hidden shrink-0"
+          >
+            {activeTrack?.artworkUrl ? (
+              <img src={activeTrack.artworkUrl} alt="" className="w-full h-full object-cover opacity-85" />
+            ) : (
+              <MusicDisc2026Icon active className="w-24 h-24" />
             )}
-            {moods.map(mood => (
-              <button
-                key={mood}
-                type="button"
-                onClick={() => setMusicMoodFilter(mood)}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
-                  musicMoodFilter === mood
-                    ? mood === 'القرآن الكريم'
-                      ? 'bg-[#10B981] text-black font-semibold'
-                      : 'bg-white text-black font-semibold'
-                    : mood === 'القرآن الكريم'
-                      ? 'bg-[#10B981]/14 text-[#6EE7B7] border border-[#34D399]/25 hover:bg-[#10B981]/22'
-                      : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white'
-                }`}
-              >
-                {mood}
-              </button>
+            <span className="absolute w-11 h-11 rounded-full bg-[#07080B] border-2 border-white/25" />
+          </motion.div>
+
+          {/* Animated Acoustic Equalizer */}
+          <div className="h-7 flex items-end justify-center gap-1.5">
+            {eqBars.map((h, i) => (
+              <motion.span
+                key={i}
+                animate={
+                  deckPlaying
+                    ? { height: [`${Math.max(18, h * 0.35)}%`, `${h}%`, `${Math.max(22, h * 0.5)}%`] }
+                    : { height: '24%' }
+                }
+                transition={{
+                  duration: 0.65 + (i % 5) * 0.14,
+                  repeat: deckPlaying ? Infinity : 0,
+                  repeatType: 'mirror',
+                }}
+                style={{ backgroundColor: currentAccent }}
+                className="w-1 rounded-full opacity-85"
+              />
             ))}
           </div>
 
-          <div className="space-y-1.5 min-h-[240px]">
-            {musicSearching && !refreshingBatch ? (
-              <div className="py-6 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'Searching...' : 'جارٍ البحث...'}</div>
-            ) : filteredTracks.length === 0 ? (
-              <div className="py-6 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'No results found' : 'لا توجد نتائج'}</div>
-            ) : (
-              filteredTracks.map(track => {
-                const isPreviewing = previewingMusicUrl === track.url;
-                const isChosen = selectedMusic?.url === track.url;
-                const accent = track.accent || (track.isUserTrack ? '#34D399' : '#FBBF24');
-                return (
-                  <div
-                    key={track.id}
-                    className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2.5 transition-colors ${
-                      isChosen
-                        ? 'bg-[#10B981]/14 border-[#34D399]/45'
-                        : track.isUserTrack
-                          ? 'bg-[#111514] border-[#34D399]/22 hover:border-[#34D399]/45'
-                          : 'bg-[#0C0C10] border-white/[0.08] hover:border-white/[0.16]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onTogglePreviewTrack(track.url)}
-                      style={isPreviewing ? { backgroundColor: accent, color: '#0A0A0C' } : undefined}
-                      className={`relative w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                        isPreviewing ? '' : 'bg-white/[0.08] text-white hover:bg-white/[0.16]'
-                      }`}
-                    >
-                      {track.artworkUrl && !isPreviewing && (
-                        <img src={track.artworkUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-55" />
-                      )}
-                      <span className="relative z-10 flex items-center justify-center">
-                        {isPreviewing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                      </span>
-                    </button>
+          {/* Track Metadata */}
+          <div className="text-center space-y-1 max-w-full px-2">
+            <h2 className="text-lg sm:text-xl font-extrabold text-white truncate">
+              {activeTrack?.title || (lang === 'en' ? 'Choose a track' : 'اختر مقطعا صوتيا')}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#A1A1AA] truncate">
+              {activeTrack ? `${activeTrack.artist || 'LM'} · ${activeTrack.mood}` : ''}
+            </p>
+          </div>
+        </div>
 
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold text-white truncate">{track.title}</span>
-                        {track.isUserTrack && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-[#34D399]/18 text-[#6EE7B7] text-[9.5px] font-semibold shrink-0">
-                            {track.kind === 'voice' ? (lang === 'en' ? 'Voice' : 'تسجيلك') : t(lang, 'my_uploads')}
-                          </span>
-                        )}
-                        {isPreviewing && (
-                          <span className="inline-flex items-end gap-[2px] h-3 shrink-0 ms-0.5">
-                            <span style={{ backgroundColor: accent }} className="w-[2px] h-2 rounded-full animate-pulse" />
-                            <span style={{ backgroundColor: accent }} className="w-[2px] h-3 rounded-full animate-pulse [animation-delay:140ms]" />
-                            <span style={{ backgroundColor: accent }} className="w-[2px] h-1.5 rounded-full animate-pulse [animation-delay:280ms]" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10.5px] text-[#8E8E93] flex items-center gap-1.5 truncate mt-0.5">
-                        <span>{track.artist}</span>
-                        <span>·</span>
-                        <span>{track.mood}</span>
-                        <span>·</span>
-                        <span className="font-mono-num text-[#C4C4CC]">{formatDurationMMSS(track.durationSec)}</span>
-                      </div>
-                    </div>
+        {/* Interactive Timeline, Controls & Quick Actions */}
+        <div
+          style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom))' }}
+          className="w-full space-y-4 shrink-0"
+        >
+          {/* Scrubber Bar (LTR-locked) */}
+          <div dir="ltr" className="space-y-1.5">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, deckDurSec)}
+              step={0.1}
+              value={Math.min(deckCurSec, Math.max(1, deckDurSec))}
+              onChange={e => {
+                const next = Number(e.target.value);
+                setDeckCurSec(next);
+                if (deckAudioRef.current) deckAudioRef.current.currentTime = next;
+              }}
+              className="w-full accent-[#25F4EE] cursor-pointer"
+            />
+            <div className="flex items-center justify-between text-[11px] font-mono-num text-[#8E8E93]">
+              <span>{formatDurationMMSS(Math.floor(deckCurSec))}</span>
+              <span>{formatDurationMMSS(Math.floor(deckDurSec))}</span>
+            </div>
+          </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {track.isUserTrack && (
-                        <button
-                          type="button"
-                          onClick={() => deleteUserAudioTrack(track.id)}
-                          title={t(lang, 'remove')}
-                          className="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-[#FB7185]/20 text-[#8E8E93] hover:text-[#FB7185] flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectMusic({
-                            url: track.url,
-                            title: track.isUserTrack ? track.title : `${track.title} — ${track.artist}`,
-                          });
-                          onStopPreviewMusic();
-                          onClose();
-                        }}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer transition-colors ${
-                          isChosen ? 'bg-[#34D399] text-black' : 'bg-white/[0.09] hover:bg-white hover:text-black text-white'
-                        }`}
-                      >
-                        {isChosen ? (lang === 'en' ? 'Selected' : 'محدّد') : lang === 'en' ? 'Select' : 'اختيار'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+          {/* Player Controls Row */}
+          <div dir="ltr" className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setShuffleOn(s => !s)}
+              title={lang === 'en' ? 'Shuffle' : 'عشوائي'}
+              className={`p-2 cursor-pointer transition-colors ${shuffleOn ? 'text-[#25F4EE]' : 'text-[#8E8E93] hover:text-white'}`}
+            >
+              <Shuffle className="w-4.5 h-4.5" />
+            </button>
+
+            <div className="flex items-center gap-5">
+              <button
+                type="button"
+                onClick={() => stepTrack(-1)}
+                title={lang === 'en' ? 'Previous' : 'السابق'}
+                className="p-2 text-white hover:text-[#25F4EE] cursor-pointer"
+              >
+                <SkipBack className="w-6 h-6 fill-current" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDeckPlayPause}
+                aria-label={deckPlaying ? 'Pause' : 'Play'}
+                className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center cursor-pointer"
+              >
+                {deckPlaying ? (
+                  <Pause className="w-6 h-6 fill-current" />
+                ) : (
+                  <Play className="w-6 h-6 fill-current translate-x-[1.5px]" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => stepTrack(1)}
+                title={lang === 'en' ? 'Next' : 'التالي'}
+                className="p-2 text-white hover:text-[#25F4EE] cursor-pointer"
+              >
+                <SkipForward className="w-6 h-6 fill-current" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setRepeatOn(r => !r)}
+              title={lang === 'en' ? 'Repeat' : 'تكرار'}
+              className={`p-2 cursor-pointer transition-colors ${repeatOn ? 'text-[#25F4EE]' : 'text-[#8E8E93] hover:text-white'}`}
+            >
+              <Repeat className="w-4.5 h-4.5" />
+            </button>
+          </div>
+
+          {/* Speed + Mute + Primary Use Track Action */}
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const steps = [0.75, 1, 1.25, 1.5];
+                  const next = steps[(steps.indexOf(deckSpeed) + 1) % steps.length];
+                  setDeckSpeed(next);
+                  if (deckAudioRef.current) deckAudioRef.current.playbackRate = next;
+                }}
+                className="px-2.5 py-1 rounded-full bg-white/[0.08] text-[11px] font-mono-num font-bold text-[#D4D4D8] cursor-pointer"
+              >
+                {deckSpeed}x
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeckMuted(m => !m)}
+                className="p-2 text-[#A1A1AA] hover:text-white cursor-pointer"
+              >
+                {deckMuted ? <VolumeX className="w-4 h-4 text-[#FB7185]" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!activeTrack}
+              onClick={() => {
+                if (!activeTrack) return;
+                onSelectMusic({
+                  url: activeTrack.url,
+                  title: activeTrack.isUserTrack ? activeTrack.title : `${activeTrack.title} — ${activeTrack.artist}`,
+                });
+                handleClose();
+              }}
+              className="lm-blend-btn lm-blend-rose h-10 px-6 text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-40"
+            >
+              <MusicDisc2026Icon active className="w-4 h-4" />
+              <span>{lang === 'en' ? 'Use Track in Post' : 'استخدام المقطع في المنشور'}</span>
+            </button>
           </div>
         </div>
       </div>
-    </StudioModalOverlay>
+
+      {/* Animated Side Playlist & Recording Drawer (Slides Smoothly From Side Edge!) */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <div
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 z-30 bg-black/70 backdrop-blur-xs flex justify-end"
+          >
+            <motion.aside
+              initial={{ x: isRtl ? '-100%' : '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: isRtl ? '-100%' : '100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+              onClick={e => e.stopPropagation()}
+              style={{
+                paddingTop: 'max(14px, env(safe-area-inset-top))',
+                paddingBottom: 'max(18px, env(safe-area-inset-bottom))',
+              }}
+              className="w-[88vw] max-w-[400px] h-full bg-[#101118] border-s border-white/[0.1] flex flex-col overflow-hidden"
+            >
+              <div className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+                <span className="text-sm font-bold text-white flex items-center gap-2">
+                  <ListMusic className="w-4 h-4 text-[#25F4EE]" />
+                  <span>{lang === 'en' ? 'Tracks & Voice Studio' : 'المكتبة واستوديو التسجيل'}</span>
+                </span>
+                <CloseOrbButton size="sm" onClick={() => setDrawerOpen(false)} />
+              </div>
+
+              <div className="p-3.5 space-y-3 overflow-y-auto flex-1">
+                {/* Inline Voice Record + MP3 Upload Studio */}
+                {libRecording ? (
+                  <div className="p-3 rounded-2xl bg-[#161922] border border-[#25F4EE]/35 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-mono-num text-[#25F4EE]">
+                        <span className="w-2 h-2 rounded-full bg-[#25F4EE] animate-pulse" />
+                        <span>{formatDurationMMSS(libRecordSec)}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={cancelLibVoiceRec}
+                          className="px-2.5 py-1 rounded-full bg-white/[0.08] text-[11px] text-[#D4D4D8] cursor-pointer"
+                        >
+                          {t(lang, 'cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopLibVoiceRec}
+                          className="px-3 py-1 rounded-full bg-[#25F4EE] text-black text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>{lang === 'en' ? 'Save' : 'حفظ'}</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="h-7 flex items-center justify-center gap-[3px]">
+                      {libRecBars.map((h, i) => (
+                        <span key={i} style={{ height: `${h}%` }} className="flex-1 max-w-[8px] rounded-full bg-[#25F4EE]/85" />
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 border-b border-white/[0.1] pb-1.5">
+                      <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
+                      <input
+                        value={customAudioTitle}
+                        onChange={e => setCustomAudioTitle(e.target.value)}
+                        maxLength={44}
+                        placeholder={lang === 'en' ? 'Custom audio title...' : 'اسم الصوت المخصص (اختياري)...'}
+                        className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={uploadingCustomAudio}
+                        onClick={startLibVoiceRec}
+                        className="py-2.5 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Mic className="w-3.5 h-3.5 text-[#25F4EE]" />
+                        <span className="truncate">{t(lang, 'record_voice_1m')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingCustomAudio}
+                        onClick={() => customAudioRef.current?.click()}
+                        className="py-2.5 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-[#34D399]" />
+                        <span className="truncate">{uploadingCustomAudio ? 'جارٍ الرفع...' : t(lang, 'upload_audio')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Search + Categories */}
+                <div className="flex items-center gap-2 rounded-full bg-white/[0.06] px-3 py-1.5">
+                  <Search className="w-3.5 h-3.5 text-[#8E8E93]" />
+                  <input
+                    value={musicSearchQuery}
+                    onChange={e => setMusicSearchQuery(e.target.value)}
+                    placeholder={lang === 'en' ? 'Search tracks...' : 'ابحث عن أغنية أو قارئ...'}
+                    className="flex-1 bg-transparent text-xs text-white placeholder:text-[#6E707D] outline-none"
+                  />
+                  {musicSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMusicSearchQuery('');
+                        setMusicSearchResults(null);
+                      }}
+                      className="text-[#8E8E93] hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setMusicMoodFilter('all')}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer ${
+                      musicMoodFilter === 'all' ? 'bg-white text-black' : 'bg-white/[0.06] text-[#A1A1AA]'
+                    }`}
+                  >
+                    {t(lang, 'all')} ({musicLibrary.length})
+                  </button>
+                  {userTracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setMusicMoodFilter('mine')}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer ${
+                        musicMoodFilter === 'mine' ? 'bg-[#34D399] text-black' : 'bg-white/[0.06] text-[#6EE7B7]'
+                      }`}
+                    >
+                      {t(lang, 'my_uploads')} ({userTracks.length})
+                    </button>
+                  )}
+                  {moods.map(mood => (
+                    <button
+                      key={mood}
+                      type="button"
+                      onClick={() => setMusicMoodFilter(mood)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer ${
+                        musicMoodFilter === mood ? 'bg-white text-black' : 'bg-white/[0.06] text-[#A1A1AA]'
+                      }`}
+                    >
+                      {mood}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Playlist Track Queue */}
+                <div className="divide-y divide-white/[0.06]">
+                  {musicSearching && !refreshingBatch ? (
+                    <div className="py-8 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'Searching...' : 'جارٍ البحث...'}</div>
+                  ) : filteredTracks.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[#8E8E93]">{lang === 'en' ? 'No tracks found' : 'لا توجد نتائج'}</div>
+                  ) : (
+                    filteredTracks.map(track => {
+                      const isCurrent = activeTrack?.id === track.id || activeTrack?.url === track.url;
+                      return (
+                        <div
+                          key={track.id}
+                          onClick={() => playTrackOnDeck(track)}
+                          className={`py-2.5 flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                            isCurrent ? 'text-[#25F4EE]' : 'text-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <span
+                              className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                                isCurrent ? 'bg-[#25F4EE] text-black' : 'bg-white/[0.08] text-white'
+                              }`}
+                            >
+                              {isCurrent && deckPlaying ? (
+                                <Pause className="w-3.5 h-3.5 fill-current" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold truncate">{track.title}</div>
+                              <div className="text-[10.5px] text-[#8E8E93] truncate">
+                                {track.artist} · {formatDurationMMSS(track.durationSec)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
+                            {track.isUserTrack && (
+                              <button
+                                type="button"
+                                onClick={() => deleteUserAudioTrack(track.id)}
+                                className="p-1 text-[#8E8E93] hover:text-[#FB7185] cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectMusic({
+                                  url: track.url,
+                                  title: track.isUserTrack ? track.title : `${track.title} — ${track.artist}`,
+                                });
+                                handleClose();
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white hover:text-black text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              {lang === 'en' ? 'Use' : 'استخدام'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>,
+    document.body
   );
 });
 

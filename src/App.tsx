@@ -253,6 +253,19 @@ export function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, [ensureGuard]);
 
+  // Block mobile long-press browser Save/Copy Image & Video menus everywhere
+  useEffect(() => {
+    const preventMediaMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('img, video, .sticker-item, [data-media-guard]')) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('contextmenu', preventMediaMenu);
+    return () => window.removeEventListener('contextmenu', preventMediaMenu);
+  }, []);
+
   const shareApp = useCallback(() => {
     const sectionUrl = buildAppRouteUrl({
       tab: activeTab,
@@ -721,6 +734,29 @@ export function App() {
         onMarkNotificationsRead={markNotificationsRead}
         onOpenNotification={handleOpenNotification}
         onShareApp={shareApp}
+        onOpenPostFromSearch={pid => {
+          setPostReturnTab(activeTab === 'social' || activeTab === 'profile' || activeTab === 'ai' ? activeTab : null);
+          setFocusedPostId(pid);
+          setActiveTab('social');
+        }}
+        onOpenVideoFromSearch={vid => {
+          setFocusedVideoId(vid);
+          setActiveTab('videos');
+        }}
+        onOpenHashtagFromSearch={openHashtagFeed}
+        onOpenAiFromSearch={promptText => {
+          try {
+            localStorage.setItem('lm_ai_prefill_prompt', promptText);
+          } catch {
+            // ignore
+          }
+          setActiveTab('ai');
+          window.dispatchEvent(new CustomEvent('lm:ai-ask', { detail: { prompt: promptText } }));
+        }}
+        onUseMusicFromSearch={music => {
+          setPendingSocialAudio({ ...music, key: Date.now() });
+          setActiveTab('social');
+        }}
         onLogout={() => {
           apiPost('/api/auth/logout', {}).catch(() => {});
           setAuthToken(null);
@@ -769,6 +805,8 @@ export function App() {
                   setActiveTab('videos');
                 }}
                 onOpenVideosWithAudio={() => setActiveTab('videos')}
+                onOpenLive={() => setActiveTab('live')}
+                onOpenSmartSearch={() => window.dispatchEvent(new CustomEvent('lm:open-smart-search'))}
                 onShare={setSharePayload}
               />
             </div>

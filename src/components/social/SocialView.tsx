@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Sparkles, Users } from 'lucide-react';
+import { ArrowUp, Search, Sparkles, Users } from 'lucide-react';
 import type { Lang, LicensedMusicTrack, PostPoll, SocialPost, StoryItem, UserProfile } from '../../types';
 import type { SharePayload } from '../shared/ShareSheetModal';
+import { LiveTv2026Icon } from '../shared/Icons2026Pro';
 import { ReportContentModal, ReportRequest } from '../shared/SensitiveShield';
 import { EmptyState2026 } from '../shared/EmptyState2026';
 import { api, apiGet, apiPost } from '../../lib/api';
@@ -30,6 +31,8 @@ interface SocialViewProps {
   onMessageUser?: (userId: string) => void;
   onOpenVideo?: (videoId: string) => void;
   onOpenVideosWithAudio?: () => void;
+  onOpenLive?: () => void;
+  onOpenSmartSearch?: () => void;
   onShare?: (payload: SharePayload) => void;
 }
 
@@ -49,6 +52,8 @@ export function SocialView({
   onMessageUser,
   onOpenVideo,
   onOpenVideosWithAudio,
+  onOpenLive,
+  onOpenSmartSearch,
   onShare,
 }: SocialViewProps) {
   useRelativeTimeTick(30_000);
@@ -95,6 +100,29 @@ export function SocialView({
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
 
   const postMusicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const inlineTabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsFloating, setTabsFloating] = useState(false);
+
+  useEffect(() => {
+    const el = inlineTabsRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (!entry) return;
+        setTabsFloating(!entry.isIntersecting && entry.boundingClientRect.top < 12);
+      },
+      { threshold: 0 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [activeHashtag]);
+
+  const selectFeedModeAndScrollTop = useCallback((mode: 'for_you' | 'following' | 'top') => {
+    setFeedMode(mode);
+    const scrollHost = inlineTabsRef.current?.closest('main');
+    scrollHost?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const showUploadError = useCallback((err: unknown) => {
     const msg =
@@ -554,9 +582,62 @@ export function SocialView({
   }, [detailPostId, posts, detailFallbackPost]);
 
   return (
-    <div className="min-h-full w-full max-w-full overflow-x-hidden bg-[#121212] text-[#F2F2F5]">
+    <div className="min-h-full w-full max-w-full overflow-x-clip bg-[#121212] text-[#F2F2F5]">
+      {/* Fixed Containerless TikTok-Style Floating Header when scrolled past inline bar */}
+      {!activeHashtag && tabsFloating && (
+        <div
+          style={{ paddingTop: 'max(10px, env(safe-area-inset-top))' }}
+          className="pointer-events-none fixed top-0 inset-x-0 md:ps-[224px] z-30 pb-3 px-4 bg-gradient-to-b from-[#121212]/96 via-[#121212]/72 to-transparent"
+        >
+          <div className="max-w-[620px] mx-auto flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenLive?.()}
+              aria-label={lang === 'en' ? 'Live' : 'مباشر'}
+              title={lang === 'en' ? 'Live' : 'البث المباشر'}
+              className="pointer-events-auto text-white hover:text-[#25F4EE] cursor-pointer p-1 bg-transparent"
+            >
+              <LiveTv2026Icon className="w-[24px] h-[24px]" />
+            </button>
+
+            <div className="pointer-events-auto inline-flex items-center gap-4 sm:gap-5 py-0.5">
+              {[
+                { id: 'for_you' as const, ar: 'لك', en: 'For You' },
+                { id: 'following' as const, ar: 'المتابَعون', en: 'Following' },
+                { id: 'top' as const, ar: 'الأكثر تفاعلًا', en: 'Trending' },
+              ].map(tab => {
+                const active = feedMode === tab.id;
+                return (
+                  <button
+                    key={`fl_${tab.id}`}
+                    type="button"
+                    onClick={() => selectFeedModeAndScrollTop(tab.id)}
+                    className={`py-0.5 text-[13px] font-bold relative cursor-pointer transition-colors ${
+                      active ? 'text-white' : 'text-[#8E8E93] hover:text-white'
+                    }`}
+                  >
+                    <span>{lang === 'ar' ? tab.ar : tab.en}</span>
+                    {active && <span className="absolute -bottom-1 inset-x-0 h-[2px] rounded-full bg-[#FE2C55]" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenSmartSearch?.()}
+              aria-label={lang === 'en' ? 'Search' : 'بحث'}
+              title={lang === 'en' ? 'Search' : 'بحث ذكي'}
+              className="pointer-events-auto text-white hover:text-[#25F4EE] cursor-pointer p-1 bg-transparent"
+            >
+              <Search className="w-[21px] h-[21px]" strokeWidth={2.1} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Seamless Borderless Feed Column (ZERO Outer Card Containers, generous bottom clearance for Scroll-Top pill) */}
-      <div className="max-w-[620px] w-full mx-auto min-h-full px-1 sm:px-0 pb-24 overflow-x-hidden">
+      <div className="max-w-[620px] w-full mx-auto min-h-full px-1 sm:px-0 pb-24 overflow-x-clip">
         {uploadErrMsg && (
           <div className="mx-3 mt-2 px-4 py-2.5 rounded-2xl bg-[#FE2C55]/15 border border-[#FE2C55]/35 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
             <span>{uploadErrMsg}</span>
@@ -603,13 +684,20 @@ export function SocialView({
           onPostPublished={handlePostPublished}
         />
 
-        {/* Floating Containerless Top Feed Tabs: لك | المتابَعون | الأكثر تفاعلًا */}
+        {/* Inline TikTok-Layout Header Bar: LIVE TV (Right/Start) | لك · المتابَعون · الأكثر تفاعلًا | Search (Left/End) */}
         {!activeHashtag && (
-          <div
-            style={{ top: 'max(10px, env(safe-area-inset-top))' }}
-            className="sticky z-20 px-3 py-1.5 flex items-center justify-center pointer-events-none"
-          >
-            <div className="pointer-events-auto inline-flex items-center gap-5 py-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+          <div ref={inlineTabsRef} className="px-3.5 py-2 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenLive?.()}
+              aria-label={lang === 'en' ? 'Live' : 'مباشر'}
+              title={lang === 'en' ? 'Live' : 'البث المباشر'}
+              className="text-[#E4E4E7] hover:text-white cursor-pointer p-1 bg-transparent shrink-0"
+            >
+              <LiveTv2026Icon className="w-[23px] h-[23px]" />
+            </button>
+
+            <div className="inline-flex items-center gap-4 sm:gap-5 py-1">
               {[
                 { id: 'for_you' as const, ar: 'لك', en: 'For You' },
                 { id: 'following' as const, ar: 'المتابَعون', en: 'Following' },
@@ -620,7 +708,7 @@ export function SocialView({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setFeedMode(tab.id)}
+                    onClick={() => selectFeedModeAndScrollTop(tab.id)}
                     className={`py-0.5 text-[13px] font-bold relative cursor-pointer transition-colors ${
                       active ? 'text-white' : 'text-[#8E8E93] hover:text-white'
                     }`}
@@ -644,6 +732,16 @@ export function SocialView({
                 </button>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenSmartSearch?.()}
+              aria-label={lang === 'en' ? 'Search' : 'بحث'}
+              title={lang === 'en' ? 'Search' : 'بحث ذكي'}
+              className="text-[#E4E4E7] hover:text-white cursor-pointer p-1 bg-transparent shrink-0"
+            >
+              <Search className="w-[21px] h-[21px]" strokeWidth={2.1} />
+            </button>
           </div>
         )}
 

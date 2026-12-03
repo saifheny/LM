@@ -39,6 +39,28 @@ body,
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Disable browser image/video long-press download/copy menus across ALL sections */
+img,
+video {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-user-drag: none !important;
+}
+
+/* Restrict text selection strictly to explicit text blocks & editable inputs */
+input,
+textarea,
+[contenteditable='true'],
+.select-text,
+.select-text * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default;
 }
 
 button,
