@@ -23,6 +23,7 @@ import {
 import { computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
 import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
 import { broadcast } from '../services/realtime.ts';
+import { pickAiReactionForMessage } from '../services/chatHelpers.ts';
 import {
   capHashtagsInText,
   capTagTokens,
@@ -406,6 +407,7 @@ export function createVideosRouter(): Router {
         isEdited: Boolean(r.is_edited),
         reportsCount: rCnt,
         isSensitive: rCnt >= computeSensitiveReportThreshold(Number(r.likes_count || 0)),
+        aiReaction: r.ai_reaction ? String(r.ai_reaction) : null,
         createdAt: r.created_at || new Date().toISOString(),
       };
     });
@@ -457,10 +459,14 @@ export function createVideosRouter(): Router {
     }
 
     const effectiveParentId = parentRow?.parent_id ? parentRow.parent_id : parentId || null;
+    const commentNowIso = new Date().toISOString();
+    const commentAiRx = shouldCallAi
+      ? pickAiReactionForMessage((content || '').trim() || cleanTranscript || '', true, audioUrl ? 'audio' : 'text')
+      : null;
 
     db.prepare(`
-      INSERT INTO video_comments (id, video_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO video_comments (id, video_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, ai_reaction, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.params.id,
@@ -471,7 +477,8 @@ export function createVideosRouter(): Router {
       Number(audioDurationSec || 5),
       cleanTranscript,
       shouldCallAi ? 1 : 0,
-      new Date().toISOString()
+      commentAiRx,
+      commentNowIso
     );
     db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
 
@@ -623,7 +630,7 @@ export function createVideosRouter(): Router {
 
       let aiOut: Awaited<ReturnType<typeof runLmAi>> = {
         ok: true,
-        reply: 'أهلاً بك! أنا معك على هذا الفيديو في نبض — أخبرني بما تريد معرفته عنه.',
+        reply: 'اكتب سؤالك عن الفيديو وسأجيبك مباشرة.',
         providerUsed: 'LM',
         modelUsed: 'fallback',
         latencyMs: 0,
@@ -645,15 +652,76 @@ export function createVideosRouter(): Router {
       }
       const aiId = `vc_${uuid().slice(0, 8)}`;
       const aiReplyParent = effectiveParentId || id;
+      const aiNowIso = new Date().toISOString();
       db.prepare(`
         INSERT INTO video_comments (id, video_id, user_id, parent_id, content, ai_summoned, created_at)
         VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), new Date().toISOString());
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), aiNowIso);
       db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
-      aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
+      aiReply = {
+        id: aiId,
+        parentId: aiReplyParent,
+        createdAt: aiNowIso,
+        ...aiOut,
+      };
     }
 
-    res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
+    const commenter = getUserOrNull(userId);
+    const userComment = {
+      id,
+      videoId: req.params.id,
+      userId,
+      parentId: effectiveParentId,
+      displayName: commenter?.displayName || 'مستخدم',
+      username: commenter?.username || 'user',
+      avatarColor: '#27272A',
+      avatarInitials: commenter?.avatarInitials || 'LM',
+      avatarUrl: commenter?.avatarUrl || null,
+      verified: Boolean(commenter?.verified),
+      isAi: false,
+      aiSummoned: shouldCallAi,
+      aiReaction: commentAiRx,
+      content: (content || '').trim(),
+      audioUrl: audioUrl || null,
+      audioDurationSec: Number(audioDurationSec || 5),
+      transcript: cleanTranscript,
+      likesCount: 0,
+      likedByMe: false,
+      isEdited: false,
+      reportsCount: 0,
+      isSensitive: false,
+      createdAt: commentNowIso,
+    };
+
+    const aiComment = aiReply
+      ? {
+          id: aiReply.id,
+          videoId: req.params.id,
+          userId: 'lm_ai',
+          parentId: aiReply.parentId,
+          displayName: 'AI',
+          username: 'ai',
+          avatarColor: '#27272A',
+          avatarInitials: 'AI',
+          avatarUrl: null,
+          verified: false,
+          isAi: true,
+          aiSummoned: false,
+          aiReaction: null,
+          content: aiReply.reply.trim(),
+          audioUrl: null,
+          audioDurationSec: 0,
+          transcript: null,
+          likesCount: 0,
+          likedByMe: false,
+          isEdited: false,
+          reportsCount: 0,
+          isSensitive: false,
+          createdAt: aiReply.createdAt,
+        }
+      : null;
+
+    res.json({ ok: true, id, parentId: effectiveParentId, aiReaction: commentAiRx, aiReply, userComment, aiComment });
     } catch (err) {
       next(err);
     }

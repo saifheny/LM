@@ -23,6 +23,7 @@ import { TranslateSheetModal } from '../shared/TranslateSheetModal';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
 import { useBackLayer } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
+import { aiReactionToEmoji, reconcileSubmittedComments } from '../../lib/commentSync';
 import { t } from '../../lib/i18n';
 import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 import { PULSE_TRANSLATE_LANGS } from './pulseHelpers';
@@ -209,24 +210,68 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
     }
 
     try {
-      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(
-        `/api/videos/${vidId}/comments`,
-        {
-          userId: user.id,
-          content: cleaned,
-          parentId: activeReply?.id || null,
-          invokeAi: shouldInvokeAi,
-        }
-      );
-      const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
-        `/api/videos/${vidId}/comments?userId=${user.id}`
-      );
-      commentsCacheRef.current[vidId] = res.comments;
-      setComments(res.comments);
-      onCommentsCountChange(vidId, res.comments.length);
-      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
-      if (autoExpandKey && shouldInvokeAi) {
+      const postRes = await apiPost<{
+        ok: boolean;
+        id?: string;
+        parentId?: string | null;
+        aiReaction?: string | null;
+        userComment?: VideoCommentItem | null;
+        aiComment?: VideoCommentItem | null;
+      }>(`/api/videos/${vidId}/comments`, {
+        userId: user.id,
+        content: cleaned,
+        parentId: activeReply?.id || null,
+        invokeAi: shouldInvokeAi,
+      });
+
+      setComments(prev => {
+        const nextList = reconcileSubmittedComments(
+          prev,
+          tempId,
+          postRes.userComment,
+          postRes.aiComment,
+          postRes.aiReaction
+        );
+        commentsCacheRef.current[vidId] = nextList;
+        onCommentsCountChange(vidId, nextList.length);
+        return nextList;
+      });
+
+      const autoExpandKey =
+        postRes.aiComment?.parentId ||
+        postRes.userComment?.parentId ||
+        postRes.parentId ||
+        rootParentId ||
+        postRes.userComment?.id ||
+        postRes.id;
+      if (autoExpandKey && (shouldInvokeAi || rootParentId || postRes.aiComment)) {
         setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
+      }
+
+      if (!postRes.userComment) {
+        const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
+          `/api/videos/${vidId}/comments?userId=${user.id}`
+        );
+        commentsCacheRef.current[vidId] = res.comments;
+        setComments(res.comments);
+        onCommentsCountChange(vidId, res.comments.length);
+      }
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (isAbort) {
+        try {
+          const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
+            `/api/videos/${vidId}/comments?userId=${user.id}`
+          );
+          commentsCacheRef.current[vidId] = res.comments;
+          setComments(res.comments);
+          onCommentsCountChange(vidId, res.comments.length);
+        } catch {
+          // keep optimistic comment
+        }
+      } else {
+        setComments(prev => prev.filter(c => c.id !== tempId));
+        onShowToast(err instanceof Error ? err.message : 'تعذر إرسال التعليق.');
       }
     } finally {
       setSubmittingComment(false);
@@ -281,31 +326,72 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
 
     try {
       const up = await apiUploadFile(file, 'voice');
-      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(
-        `/api/videos/${vidId}/comments`,
-        {
-          userId: user.id,
-          content: '',
-          parentId: activeReply?.id || null,
-          audioUrl: up.url,
-          audioDurationSec: durationSec,
-          transcript: liveTranscript || null,
-          invokeAi: shouldInvokeAi,
-        }
-      );
-      const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
-        `/api/videos/${vidId}/comments?userId=${user.id}`
-      );
-      commentsCacheRef.current[vidId] = res.comments;
-      setComments(res.comments);
-      onCommentsCountChange(vidId, res.comments.length);
-      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
-      if (autoExpandKey && shouldInvokeAi) {
+      const postRes = await apiPost<{
+        ok: boolean;
+        id?: string;
+        parentId?: string | null;
+        aiReaction?: string | null;
+        userComment?: VideoCommentItem | null;
+        aiComment?: VideoCommentItem | null;
+      }>(`/api/videos/${vidId}/comments`, {
+        userId: user.id,
+        content: '',
+        parentId: activeReply?.id || null,
+        audioUrl: up.url,
+        audioDurationSec: durationSec,
+        transcript: liveTranscript || null,
+        invokeAi: shouldInvokeAi,
+      });
+
+      setComments(prev => {
+        const nextList = reconcileSubmittedComments(
+          prev,
+          tempId,
+          postRes.userComment,
+          postRes.aiComment,
+          postRes.aiReaction
+        );
+        commentsCacheRef.current[vidId] = nextList;
+        onCommentsCountChange(vidId, nextList.length);
+        return nextList;
+      });
+
+      const autoExpandKey =
+        postRes.aiComment?.parentId ||
+        postRes.userComment?.parentId ||
+        postRes.parentId ||
+        rootParentId ||
+        postRes.userComment?.id ||
+        postRes.id;
+      if (autoExpandKey && (shouldInvokeAi || rootParentId || postRes.aiComment)) {
         setExpandedReplyCounts(prev => ({ ...prev, [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24) }));
       }
+
+      if (!postRes.userComment) {
+        const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
+          `/api/videos/${vidId}/comments?userId=${user.id}`
+        );
+        commentsCacheRef.current[vidId] = res.comments;
+        setComments(res.comments);
+        onCommentsCountChange(vidId, res.comments.length);
+      }
     } catch (err) {
-      setComments(prev => prev.filter(c => c.id !== tempId));
-      onShowToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة الصوتية.');
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (isAbort) {
+        try {
+          const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
+            `/api/videos/${vidId}/comments?userId=${user.id}`
+          );
+          commentsCacheRef.current[vidId] = res.comments;
+          setComments(res.comments);
+          onCommentsCountChange(vidId, res.comments.length);
+        } catch {
+          // keep optimistic comment
+        }
+      } else {
+        setComments(prev => prev.filter(c => c.id !== tempId));
+        onShowToast(err instanceof Error ? err.message : 'تعذر إرسال الرسالة الصوتية.');
+      }
     } finally {
       try {
         URL.revokeObjectURL(localAudioUrl);
@@ -590,6 +676,15 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                             </button>
                           )}
                           {c.userId === user.id && <QuickRemovePill onRemove={() => deleteComment(c.id)} />}
+                          {c.aiReaction && aiReactionToEmoji(c.aiReaction) && (
+                            <span
+                              title={lang === 'en' ? 'AI reacted' : 'تفاعل الذكاء الاصطناعي'}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[10.5px] font-medium text-[#E4E4E7]"
+                            >
+                              <span>{aiReactionToEmoji(c.aiReaction)}</span>
+                              <span className="text-[9.5px] text-[#38BDF8] font-semibold">AI</span>
+                            </span>
+                          )}
                           {!c.isAi && c.userId !== user.id && (
                             <button
                               type="button"
@@ -621,7 +716,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                     {(sub.length > 0 || (aiTyping && aiTypingParentId === c.id)) &&
                       (() => {
                         const hasAiSub = sub.some(r => r.isAi);
-                        const defaultPreview = sub.length > 1 || hasAiSub ? 1 : 0;
+                        const defaultPreview = hasAiSub ? sub.length : sub.length > 1 ? 1 : 0;
                         const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                         const visibleSub = sub.slice(0, shownCount);
                         const remainingSub = sub.length - shownCount;
@@ -815,6 +910,15 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                     )}
                                     {rep.userId === user.id && (
                                       <QuickRemovePill onRemove={() => deleteComment(rep.id)} />
+                                    )}
+                                    {rep.aiReaction && aiReactionToEmoji(rep.aiReaction) && (
+                                      <span
+                                        title={lang === 'en' ? 'AI reacted' : 'تفاعل الذكاء الاصطناعي'}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[10.5px] font-medium text-[#E4E4E7]"
+                                      >
+                                        <span>{aiReactionToEmoji(rep.aiReaction)}</span>
+                                        <span className="text-[9.5px] text-[#38BDF8] font-semibold">AI</span>
+                                      </span>
                                     )}
                                     {!rep.isAi && rep.userId !== user.id && (
                                       <button

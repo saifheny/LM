@@ -1,0 +1,306 @@
+import express from 'express';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+
+const tempBase = fs.mkdtempSync(path.join(os.tmpdir(), 'lm_followup_test_'));
+const tempDataDir = path.join(tempBase, 'data');
+const tempUploadsDir = path.join(tempBase, 'uploads');
+fs.mkdirSync(tempDataDir, { recursive: true });
+fs.mkdirSync(tempUploadsDir, { recursive: true });
+process.env.LM_DATA_DIR = tempDataDir;
+process.env.LM_UPLOADS_DIR = tempUploadsDir;
+
+const { db, initDatabase } = await import('../server/db.ts');
+const { signSessionToken } = await import('../server/authSecurity.ts');
+const { enforceSessionIdentity } = await import('../server/services/requestSecurity.ts');
+const { initRealtime } = await import('../server/services/realtime.ts');
+const { createChatRouter } = await import('../server/routes/chat.ts');
+const { createSocialRouter } = await import('../server/routes/social.ts');
+const { createVideosRouter } = await import('../server/routes/videos.ts');
+const { createAiProvidersRouter } = await import('../server/routes/aiProviders.ts');
+const { cleanAiOutputFormatting } = await import('../server/aiGateway.ts');
+const { pickAiReactionForMessage, reactionKeyToEmoji } = await import('../server/services/chatHelpers.ts');
+const { detectPlatformSearchScope, toolSearchPlatformDeepAsync } = await import('../server/ai/snapshot.ts');
+const { triggerLmAiProactiveCheckIn } = await import('../server/aiAgentEngine.ts');
+const { aiReactionToEmoji, reconcileSubmittedComments } = await import('../src/lib/commentSync.ts');
+
+function connectWs(port: number, token: string): Promise<{ ws: WebSocket; frames: Array<{ event: string; payload: Record<string, unknown> }> }> {
+  return new Promise((resolve, reject) => {
+    const frames: Array<{ event: string; payload: Record<string, unknown> }> = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`);
+    ws.on('message', raw => {
+      try {
+        frames.push(JSON.parse(String(raw)) as { event: string; payload: Record<string, unknown> });
+      } catch {
+        // ignore
+      }
+    });
+    ws.once('open', () => setTimeout(() => resolve({ ws, frames }), 120));
+    ws.once('error', reject);
+  });
+}
+
+describe('Follow-Up Improvements Suite', () => {
+  let server: http.Server;
+  let port = 0;
+  let baseUrl = '';
+  let tokKarim = '';
+  let tokMariam = '';
+  let dmId = '';
+
+  beforeAll(async () => {
+    initDatabase();
+    tokKarim = signSessionToken('u_karim');
+    tokMariam = signSessionToken('u_mariam');
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api', enforceSessionIdentity);
+    app.use(createChatRouter());
+    app.use(createSocialRouter());
+    app.use(createVideosRouter());
+    app.use(createAiProvidersRouter());
+
+    server = http.createServer(app);
+    initRealtime(server);
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        port = typeof addr === 'object' && addr ? addr.port : 0;
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+
+    const dmRes = await fetch(`${baseUrl}/api/conversations/dm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim', targetUserId: 'u_mariam' }),
+    });
+    const dmJson = (await dmRes.json()) as { ok: boolean; id?: string; conversationId?: string };
+    dmId = dmJson.id || dmJson.conversationId || '';
+    expect(dmId).toBeTruthy();
+  });
+
+  afterAll(async () => {
+    try {
+      server?.closeAllConnections?.();
+    } catch {
+      // ignore
+    }
+    await new Promise<void>(resolve => server?.close(() => resolve()));
+    try {
+      fs.rmSync(tempBase, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  });
+
+  it('strips repetitive greetings and ASCII dividers cleanly', () => {
+    const dirty = [
+      'أهلاً يا ندى!',
+      'نورت منصة LM!',
+      '---',
+      'الإجابة المباشرة لسؤالك هنا.',
+      '===',
+      '[...]',
+      '',
+      '',
+      '',
+      'تفاصيل إضافية.',
+    ].join('\n');
+    const clean = cleanAiOutputFormatting(dirty);
+    expect(clean).not.toContain('أهلاً يا ندى');
+    expect(clean).not.toContain('نورت منصة LM');
+    expect(clean).not.toContain('---');
+    expect(clean).not.toContain('===');
+    expect(clean).not.toContain('[...]');
+    expect(clean).toBe('الإجابة المباشرة لسؤالك هنا.\n\nتفاصيل إضافية.');
+  });
+
+  it('picks varied contextual AI reactions instead of defaulting to static like', () => {
+    expect(pickAiReactionForMessage('هههههه موتني ضحك والله', true)).toBe('haha');
+    expect(pickAiReactionForMessage('بحبك يا صاحبي تسلم بجد ❤️', true)).toBe('love');
+    expect(pickAiReactionForMessage('عاش جداً شغل أسطوري وممتاز 🔥', true)).toBe('fire');
+    expect(pickAiReactionForMessage('معقول بجد إزاي حصل كده؟!', true)).toBe('wow');
+    expect(pickAiReactionForMessage('مخنوق وتعبان أوي النهاردة 😔', true)).toBe('sad');
+    expect(reactionKeyToEmoji('haha')).toBe('😂');
+    expect(aiReactionToEmoji('fire')).toBe('🔥');
+  });
+
+  it('isolates private AI questions and answers from DM peers in REST, WS, and sidebar preview', async () => {
+    const wsKarim = await connectWs(port, tokKarim);
+    const wsMariam = await connectWs(port, tokMariam);
+
+    try {
+      const secretQuestion = 'سؤال سري لـ @LM عن خطتي';
+      const postRes = await fetch(`${baseUrl}/api/conversations/${dmId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+        body: JSON.stringify({
+          senderId: 'u_karim',
+          content: secretQuestion,
+          msgType: 'text',
+          invokeAi: true,
+          aiVisibility: 'private',
+        }),
+      });
+      expect(postRes.status).toBe(200);
+      await new Promise(r => setTimeout(r, 250));
+
+      const karimMsgsRes = await fetch(`${baseUrl}/api/conversations/${dmId}/messages?userId=u_karim`, {
+        headers: { Authorization: `Bearer ${tokKarim}` },
+      });
+      expect(karimMsgsRes.status).toBe(200);
+      const karimMsgs = (await karimMsgsRes.json()) as {
+        messages: Array<{ content: string; senderId: string; isAiPrivate?: boolean }>;
+      };
+      const sawSecretAsKarim = karimMsgs.messages.some(m => m.content.includes('سؤال سري') && m.isAiPrivate);
+      const sawAiReplyAsKarim = karimMsgs.messages.some(m => m.senderId === 'lm_ai' && m.isAiPrivate);
+      expect(sawSecretAsKarim).toBe(true);
+      expect(sawAiReplyAsKarim).toBe(true);
+
+      const mariamMsgsRes = await fetch(`${baseUrl}/api/conversations/${dmId}/messages?userId=u_mariam`, {
+        headers: { Authorization: `Bearer ${tokMariam}` },
+      });
+      expect(mariamMsgsRes.status).toBe(200);
+      const mariamMsgs = (await mariamMsgsRes.json()) as {
+        messages: Array<{ content: string; senderId: string }>;
+      };
+      expect(mariamMsgs.messages.some(m => m.content.includes('سؤال سري'))).toBe(false);
+      expect(mariamMsgs.messages.some(m => m.senderId === 'lm_ai')).toBe(false);
+
+      // Mariam's conversation list must not reveal the private message snippet or unread bump
+      const mariamConvsRes = await fetch(`${baseUrl}/api/conversations?userId=u_mariam`, {
+        headers: { Authorization: `Bearer ${tokMariam}` },
+      });
+      const mariamConvs = (await mariamConvsRes.json()) as {
+        conversations: Array<{ id: string; lastMessage: string; unreadCount: number }>;
+      };
+      const mariamDm = mariamConvs.conversations.find(c => c.id === dmId);
+      expect(mariamDm?.lastMessage || '').not.toContain('سؤال سري');
+
+      // Mariam's WebSocket should NOT have received chat:message for the private Q&A
+      const mariamChatFrames = wsMariam.frames.filter(f => f.event === 'chat:message' && f.payload.conversationId === dmId);
+      expect(mariamChatFrames.length).toBe(0);
+      expect(wsKarim.frames.some(f => f.event === 'chat:message' && f.payload.conversationId === dmId)).toBe(true);
+    } finally {
+      wsKarim.ws.close();
+      wsMariam.ws.close();
+    }
+  });
+
+  it('returns immediate reconciled userComment, aiComment, and dynamic aiReaction on comments', async () => {
+    const res = await fetch(`${baseUrl}/api/posts/p_1/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        content: 'هههه تحفة بجد الصورة دي @LM',
+        invokeAi: true,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      ok: boolean;
+      id: string;
+      aiReaction: string | null;
+      userComment: { id: string; aiReaction?: string | null; content: string };
+      aiComment: { id: string; parentId: string; isAi?: boolean; content: string } | null;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.aiReaction).toBe('haha');
+    expect(body.userComment.id).toBe(body.id);
+    expect(body.userComment.aiReaction).toBe('haha');
+    expect(body.aiComment?.isAi).toBe(true);
+    expect(body.aiComment?.parentId).toBe(body.id);
+
+    const vRes = await fetch(`${baseUrl}/api/videos/v_1/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        content: 'جامد عاش أوي الفيديو ده @LM',
+        invokeAi: true,
+      }),
+    });
+    expect(vRes.status).toBe(200);
+    const vBody = (await vRes.json()) as typeof body;
+    expect(vBody.aiReaction).toBe('fire');
+    expect(vBody.aiComment?.isAi).toBe(true);
+
+    // Client reconciliation replaces optimistic temp comment seamlessly without losing order
+    const reconciled = reconcileSubmittedComments(
+      [{ id: 'old_1', content: 'أهلا' }, { id: 'tmp_1', content: 'هههه تحفة' }],
+      'tmp_1',
+      body.userComment,
+      body.aiComment,
+      body.aiReaction
+    );
+    expect(reconciled.map(c => c.id)).toEqual(['old_1', body.userComment.id, body.aiComment!.id]);
+  });
+
+  it('splits song search strictly by scope (posts_only vs library_only vs both) and surfaces matched song posts', async () => {
+    expect(detectPlatformSearchScope('هل يوجد أغاني لعمرو دياب في المنشورات؟')).toBe('posts_only');
+    expect(detectPlatformSearchScope('هل يوجد أغاني لعمرو دياب في المكتبة؟')).toBe('library_only');
+    expect(detectPlatformSearchScope('أغاني عمرو دياب')).toBe('both');
+
+    // Insert a post whose uploaded audio filename is generic, but fingerprinted in audio_song_ids as Amr Diab!
+    db.prepare(`
+      INSERT INTO posts (id, user_id, topic, content, music_url, music_title, score, likes_count, created_at)
+      VALUES ('p_amr_test', 'u_karim', 'عام', 'اسمعوا الصوت ده مع الغروب', '/uploads/generic_clip_123.mp3', 'نغم هادئ · LM', 1, 1, datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT OR REPLACE INTO audio_song_ids (url, title, artist, status)
+      VALUES ('/uploads/generic_clip_123.mp3', 'Tamally Maak', 'Amr Diab', 'found')
+    `).run();
+
+    const postsOnlyRes = await toolSearchPlatformDeepAsync('u_karim', 'هل يوجد أغاني عمرو دياب في المنشورات؟', {
+      allowChatSearch: false,
+      includeMusicCatalog: false,
+      searchScope: 'posts_only',
+    });
+    expect(postsOnlyRes.cards.some(c => c.kind === 'post' && c.targetId === 'p_amr_test')).toBe(true);
+    expect(postsOnlyRes.cards.some(c => c.id.startsWith('card_cat_'))).toBe(false);
+
+    const libraryOnlyRes = await toolSearchPlatformDeepAsync('u_karim', 'هل يوجد أغاني لهادئ في المكتبة؟', {
+      allowChatSearch: false,
+      includeMusicCatalog: true,
+      searchScope: 'library_only',
+    });
+    expect(libraryOnlyRes.cards.some(c => c.kind === 'post')).toBe(false);
+  });
+
+  it('triggers varied non-repeating proactive check-ins when full permissions are enabled', async () => {
+    const permRes = await fetch(`${baseUrl}/api/ai/permissions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        autoExecuteActions: true,
+        allowChatSearch: true,
+        allowSendMessages: true,
+        allowPostSocial: true,
+        allowComment: true,
+        allowAgentControl: true,
+      }),
+    });
+    expect(permRes.status).toBe(200);
+    await new Promise(r => setTimeout(r, 150));
+
+    const notifs = db
+      .prepare("SELECT text, type FROM notifications WHERE user_id = 'u_karim' AND type = 'ai_checkin' ORDER BY rowid DESC")
+      .all() as Array<{ text: string; type: string }>;
+    expect(notifs.length).toBeGreaterThanOrEqual(1);
+    const firstMsg = notifs[0].text;
+
+    // Simulate elapsed time and verify next proactive question varies without repeating
+    db.prepare("UPDATE ai_permissions SET last_checkin_at = '2020-01-01T00:00:00.000Z' WHERE user_id = 'u_karim'").run();
+    const second = await triggerLmAiProactiveCheckIn('u_karim', { immediate: false });
+    expect(second.sent).toBe(true);
+    expect(second.text).not.toBe(firstMsg);
+  });
+});

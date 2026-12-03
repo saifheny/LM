@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CornerUpLeft, Mic, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
+import { Check, CornerUpLeft, Eye, Lock, Mic, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import type { ChatMessageItem, ConversationItem, Lang } from '../../types';
 import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { LiveVoiceRecorder } from '../shared/VoiceStudio2026';
@@ -19,10 +19,12 @@ interface ChatComposerBarProps {
   replyTarget: ChatMessageItem | null;
   sharedForAi: ChatMessageItem | null;
   invokeAiMode: boolean;
+  aiVisibility: 'public' | 'private';
   membershipLoading: boolean;
   prefillDraft?: { key: number; text: string } | null;
   onComposerFocusChange: (focused: boolean) => void;
   onToggleInvokeAiMode: () => void;
+  onChangeAiVisibility: (mode: 'public' | 'private') => void;
   onClearContextBar: () => void;
   onSendText: (content: string) => Promise<void>;
   onSendVoice: (file: File, durationSec: number, liveTranscript?: string | null) => Promise<void>;
@@ -47,10 +49,12 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
   replyTarget,
   sharedForAi,
   invokeAiMode,
+  aiVisibility,
   membershipLoading,
   prefillDraft,
   onComposerFocusChange,
   onToggleInvokeAiMode,
+  onChangeAiVisibility,
   onClearContextBar,
   onSendText,
   onSendVoice,
@@ -411,10 +415,34 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
 
             {invokeAiMode && !editingMsg && (
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1">
-                <span className="px-2.5 py-1 rounded-full bg-[#242632]/90 border border-white/[0.14] text-[10.5px] font-semibold text-white shrink-0 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-[#38BDF8]" />
-                  <span>{lang === 'en' ? 'LM AI Active in Chat' : 'LM AI مفعّل معك في الدردشة'}</span>
-                </span>
+                <div className="inline-flex items-center p-0.5 rounded-full bg-[#1C1E28]/95 border border-white/[0.12] shrink-0">
+                  <button
+                    type="button"
+                    data-testid="ai-vis-public"
+                    onClick={() => onChangeAiVisibility('public')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      aiVisibility === 'public'
+                        ? 'bg-[#25F4EE]/20 text-[#25F4EE] border border-[#25F4EE]/45'
+                        : 'text-[#A1A1AA] hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>{lang === 'en' ? 'Public' : 'مرئي للجميع'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ai-vis-private"
+                    onClick={() => onChangeAiVisibility('private')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      aiVisibility === 'private'
+                        ? 'bg-[#7C5CFF]/25 text-[#E9D5FF] border border-[#7C5CFF]/55'
+                        : 'text-[#A1A1AA] hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>{lang === 'en' ? 'Only me' : 'خاص لي فقط'}</span>
+                  </button>
+                </div>
                 {[
                   lang === 'en' ? 'Summarize chat' : 'لخّص المحادثة',
                   lang === 'en' ? 'Draft reply' : 'اكتب لي رد مناسب',

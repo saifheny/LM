@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UserProfile, ProviderConfig } from './types.ts';
 import { restoreDatabaseSnapshotIfConfigured } from './cloudPersistence.ts';
-import { runMigrations } from './migrations.ts';
+import { addColumnIfMissing, runMigrations } from './migrations.ts';
 import { hashPassword } from './authSecurity.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -541,6 +541,11 @@ export function initDatabase() {
 
   // Apply versioned transactional schema migrations & performance indexes safely
   runMigrations(db);
+  addColumnIfMissing(db, 'messages', 'ai_private_for_user_id', 'TEXT');
+  addColumnIfMissing(db, 'post_comments', 'ai_reaction', 'TEXT');
+  addColumnIfMissing(db, 'video_comments', 'ai_reaction', 'TEXT');
+  addColumnIfMissing(db, 'ai_permissions', 'last_checkin_at', 'TEXT');
+  addColumnIfMissing(db, 'ai_permissions', 'last_checkin_text', 'TEXT');
 
   // Ensure vertical Live feed has at least 4 rich rooms to swipe through
   const liveCount = (db.prepare('SELECT COUNT(*) as c FROM live_rooms WHERE is_active = 1').get() as { c: number }).c;

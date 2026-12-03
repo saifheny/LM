@@ -142,6 +142,7 @@ export interface SocialPost {
   isEdited?: boolean;
   reportsCount?: number;
   isSensitive?: boolean;
+  aiReaction?: string | null;
   createdAt: string;
 }
 
@@ -167,6 +168,7 @@ export interface PostCommentItem {
   isEdited?: boolean;
   reportsCount?: number;
   isSensitive?: boolean;
+  aiReaction?: string | null;
   createdAt: string;
 }
 
@@ -293,6 +295,7 @@ export interface ChatMessageItem {
   replyText: string | null;
   reactions: Record<string, string[]>;
   aiConsentRef: string | null;
+  isAiPrivate?: boolean;
   createdAt: string;
 }
 
@@ -318,6 +321,7 @@ export interface VideoCommentItem {
   isEdited?: boolean;
   reportsCount?: number;
   isSensitive?: boolean;
+  aiReaction?: string | null;
   createdAt: string;
 }
 

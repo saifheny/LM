@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, saveProviderConfig } from '../db.ts';
-import { buildMentionedPlatformAccountsContext } from '../aiAgentEngine.ts';
+import { buildMentionedPlatformAccountsContext, triggerLmAiProactiveCheckIn } from '../aiAgentEngine.ts';
 import { runLmAi, streamLmAi } from '../aiGateway.ts';
 import {
   executeScopedAction,
@@ -158,6 +158,7 @@ export function createAiProvidersRouter(): Router {
       pendingActions: prepass?.preparedActions || [],
       executedActions: prepass?.autoExecutedSummaries || [],
       platformResults: prepass?.platformResults || [],
+      permissionPrompt: prepass?.permissionPrompt || null,
     });
     } catch (err) {
       next(err);
@@ -289,6 +290,7 @@ export function createAiProvidersRouter(): Router {
         pendingActions: prepass?.preparedActions || [],
         executedActions: prepass?.autoExecutedSummaries || [],
         platformResults: prepass?.platformResults || [],
+        permissionPrompt: prepass?.permissionPrompt || null,
       });
     } catch (err) {
       sendEvent({
@@ -714,7 +716,7 @@ export function createAiProvidersRouter(): Router {
     });
   });
 
-  router.post('/api/ai/permissions', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {
+  router.post('/api/ai/permissions', requireAuthenticatedSession, async (req: AuthenticatedRequest, res) => {
     const uid = req.authUserId!;
     const b = (req.body || {}) as Record<string, unknown>;
     const row = updateAiPermissions(uid, {
@@ -725,6 +727,9 @@ export function createAiProvidersRouter(): Router {
       allowComment: typeof b.allowComment === 'boolean' ? b.allowComment : undefined,
       allowAgentControl: typeof b.allowAgentControl === 'boolean' ? b.allowAgentControl : undefined,
     });
+    if (b.autoExecuteActions === true) {
+      await triggerLmAiProactiveCheckIn(uid, { immediate: true });
+    }
     res.json({
       ok: true,
       permissions: {

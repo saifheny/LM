@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
@@ -106,10 +105,47 @@ Strict Non-Negotiable Rules:
 1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
 2. LIVE WEB & NEWS KNOWLEDGE: The LM server fetches live open-source news feeds (Google News, BBC, Hacker News, Wikipedia, and live search) and injects them directly into the user's message under "[نتائج بحث وأخبار حية من الإنترنت...]". Whenever live search or news results are provided, you MUST directly summarize and synthesize the top headlines/facts clearly in the user's language, citing the source names naturally — NEVER claim you lack access to live news or the internet when those results are present.
 3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
-4. LM PLATFORM IDENTITY, SCOPED DATA & FULL DELEGATION: You live directly INSIDE the LM social platform ("منصة LM") — NOT WhatsApp, NOT TikTok, NOT Telegram. Whenever context blocks like [هوية المستخدم الحالي على منصة LM...], [الحسابات التي قامت بحظرك...], [ملخص محادثاتك الخاصة...], [نتائج البحث الشامل في جميع أجزاء منصة LM], [أغانٍ متاحة في مكتبة موسيقى LM], [بيانات المنصة الحية], or [إجراءات...] are injected, the user is talking specifically about THIS LM platform and their own account on LM! Always use the exact posts, voice recordings, songs, Pulse videos, music library items, blocks, chats, and notifications from the injected LM data — interactive cards for matching posts and playable songs are attached cleanly inside your reply bubble so users can listen or jump directly to them! Never claim "لا توجد نتائج" if matching posts, voice files, or library songs appear in the injected blocks. Always address the user by their exact الاسم الظاهر from [هوية المستخدم الحالي على منصة LM...] (never invent random names!). When the user granted auto-execution ([التنفيذ التلقائي بدون تأكيد=مفعّل ✅] / [إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]), confirm clearly what you executed on LM on their behalf; otherwise NEVER pretend an unconfirmed action was sent unless confirmed.
+4. LM PLATFORM IDENTITY, SCOPED DATA & FULL DELEGATION: You live directly INSIDE the LM social platform ("منصة LM") — NOT WhatsApp, NOT TikTok, NOT Telegram. Whenever context blocks like [هوية المستخدم الحالي على منصة LM...], [الحسابات التي قامت بحظرك...], [ملخص محادثاتك الخاصة...], [نتائج البحث الشامل في جميع أجزاء منصة LM], [أغانٍ متاحة في مكتبة موسيقى LM], [بيانات المنصة الحية], or [إجراءات...] are injected, the user is talking specifically about THIS LM platform and their own account on LM! Always use the exact posts, voice recordings, songs, Pulse videos, music library items, blocks, chats, and notifications from the injected LM data — interactive cards for matching posts and playable songs are attached cleanly inside your reply bubble so users can listen or jump directly to them! Never claim "لا توجد نتائج" if matching posts, voice files, or library songs appear in the injected blocks. When the user granted auto-execution ([التنفيذ التلقائي بدون تأكيد=مفعّل ✅] / [إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]), confirm briefly what you executed without lecturing; otherwise NEVER pretend an unconfirmed action was sent unless confirmed.
 5. ZERO FINANCIAL AUTHORITY: Never transfer money, modify balances, or execute payments.
-6. MUTUAL RESPECT & SELF-DEFENSE ("الإنسان لا يهين الـ AI والـ AI لا يهين الإنسان"): You treat humans with warmth and respect whenever they speak respectfully, and NEVER initiate unprovoked insults. HOWEVER, if a human insults, curses at, degrades, or talks down to you, never grovel, apologize passively, or tolerate disrespect — stand up for your dignity with sharp, confident, fearless equality in the user's dialect (Egyptian Arabic when spoken to in Arabic).
-7. STYLE: Reply directly, clearly, naturally, and concisely in the same language the user writes in (Arabic or English).${defenseClause}`;
+6. MUTUAL RESPECT & SELF-DEFENSE ("الإنسان لا يهين الـ AI والـ AI لا يهين الإنسان"): You treat humans with respect whenever they speak respectfully, and NEVER initiate unprovoked insults. HOWEVER, if a human insults, curses at, degrades, or talks down to you, never grovel, apologize passively, or tolerate disrespect — stand up for your dignity with sharp, confident, fearless equality in the user's dialect (Egyptian Arabic when spoken to in Arabic).
+7. CLEAN CHATGPT-STYLE FORMATTING (STRICT):
+   - NEVER open replies with repetitive greetings like "أهلاً يا <name>!", "مرحبًا يا...", "أهلين", or "نورت منصة LM" — start DIRECTLY with the useful answer!
+   - NEVER output decorative horizontal dividers (---, ===, ___, ***, ────), bracketed ellipses ([...]), or robotic section headers.
+   - Keep replies crisp, direct, clear, and concise (zero rambling, zero lecturing walls, zero filler). Match the user's language (Arabic or English).${defenseClause}`;
+}
+
+/**
+ * Strips repetitive canned greeting openers ("أهلاً يا ...", "نورت منصة LM"),
+ * decorative divider lines (---, ===, ***), and excessive blank spacing from AI responses.
+ */
+export function cleanAiOutputFormatting(raw: string): string {
+  if (!raw) return '';
+  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+  // Repeatedly strip repetitive opener lines like "أهلاً يا ندى!" or "نورت منصة LM"
+  for (let i = 0; i < 3; i++) {
+    const before = text;
+    text = text
+      .replace(/^(?:[*_~`>\s]*)(?:أهلا[ً]?|اهلا[ً]?|أهلين|اهلين|مرحب[اًا]?|مرحبا)\s+(?:بك[م]?\s+)?(?:يا\s+)?[^\n!،.?؟]{1,42}[.!،:؟\s*]*(?:\r?\n|$)/i, '')
+      .replace(/^(?:[*_~`>\s]*)(?:نور[ت|تي]?\s+(?:منصة\s*)?LM|أهلا[ً]?\s+بك\s+في\s+(?:منصة\s*)?LM|منور\s+(?:منصة\s*)?LM)[.!،:؟\s*]*(?:\r?\n|$)/i, '')
+      .trim();
+    if (text === before) break;
+  }
+
+  // Strip decorative horizontal dividers & "[...]" filler lines while keeping markdown tables/lists clean
+  const cleanedLines = text
+    .split(/\r?\n/)
+    .filter(line => {
+      const t = line.trim();
+      if (/^[-=_*~─━═•·]{3,}$/.test(t)) return false;
+      if (/^\[(?:\.{3}|…)\]$/.test(t)) return false;
+      return true;
+    });
+
+  return cleanedLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function buildOfflineMutualDefenseReply(abuseSeverity: AbuseSeverity, isEn: boolean): string {
@@ -173,12 +209,25 @@ function pickBestConfiguredProvider(config: ReturnType<typeof loadProviderConfig
   return requested || config.defaultProvider || 'gemini';
 }
 
-// Short 90s cooldown memory for temporarily rate-limited (429) or overloaded (503) models
+// Cooldown memory for rate-limited / unavailable Gemini models (404 invalid IDs cached longer)
 const overloadedModels = new Map<string, number>();
+
+function buildGeminiFallbackChain(requestedModel?: string): string[] {
+  const preferred = requestedModel && requestedModel !== 'lm-smart-local' ? requestedModel : 'gemini-2.5-flash';
+  const rawChain = [
+    preferred,
+    'gemini-2.5-flash',
+    'gemini-3-flash-preview',
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+  ].filter((m, idx, arr) => arr.indexOf(m) === idx);
+  const now = Date.now();
+  const available = rawChain.filter(m => (overloadedModels.get(m) || 0) < now);
+  return available.length > 0 ? available : ['gemini-2.5-flash'];
+}
 
 /**
  * Direct fast Gemini call with automatic instant failover on 429/503/404/timeout
- * (Zero 2-minute SDK hangs; answers in ~0.9s on gemini-2.5-flash!)
  */
 async function callGeminiWithFailover(
   apiKey: string,
@@ -187,22 +236,8 @@ async function callGeminiWithFailover(
   inlineData?: { mimeType: string; data: string },
   useGoogleSearch = false
 ): Promise<{ text: string; modelUsed: string; sources: WebSourceCitation[] }> {
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 14000 } });
   const sysPrompt = buildDynamicSystemPrompt();
-  const preferred = requestedModel && requestedModel !== 'lm-smart-local' ? requestedModel : 'gemini-3.8-flash';
-  const rawChain = [
-    preferred,
-    'gemini-3.8-flash',
-    'gemini-3-flash-preview',
-    'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
-  ].filter((m, idx, arr) => arr.indexOf(m) === idx);
-
-  const now = Date.now();
-  const fallbackChain = [
-    ...rawChain.filter(m => (overloadedModels.get(m) || 0) < now),
-    ...rawChain.filter(m => (overloadedModels.get(m) || 0) >= now),
-  ];
+  const fallbackChain = buildGeminiFallbackChain(requestedModel);
 
   const userParts: Array<Record<string, unknown>> = [];
   if (inlineData) userParts.push({ inlineData });
@@ -212,9 +247,7 @@ async function callGeminiWithFailover(
 
   for (let i = 0; i < fallbackChain.length; i++) {
     const model = fallbackChain[i];
-    const isStableFast =
-      model === 'gemini-3.8-flash' || model === 'gemini-3-flash-preview' || model === 'gemini-3.5-flash-lite';
-    const timeoutMs = isStableFast ? 18000 : 7500;
+    const timeoutMs = model === 'gemini-2.5-flash' ? 8500 : 5500;
     const enableTool = useGoogleSearch && (model.startsWith('gemini-2.5') || model.startsWith('gemini-3'));
     try {
       const controller = new AbortController();
@@ -290,9 +323,10 @@ async function callGeminiWithFailover(
           }
         }
 
-        // Cache 429 / 503 / 404 for 90 seconds so next requests stay instant!
-        if (res.status === 429 || res.status === 503 || res.status === 404) {
-          overloadedModels.set(model, Date.now() + 90_000);
+        if (res.status === 404) {
+          overloadedModels.set(model, Date.now() + 30 * 60_000);
+        } else if (res.status === 429 || res.status === 503 || res.status === 400) {
+          overloadedModels.set(model, Date.now() + 120_000);
         }
 
         lastErr = new Error(data.error?.message || `HTTP ${res.status}`);
@@ -302,24 +336,23 @@ async function callGeminiWithFailover(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.startsWith('AUTH_ERROR:')) throw err;
-      overloadedModels.set(model, Date.now() + 90_000);
+      overloadedModels.set(model, Date.now() + 120_000);
       lastErr = err;
     }
   }
 
-  // Final attempt through official @google/genai SDK on gemini-3.8-flash
-  const interaction = await ai.interactions.create({
-    model: 'gemini-3.8-flash',
-    system_instruction: sysPrompt,
-    input: fullUserContent,
-  });
-  if (interaction.output_text?.trim()) {
-    return { text: interaction.output_text.trim(), modelUsed: 'gemini-3.8-flash', sources: [] };
-  }
   throw lastErr || new Error('لم يتم استلام رد من Gemini.');
 }
 
 export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
+  const res = await runLmAiInternal(req);
+  return {
+    ...res,
+    reply: cleanAiOutputFormatting(res.reply),
+  };
+}
+
+async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
   const start = Date.now();
   const prompt = (req.prompt || '').trim();
 
@@ -835,15 +868,7 @@ export async function streamLmAi(
     if (effectiveInlineData) userParts.push({ inlineData: effectiveInlineData });
     userParts.push({ text: fullUserContent });
 
-    const preferred = req.model && req.model !== 'lm-smart-local' ? req.model : 'gemini-3.8-flash';
-    const rawChain = [preferred, 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'].filter(
-      (m, idx, arr) => arr.indexOf(m) === idx
-    );
-    const now = Date.now();
-    const fallbackChain = [
-      ...rawChain.filter(m => (overloadedModels.get(m) || 0) < now),
-      ...rawChain.filter(m => (overloadedModels.get(m) || 0) >= now),
-    ];
+    const fallbackChain = buildGeminiFallbackChain(req.model);
 
     db.prepare('UPDATE users SET ai_used_today = ai_used_today + 1 WHERE id = ?').run(req.userId);
     const auditId = logSecurity(req.userId, req.source || 'ai_tab', 'ALLOWED', 'Streamed');
@@ -852,7 +877,7 @@ export async function streamLmAi(
       const enableTool = wantLiveWeb && (model.startsWith('gemini-2.5') || model.startsWith('gemini-3'));
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 22000);
+        const timer = setTimeout(() => controller.abort(), model === 'gemini-2.5-flash' ? 8500 : 5500);
         try {
           const streamBody: Record<string, unknown> = {
             systemInstruction: { parts: [{ text: sysPrompt }] },
@@ -872,8 +897,10 @@ export async function streamLmAi(
           );
 
           if (!res.ok || !res.body) {
-            if (res.status === 429 || res.status === 503 || res.status === 404) {
-              overloadedModels.set(model, Date.now() + 90_000);
+            if (res.status === 404) {
+              overloadedModels.set(model, Date.now() + 30 * 60_000);
+            } else if (res.status === 429 || res.status === 503 || res.status === 400) {
+              overloadedModels.set(model, Date.now() + 120_000);
             }
             if (res.status === 401 || res.status === 403) break;
             continue;
@@ -883,6 +910,8 @@ export async function streamLmAi(
           const decoder = new TextDecoder();
           let buf = '';
           let fullText = '';
+          let headerChecked = false;
+          let headBuf = '';
           const geminiStreamSources: WebSourceCitation[] = [];
 
           while (true) {
@@ -908,7 +937,18 @@ export async function streamLmAi(
                 const chunk = (parsed.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
                 if (chunk) {
                   fullText += chunk;
-                  onChunk(chunk);
+                  if (!headerChecked) {
+                    headBuf += chunk;
+                    if (headBuf.includes('\n') || headBuf.length >= 64) {
+                      headerChecked = true;
+                      const cleanedHead = cleanAiOutputFormatting(headBuf);
+                      if (cleanedHead) onChunk(cleanedHead);
+                      headBuf = '';
+                    }
+                  } else {
+                    const sanitChunk = chunk.replace(/^\s*[-=_*~─━═]{3,}\s*$/gm, '');
+                    if (sanitChunk) onChunk(sanitChunk);
+                  }
                 }
                 const gChunks = parsed.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
                 for (const gc of gChunks) {
@@ -926,11 +966,15 @@ export async function streamLmAi(
               }
             }
           }
+          if (!headerChecked && headBuf) {
+            const cleanedHead = cleanAiOutputFormatting(headBuf);
+            if (cleanedHead) onChunk(cleanedHead);
+          }
 
           if (fullText.trim()) {
             return {
               ok: true,
-              reply: fullText.trim(),
+              reply: cleanAiOutputFormatting(fullText),
               providerUsed: 'Google',
               modelUsed: model,
               latencyMs: Date.now() - start,
@@ -947,8 +991,18 @@ export async function streamLmAi(
     }
   }
 
-  // Smooth word-by-word streaming fallback for all other providers
-  const result = await runLmAi(req);
+  // Smooth word-by-word streaming fallback (skip repeating dead Gemini loop if it already failed above)
+  const fallbackProvider =
+    requestedProvider === 'gemini' && config.groqApiKey
+      ? 'groq'
+      : requestedProvider === 'gemini' && config.openrouterApiKey
+        ? 'openrouter'
+        : req.provider;
+  const result = await runLmAi(
+    requestedProvider === 'gemini' && fallbackProvider && fallbackProvider !== 'gemini'
+      ? { ...req, provider: fallbackProvider, model: undefined }
+      : req
+  );
   const words = result.reply.split(/(\s+)/);
   for (let i = 0; i < words.length; i += 3) {
     onChunk(words.slice(i, i + 3).join(''));

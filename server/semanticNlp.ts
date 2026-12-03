@@ -87,7 +87,7 @@ const DOMAIN_RULES: Array<{ domain: SemanticDomain; rx: RegExp }> = [
   },
   {
     domain: 'comedy',
-    rx: /(نكته|مضحك|هزار|مسخره|فطست|هموت|ضحك|ههه+|كوميدي|ميمز|joke|funny|lmao|haha|lol|comedy|meme|[😂🤣😆😹])/i,
+    rx: /(نكته|مضحك|هزار|مسخره|فطست|هموت|ضحك|ههه+|كوميدي|ميمز|joke|funny|lmao|haha|lol|comedy|meme|😂|🤣|😆|😹)/i,
   },
   {
     domain: 'cinema_books',
@@ -135,7 +135,7 @@ export function analyzeSemantics(text: string): SemanticAnalysis {
     }
   }
 
-  const hasLaughter = /(ههه+|خ+|ككك+|😂|🤣|😹|😆|\blol\b|\blmao\b|\bhaha\b|نكته|مضحك|هزار)/i.test(norm);
+  const hasLaughter = /(ههه+|خخخ+|ككك+|😂|🤣|😹|😆|\blol\b|\blmao\b|\bhaha\b|نكته|مضحك|هزار)/i.test(norm);
   const hasSad = /(حزين|تعبان|مخنوق|زعلان|للاسف|وفاه|مات|مرض|وجع|صعب جدا|😢|😔|💔|\bsad\b)/i.test(norm);
   const hasWow = /(سبحان|واو|مش معقول|اخيرا|أخيرًا|مذهل|عظيم|اكتشاف|فضاء|🤯|😮|\bwow\b|\bamazing\b)/i.test(norm);
   const hasLove = /(بحب|احلى|أحلى|جميل|روعه|روقان|مريح|غروب|ايس\s*كريم|شوكولات|قهوه|شاي|موسيقي|❤️|😍|🥰|✨|\blove\b)/i.test(norm);

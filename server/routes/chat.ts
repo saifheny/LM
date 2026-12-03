@@ -27,6 +27,7 @@ import {
   batchGetLastMessages,
   batchGetUnreadCounts,
   emitConversationEvent,
+  emitConversationEventForUser,
   getConvAiCompanionState,
   getPeerLastReadRowId,
   markConversationRead,
@@ -80,7 +81,7 @@ export function createChatRouter(): Router {
     }
 
     const convIds = convs.map(c => String(c.id));
-    const lastMsgsMap = batchGetLastMessages(convIds);
+    const lastMsgsMap = batchGetLastMessages(convIds, viewerId);
     const unreadMap = batchGetUnreadCounts(viewerId, convIds);
 
     const enriched = convs.map(c => {
@@ -660,13 +661,25 @@ export function createChatRouter(): Router {
     const beforeRowId = Number(req.query.beforeRowId || 0);
     const hasCursor = Number.isFinite(beforeRowId) && beforeRowId > 0;
 
-    const descRows = db.prepare(`
-      SELECT m.*, m.rowid as msg_rowid, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
-      FROM messages m
-      LEFT JOIN users u ON m.sender_id = u.id
-      WHERE m.conversation_id = ? ${hasCursor ? 'AND m.rowid < ?' : ''}
-      ORDER BY m.rowid DESC LIMIT ?
-    `).all(...(hasCursor ? [convId, beforeRowId, limit + 1] : [convId, limit + 1])) as Array<Record<string, unknown>>;
+    const descRows = viewerId
+      ? (db.prepare(`
+          SELECT m.*, m.rowid as msg_rowid, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+          FROM messages m
+          LEFT JOIN users u ON m.sender_id = u.id
+          WHERE m.conversation_id = ?
+            AND (m.ai_private_for_user_id IS NULL OR m.ai_private_for_user_id = ?)
+            ${hasCursor ? 'AND m.rowid < ?' : ''}
+          ORDER BY m.rowid DESC LIMIT ?
+        `).all(...(hasCursor ? [convId, viewerId, beforeRowId, limit + 1] : [convId, viewerId, limit + 1])) as Array<Record<string, unknown>>)
+      : (db.prepare(`
+          SELECT m.*, m.rowid as msg_rowid, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url
+          FROM messages m
+          LEFT JOIN users u ON m.sender_id = u.id
+          WHERE m.conversation_id = ?
+            AND m.ai_private_for_user_id IS NULL
+            ${hasCursor ? 'AND m.rowid < ?' : ''}
+          ORDER BY m.rowid DESC LIMIT ?
+        `).all(...(hasCursor ? [convId, beforeRowId, limit + 1] : [convId, limit + 1])) as Array<Record<string, unknown>>);
 
     const hasMore = descRows.length > limit;
     const rows = (hasMore ? descRows.slice(0, limit) : descRows).reverse();
@@ -717,6 +730,7 @@ export function createChatRouter(): Router {
           replyText: r.reply_text ? String(r.reply_text) : null,
           reactions,
           aiConsentRef: r.ai_consent_ref,
+          isAiPrivate: Boolean(r.ai_private_for_user_id),
           createdAt: r.created_at,
         };
       }),
@@ -755,7 +769,7 @@ export function createChatRouter(): Router {
     try {
     const {
       senderId, content, msgType, mediaUrl, audioDurationSec, transcript,
-      isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet,
+      isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet, aiVisibility,
     } = req.body as {
       senderId: string;
       content: string;
@@ -769,6 +783,7 @@ export function createChatRouter(): Router {
       replyText?: string;
       invokeAi?: boolean;
       sharedSnippet?: string;
+      aiVisibility?: 'public' | 'private';
     };
     if (!senderId || (!content?.trim() && !mediaUrl)) {
       return res.status(400).json({ ok: false, error: 'الرسالة فارغة.' });
@@ -818,10 +833,10 @@ export function createChatRouter(): Router {
     const msgId = `m_${uuid().slice(0, 8)}`;
 
     // Check if user is replying to an existing message (including replying directly to LM AI!)
-    let repliedMsg: { sender_id: string; content: string; transcript?: string | null; display_name?: string } | undefined;
+    let repliedMsg: { sender_id: string; content: string; transcript?: string | null; ai_private_for_user_id?: string | null; display_name?: string } | undefined;
     if (replyToId) {
       repliedMsg = db.prepare(`
-        SELECT m.sender_id, m.content, m.transcript, u.display_name
+        SELECT m.sender_id, m.content, m.transcript, m.ai_private_for_user_id, u.display_name
         FROM messages m LEFT JOIN users u ON m.sender_id = u.id
         WHERE m.id = ?
       `).get(replyToId) as typeof repliedMsg;
@@ -832,6 +847,12 @@ export function createChatRouter(): Router {
       /^(\/ai|-ai|@lm(?:\s*ai)?|\/)/i.test((content || '').trim()) ||
       /@(?:lm(?:\s*ai)?|ai)\b/i.test(content || '') ||
       repliedMsg?.sender_id === 'lm_ai';
+
+    const privateForUserId =
+      shouldInvokeAi &&
+      (aiVisibility === 'private' || (aiVisibility !== 'public' && repliedMsg?.ai_private_for_user_id === senderId))
+        ? senderId
+        : null;
 
     let cleanTranscript = transcript && transcript.trim() ? transcript.trim() : null;
     if (msgType === 'audio' && mediaUrl && !cleanTranscript) {
@@ -859,8 +880,8 @@ export function createChatRouter(): Router {
     db.prepare(`
       INSERT INTO messages (
         id, conversation_id, sender_id, content, msg_type, media_url, audio_duration_sec, transcript,
-        is_spoiler, auto_sensitive, ai_summoned, reply_to_id, reply_sender, reply_text, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        is_spoiler, auto_sensitive, ai_summoned, ai_private_for_user_id, reply_to_id, reply_sender, reply_text, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       msgId,
       req.params.id,
@@ -873,6 +894,7 @@ export function createChatRouter(): Router {
       isSpoiler ? 1 : 0,
       explicitCheck.isExplicit ? 1 : 0,
       shouldInvokeAi ? 1 : 0,
+      privateForUserId,
       replyToId || null,
       replySender || null,
       replyText || null,
@@ -880,13 +902,17 @@ export function createChatRouter(): Router {
     );
 
     markConversationRead(req.params.id, senderId);
-    emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });
+    if (privateForUserId) {
+      emitConversationEventForUser(privateForUserId, 'chat:message', { conversationId: req.params.id, msgId });
+    } else {
+      emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });
+    }
 
-    // Notify DM recipient immediately when a new direct message arrives
+    // Notify DM recipient immediately when a visible direct message arrives
     const dmConvRow = db.prepare('SELECT type, dm_key FROM conversations WHERE id = ?').get(req.params.id) as
       | { type?: string; dm_key?: string | null }
       | undefined;
-    if (dmConvRow?.type === 'dm' && dmConvRow.dm_key) {
+    if (!privateForUserId && dmConvRow?.type === 'dm' && dmConvRow.dm_key) {
       const recipientId = dmConvRow.dm_key.split('::').find(uid => uid !== senderId);
       if (recipientId) {
         createNotification({
@@ -969,21 +995,26 @@ export function createChatRouter(): Router {
       const aiMsgId = `m_${uuid().slice(0, 8)}`;
       const senderRow = getUserOrNull(senderId);
       db.prepare(`
-        INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, reply_to_id, reply_sender, reply_text, ai_consent_ref, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_private_for_user_id, reply_to_id, reply_sender, reply_text, ai_consent_ref, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         aiMsgId,
         req.params.id,
         'lm_ai',
         aiResult.reply,
         'ai_reply',
+        privateForUserId,
         msgId,
         senderRow?.displayName || 'المستخدم',
         cleanPrompt.slice(0, 60),
         aiResult.securityAuditId,
         nowStr
       );
-      emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId: aiMsgId });
+      if (privateForUserId) {
+        emitConversationEventForUser(privateForUserId, 'chat:message', { conversationId: req.params.id, msgId: aiMsgId });
+      } else {
+        emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId: aiMsgId });
+      }
       const directRx = pickAiReactionForMessage(rawPrompt, true);
       if (directRx) applyAiReactionToMessage(msgId, req.params.id, directRx);
       aiReply = aiResult;

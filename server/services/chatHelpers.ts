@@ -92,20 +92,88 @@ export function getConvAiCompanionState(convId: string, viewerId?: string) {
 
 export function pickAiReactionForMessage(text: string, allowFrequent = false, msgType = 'text'): string | null {
   const clean = (text || '').trim();
-  if (!clean || clean.length < 2) return null;
-  const sem = analyzeSemantics(clean);
+  if (!clean && msgType === 'text') return null;
   if (msgType === 'video' || msgType === 'video_note' || msgType === 'image') {
-    if (sem.hasJokeOrLaughter) return 'haha';
-    return Math.random() < 0.3 ? 'like' : null;
+    const semMedia = clean ? analyzeSemantics(clean) : null;
+    if (semMedia?.hasJokeOrLaughter) return 'haha';
+    if (allowFrequent) return clean && /([❤️😍✨]|جميل|حلو|تحفة|روعة)/i.test(clean) ? 'love' : 'fire';
+    return Math.random() < 0.35 ? 'like' : null;
   }
-  if (sem.hasJokeOrLaughter) return 'haha';
-  if (/([❤️😍🥰💕]|بحب|وحشتني|تسلم|شكرا|شكرًا|حبيبي|جميل|ربنا يبارك|عظيم|\b(love|thanks|awesome)\b)/i.test(clean)) return 'love';
-  if (/([🔥💪🚀👏]|مبروك|نجحت|جامد|عاش|اسطور|مذهل|فخم)/i.test(clean)) return 'fire';
-  if (/([🤯😱😲]|مستحيل|بجد|يا نهار|واو|\b(wow|omg|really)\b)/i.test(clean)) return 'wow';
-  if (sem.recommendedReaction === 'sad') return 'sad';
-  if (allowFrequent && clean.length >= 10 && Math.random() < 0.45) return 'like';
+  if (clean.length < 2) return null;
+
+  const sem = analyzeSemantics(clean);
+  // 1. Laughter / sarcasm / funny jokes -> haha 😂
+  if (
+    sem.hasJokeOrLaughter ||
+    /(ههه+|خخه+|ككك+|هموت|فطست|مسخرة|نكتة|يخربيت|تحفة بجد ه|مش قادر|بموت|😂|🤣|😆|😹|\b(lmao|haha|lol|funny)\b)/i.test(clean)
+  ) {
+    return 'haha';
+  }
+  // 2. Celebrations / milestones -> fire
+  if (/(\bcongrats\b|ألف مبروك|مبروك عليك|كل سنة|عيد ميلاد|نجاح|تخرج|🎉|🥳|🎊)/i.test(clean)) {
+    return 'fire';
+  }
+  // 3. Sad / frustrated / rough mood -> sad 😢
+  if (
+    sem.recommendedReaction === 'sad' ||
+    /(تعبان|زهقان|مخنوق|زعلان|متضايق|بايظ|مقرف|حزين|للأسف|😔|😢|😭|💔|😩)/i.test(clean)
+  ) {
+    return 'sad';
+  }
+  // 4. Warmth / affection / praise / music aesthetics -> love ❤️
+  if (
+    /(❤️|😍|🥰|💕|💖|✨|🫶|بحب|وحشتني|تسلم|شكرا|شكرًا|حبيب|قلبي|عيوني|أحلى|رايق|تحفة|جميل|قمر|عسل|كيوت|ربنا يبارك|أحبك|\b(love|thanks|thank you|sweet|cute)\b)/i.test(
+      clean
+    )
+  ) {
+    return 'love';
+  }
+  // 5. Hype / excitement / awesome work -> fire 🔥
+  if (
+    /(🔥|💪|🚀|👏|💯|⚡|جامد|عاش|فاجر|أسطور|اسطور|عظمة|فخم|مبدع|خطير|ممتاز|شاطر|رائع|هايل|أحسنت|برافو|\b(fire|lit|dope|awesome|amazing|epic)\b)/i.test(
+      clean
+    )
+  ) {
+    return 'fire';
+  }
+  // 6. Surprise / curiosity / big question -> wow 😮
+  if (
+    /(🤯|😱|😲|😮|⁉️|مستحيل|بجد|يا نهار|معقول|واو|إزاي|ازاي|مذهل|غريب|صدفة|اكتشاف|\b(wow|omg|really|seriously|what\?!)\b)/i.test(
+      clean
+    )
+  ) {
+    return 'wow';
+  }
+  // 7. Engaged questions / longer conversational turns when AI is directly summoned:
+  // vary naturally instead of returning only static 'like'
+  if (allowFrequent) {
+    if (/[؟?]/.test(clean) && clean.length >= 14) return clean.length > 40 ? 'wow' : 'like';
+    if (msgType === 'audio') return 'love';
+    return clean.length >= 24 ? 'fire' : 'like';
+  }
   if (clean.length >= 16 && Math.random() < 0.25) return 'like';
   return null;
+}
+
+export function reactionKeyToEmoji(key?: string | null): string | null {
+  switch ((key || '').toLowerCase()) {
+    case 'haha':
+      return '😂';
+    case 'love':
+      return '❤️';
+    case 'fire':
+      return '🔥';
+    case 'wow':
+      return '😮';
+    case 'sad':
+      return '😢';
+    case 'celebrate':
+      return '🎉';
+    case 'like':
+      return '👍';
+    default:
+      return null;
+  }
 }
 
 /**
@@ -151,9 +219,14 @@ export function emitConversationEvent(convId: string, event: string, payload: un
   broadcast(event, payload);
 }
 
+export function emitConversationEventForUser(userId: string, event: string, payload: unknown): void {
+  if (!userId) return;
+  broadcastToUsers([userId], event, payload);
+}
+
 export function applyAiReactionToMessage(msgId: string, convId: string, emoji: string): void {
-  const row = db.prepare('SELECT reactions_json FROM messages WHERE id = ?').get(msgId) as
-    | { reactions_json?: string }
+  const row = db.prepare('SELECT reactions_json, ai_private_for_user_id FROM messages WHERE id = ?').get(msgId) as
+    | { reactions_json?: string; ai_private_for_user_id?: string | null }
     | undefined;
   if (!row) return;
   let reactions: Record<string, string[]> = {};
@@ -169,7 +242,11 @@ export function applyAiReactionToMessage(msgId: string, convId: string, emoji: s
   }
   reactions[emoji] = [...(reactions[emoji] || []), 'lm_ai'];
   db.prepare('UPDATE messages SET reactions_json = ? WHERE id = ?').run(JSON.stringify(reactions), msgId);
-  emitConversationEvent(convId, 'chat:message', { conversationId: convId, msgId });
+  if (row.ai_private_for_user_id) {
+    emitConversationEventForUser(String(row.ai_private_for_user_id), 'chat:message', { conversationId: convId, msgId });
+  } else {
+    emitConversationEvent(convId, 'chat:message', { conversationId: convId, msgId });
+  }
 }
 
 export function markConversationRead(convId: string, userId: string, upToRowId?: number): number {
@@ -213,27 +290,46 @@ export function batchGetUnreadCounts(viewerId: string, convIds: string[]): Map<s
   for (const cid of convIds) {
     const lastRid = readMap.get(cid) || 0;
     const cnt = db
-      .prepare('SELECT COUNT(*) as c FROM messages WHERE conversation_id = ? AND rowid > ? AND sender_id != ?')
-      .get(cid, lastRid, viewerId) as { c?: number } | undefined;
+      .prepare(
+        'SELECT COUNT(*) as c FROM messages WHERE conversation_id = ? AND rowid > ? AND sender_id != ? AND (ai_private_for_user_id IS NULL OR ai_private_for_user_id = ?)'
+      )
+      .get(cid, lastRid, viewerId, viewerId) as { c?: number } | undefined;
     out.set(cid, Number(cnt?.c || 0));
   }
   return out;
 }
 
-export function batchGetLastMessages(convIds: string[]): Map<string, { content: string; createdAt: string; msgType: string }> {
+export function batchGetLastMessages(
+  convIds: string[],
+  viewerId?: string
+): Map<string, { content: string; createdAt: string; msgType: string }> {
   const out = new Map<string, { content: string; createdAt: string; msgType: string }>();
   if (convIds.length === 0) return out;
-  const rows = db
-    .prepare(`
-      SELECT m.conversation_id, m.content, m.created_at, m.msg_type
-      FROM messages m
-      INNER JOIN (
-        SELECT conversation_id, MAX(rowid) AS max_rid
-        FROM messages
-        GROUP BY conversation_id
-      ) latest ON m.conversation_id = latest.conversation_id AND m.rowid = latest.max_rid
-    `)
-    .all() as Array<{ conversation_id: string; content: string; created_at: string; msg_type: string }>;
+  const rows = viewerId
+    ? (db
+        .prepare(`
+          SELECT m.conversation_id, m.content, m.created_at, m.msg_type
+          FROM messages m
+          INNER JOIN (
+            SELECT conversation_id, MAX(rowid) AS max_rid
+            FROM messages
+            WHERE ai_private_for_user_id IS NULL OR ai_private_for_user_id = ?
+            GROUP BY conversation_id
+          ) latest ON m.conversation_id = latest.conversation_id AND m.rowid = latest.max_rid
+        `)
+        .all(viewerId) as Array<{ conversation_id: string; content: string; created_at: string; msg_type: string }>)
+    : (db
+        .prepare(`
+          SELECT m.conversation_id, m.content, m.created_at, m.msg_type
+          FROM messages m
+          INNER JOIN (
+            SELECT conversation_id, MAX(rowid) AS max_rid
+            FROM messages
+            WHERE ai_private_for_user_id IS NULL
+            GROUP BY conversation_id
+          ) latest ON m.conversation_id = latest.conversation_id AND m.rowid = latest.max_rid
+        `)
+        .all() as Array<{ conversation_id: string; content: string; created_at: string; msg_type: string }>);
 
   for (const r of rows) {
     out.set(r.conversation_id, {

@@ -11,6 +11,7 @@ import {
   Globe,
   Image as ImageIcon,
   History,
+  MoreVertical,
   Pencil,
   ShieldCheck,
   Sparkles,
@@ -46,6 +47,8 @@ import { t } from '../../lib/i18n';
 interface AiViewProps {
   user: UserProfile;
   lang: Lang;
+  onUseAudioInSocial?: (music: { url: string; title: string }) => void;
+  onUseAudioInPulse?: (music: { url: string; title: string }) => void;
   onOpenPost?: (postId: string) => void;
   onOpenVideo?: (videoId: string) => void;
   onOpenProfile?: (userId: string) => void;
@@ -100,6 +103,7 @@ interface AiTurn {
   pendingActions?: PendingAiAction[];
   executedActions?: string[];
   platformResults?: PlatformSearchCard[];
+  permissionPrompt?: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
 }
 
 type WelcomePromptCard = { tag: string; title: string; prompt: string };
@@ -165,7 +169,17 @@ function getDailyWelcomePrompts(lang: Lang): WelcomePromptCard[] {
   return pool[dayKey % pool.length];
 }
 
-export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onOpenChat, onOpenLive }: AiViewProps) {
+export function AiView({
+  user,
+  lang,
+  onUseAudioInSocial,
+  onUseAudioInPulse,
+  onOpenPost,
+  onOpenVideo,
+  onOpenProfile,
+  onOpenChat,
+  onOpenLive,
+}: AiViewProps) {
   const { setComposerFocused, mobileNavExpanded, setMobileNavExpanded } = useLayout();
   const [turns, setTurns] = useState<AiTurn[]>([]);
   const [sessionId, setSessionIdState] = useState<string | null>(() => {
@@ -398,6 +412,16 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
     allowAgentControl: true,
   });
   const [executingActionId, setExecutingActionId] = useState<string | null>(null);
+  const [grantingFullPerms, setGrantingFullPerms] = useState(false);
+  const [permsToast, setPermsToast] = useState('');
+  const [menuCard, setMenuCard] = useState<PlatformSearchCard | null>(null);
+  useBackLayer(Boolean(menuCard), 'ai_card_menu', () => setMenuCard(null));
+  const cardHoldTimerRef = useRef<number | null>(null);
+  const cardLongPressRef = useRef<{ active: boolean; startX: number; startY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+  });
   const [agentMemories, setAgentMemories] = useState<AgentMemoryItem[]>([]);
   const [memoriesLoading, setMemoriesLoading] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
@@ -436,6 +460,32 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
   useEffect(() => {
     void loadAiPermissions();
   }, [loadAiPermissions]);
+
+  async function grantAllPermissions() {
+    if (grantingFullPerms) return;
+    setGrantingFullPerms(true);
+    try {
+      const res = await apiPost<{ ok: boolean; permissions?: AiPermissionState }>('/api/ai/permissions', {
+        autoExecuteActions: true,
+        allowChatSearch: true,
+        allowSendMessages: true,
+        allowPostSocial: true,
+        allowComment: true,
+        allowAgentControl: true,
+      });
+      if (res.ok && res.permissions) {
+        setAiPerms(res.permissions);
+        setTurns(prev => prev.map(t => ({ ...t, permissionPrompt: null })));
+        setPermsToast(lang === 'en' ? 'Full permissions enabled ✓' : 'تم تفعيل الصلاحيات الكاملة ✓');
+        window.setTimeout(() => setPermsToast(''), 2400);
+      }
+    } catch {
+      setPermsToast(lang === 'en' ? 'Could not update permissions' : 'تعذر تحديث الصلاحيات');
+      window.setTimeout(() => setPermsToast(''), 2400);
+    } finally {
+      setGrantingFullPerms(false);
+    }
+  }
 
   async function toggleAiPerm(key: keyof AiPermissionState) {
     const nextVal = !aiPerms[key];
@@ -743,6 +793,7 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
             pendingActions?: PendingAiAction[];
             executedActions?: string[];
             platformResults?: PlatformSearchCard[];
+            permissionPrompt?: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
           };
           if (ev.type === 'status' && ev.text) {
             setTurns(prev =>
@@ -758,7 +809,7 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
                 t.id === assistantId
                   ? {
                       ...t,
-                      content: t.content || ev.reply || '',
+                      content: ev.reply || t.content,
                       streaming: false,
                       statusText: undefined,
                       sources: Array.isArray(ev.sources) && ev.sources.length > 0 ? ev.sources : t.sources,
@@ -768,6 +819,7 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
                       pendingActions: Array.isArray(ev.pendingActions) ? ev.pendingActions : undefined,
                       executedActions: Array.isArray(ev.executedActions) ? ev.executedActions : undefined,
                       platformResults: Array.isArray(ev.platformResults) && ev.platformResults.length > 0 ? ev.platformResults : undefined,
+                      permissionPrompt: ev.permissionPrompt || null,
                     }
                   : t
               )
@@ -1420,15 +1472,57 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
                                 (card.targetTab === 'social' && card.targetId.startsWith('p_')) ||
                                 (card.targetTab === 'videos' && card.targetId.startsWith('v_'));
 
-                              return (
+                               return (
                                 <div
                                   key={card.id}
+                                  data-testid={`ai-platform-card-${card.targetId}`}
+                                  onPointerDown={e => {
+                                    if ((e.target as HTMLElement | null)?.closest('button')) return;
+                                    cardLongPressRef.current = { active: false, startX: e.clientX, startY: e.clientY };
+                                    if (cardHoldTimerRef.current) window.clearTimeout(cardHoldTimerRef.current);
+                                    cardHoldTimerRef.current = window.setTimeout(() => {
+                                      cardLongPressRef.current.active = true;
+                                      setMenuCard(card);
+                                      try { navigator.vibrate?.(16); } catch { /* ignore */ }
+                                    }, 420);
+                                  }}
+                                  onPointerMove={e => {
+                                    if (!cardHoldTimerRef.current) return;
+                                    if (
+                                      Math.abs(e.clientX - cardLongPressRef.current.startX) > 8 ||
+                                      Math.abs(e.clientY - cardLongPressRef.current.startY) > 8
+                                    ) {
+                                      window.clearTimeout(cardHoldTimerRef.current);
+                                      cardHoldTimerRef.current = null;
+                                    }
+                                  }}
+                                  onPointerUp={() => {
+                                    if (cardHoldTimerRef.current) {
+                                      window.clearTimeout(cardHoldTimerRef.current);
+                                      cardHoldTimerRef.current = null;
+                                    }
+                                  }}
+                                  onPointerCancel={() => {
+                                    if (cardHoldTimerRef.current) {
+                                      window.clearTimeout(cardHoldTimerRef.current);
+                                      cardHoldTimerRef.current = null;
+                                    }
+                                  }}
+                                  onContextMenu={e => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setMenuCard(card);
+                                  }}
                                   onClick={e => {
                                     e.stopPropagation();
+                                    if (cardLongPressRef.current.active) {
+                                      cardLongPressRef.current.active = false;
+                                      return;
+                                    }
                                     if (canNavigate) navigateToPlatformCard(card);
                                     else if (card.audioUrl) toggleCardAudio(card.id, card.audioUrl);
                                   }}
-                                  className="group rounded-2xl bg-[#181922]/90 hover:bg-[#1F212D] border border-white/[0.1] hover:border-[#25F4EE]/40 p-2.5 flex items-center gap-2.5 cursor-pointer transition-all shadow-lg"
+                                  className="group rounded-2xl bg-[#181922]/90 hover:bg-[#1F212D] border border-white/[0.1] hover:border-[#25F4EE]/40 p-2.5 flex items-center gap-2.5 cursor-pointer transition-all shadow-lg select-none"
                                 >
                                   {card.audioUrl ? (
                                     <button
@@ -1478,11 +1572,26 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
                                     )}
                                   </div>
 
-                                  {canNavigate && (
-                                    <span className="px-2.5 py-1 rounded-full bg-white/[0.06] group-hover:bg-[#25F4EE] group-hover:text-black text-[10.5px] font-semibold text-[#D4D4D8] shrink-0 transition-colors">
-                                      فتح
-                                    </span>
-                                  )}
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {canNavigate && (
+                                      <span className="px-2.5 py-1 rounded-full bg-white/[0.06] group-hover:bg-[#25F4EE] group-hover:text-black text-[10.5px] font-semibold text-[#D4D4D8] shrink-0 transition-colors">
+                                        فتح
+                                      </span>
+                                    )}
+                                    {(card.audioUrl || canNavigate) && (
+                                      <button
+                                        type="button"
+                                        aria-label="خيارات"
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          setMenuCard(card);
+                                        }}
+                                        className="w-7 h-7 rounded-full hover:bg-white/[0.1] text-[#8E8E98] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                                      >
+                                        <MoreVertical className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}
@@ -1568,6 +1677,30 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
                           <KeyRound className="w-3.5 h-3.5" />
                           <span>إضافة مفتاح {turnCompany.name}</span>
                         </button>
+                      )}
+
+                      {!t.streaming && t.permissionPrompt && !aiPerms.autoExecuteActions && idx === turns.length - 1 && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            data-testid="grant-full-perms-btn"
+                            disabled={grantingFullPerms}
+                            onClick={e => {
+                              e.stopPropagation();
+                              void grantAllPermissions();
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#34D399]/16 hover:bg-[#34D399]/28 border border-[#34D399]/40 text-[#6EE7B7] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>
+                              {grantingFullPerms
+                                ? lang === 'en'
+                                  ? 'Enabling...'
+                                  : 'جارٍ التفعيل...'
+                                : t.permissionPrompt.ctaLabel || (lang === 'en' ? 'Enable Full Permissions' : 'تفعيل الصلاحيات الكاملة')}
+                            </span>
+                          </button>
+                        </div>
                       )}
 
                       <div className="flex items-center gap-2.5 text-[#8E8E93] pt-1 flex-wrap">
@@ -1789,6 +1922,116 @@ export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onO
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Telegram-style Blurred Floating Context Menu for Song & Post Cards */}
+      {menuCard && (
+        <div
+          onClick={() => setMenuCard(null)}
+          className="fixed inset-0 z-[70] bg-black/68 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-[340px] space-y-2.5 animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="rounded-2xl bg-[#1A1C24]/95 border border-white/[0.14] p-3 flex items-center gap-3 shadow-2xl">
+              {menuCard.mediaUrl || menuCard.avatarUrl ? (
+                <img
+                  src={menuCard.mediaUrl || menuCard.avatarUrl || ''}
+                  alt=""
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/[0.08]"
+                />
+              ) : (
+                <span className="w-11 h-11 rounded-xl bg-white/[0.08] text-[#25F4EE] flex items-center justify-center shrink-0">
+                  <Music className="w-5 h-5" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1 text-start">
+                <div className="text-xs font-bold text-white truncate">{menuCard.title}</div>
+                {menuCard.subtitle && (
+                  <div className="text-[11px] text-[#A1A1AA] truncate mt-0.5">{menuCard.subtitle}</div>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#181A22]/96 border border-white/[0.12] overflow-hidden divide-y divide-white/[0.06] shadow-2xl text-start">
+              {menuCard.audioUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const c = menuCard;
+                    setMenuCard(null);
+                    if (c.audioUrl) toggleCardAudio(c.id, c.audioUrl);
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                >
+                  <span>
+                    {playingCardId === menuCard.id
+                      ? lang === 'en' ? 'Pause audio' : 'إيقاف الصوت'
+                      : lang === 'en' ? 'Play audio' : 'تشغيل الصوت'}
+                  </span>
+                  {playingCardId === menuCard.id ? <Pause className="w-4 h-4 text-[#25F4EE]" /> : <Play className="w-4 h-4 text-[#25F4EE]" />}
+                </button>
+              )}
+
+              {menuCard.audioUrl && onUseAudioInSocial && (
+                <button
+                  type="button"
+                  data-testid="ai-menu-use-social"
+                  onClick={() => {
+                    const c = menuCard;
+                    setMenuCard(null);
+                    onUseAudioInSocial({ url: c.audioUrl!, title: c.audioTitle || c.title });
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                >
+                  <span>{lang === 'en' ? 'Use in Community post' : 'استخدام في منشور بالمجتمع'}</span>
+                  <Plus className="w-4 h-4 text-[#34D399]" />
+                </button>
+              )}
+
+              {menuCard.audioUrl && onUseAudioInPulse && (
+                <button
+                  type="button"
+                  data-testid="ai-menu-use-pulse"
+                  onClick={() => {
+                    const c = menuCard;
+                    setMenuCard(null);
+                    onUseAudioInPulse({ url: c.audioUrl!, title: c.audioTitle || c.title });
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                >
+                  <span>{lang === 'en' ? 'Use in Pulse' : 'استخدام في نبض'}</span>
+                  <Film className="w-4 h-4 text-[#FE2C55]" />
+                </button>
+              )}
+
+              {(menuCard.kind !== 'track' ||
+                (menuCard.targetTab === 'social' && menuCard.targetId.startsWith('p_')) ||
+                (menuCard.targetTab === 'videos' && menuCard.targetId.startsWith('v_'))) && (
+                <button
+                  type="button"
+                  data-testid="ai-menu-open-post"
+                  onClick={() => {
+                    const c = menuCard;
+                    setMenuCard(null);
+                    navigateToPlatformCard(c);
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-white hover:bg-white/[0.06] cursor-pointer transition-colors"
+                >
+                  <span>{lang === 'en' ? 'Open item' : 'فتح المنشور'}</span>
+                  <ExternalLink className="w-4 h-4 text-[#A78BFA]" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {permsToast && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[75] px-4 py-2 rounded-full bg-[#1C1E26]/95 border border-[#34D399]/35 text-xs font-semibold text-[#6EE7B7] shadow-xl">
+          {permsToast}
         </div>
       )}
 

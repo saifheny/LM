@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, CheckCheck, CornerUpLeft, ExternalLink, FileText, Languages, Play } from 'lucide-react';
+import { Check, CheckCheck, CornerUpLeft, ExternalLink, FileText, Languages, Lock, Play } from 'lucide-react';
 import type { ChatMessageItem, Lang } from '../../types';
 import { AiSummonBadge, LmBrandMark, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar } from '../shared/LmBrandMark';
 import { TelegramReactionPill } from '../shared/TelegramReactions';
@@ -518,6 +518,15 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       isMine ? 'text-white/80' : 'text-[#8E8E93]'
                     }`}
                   >
+                    {msg.isAiPrivate && (
+                      <span
+                        title={lang === 'en' ? 'Only visible to you' : 'مرئي لك فقط'}
+                        className="inline-flex items-center gap-0.5 text-[#E9D5FF] me-1"
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{lang === 'en' ? 'Private ·' : 'خاص ·'}</span>
+                      </span>
+                    )}
                     {msg.isEdited && <span>معدّلة ·</span>}
                     <span>{formatClockTime(msg.createdAt, lang)}</span>
                     {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
@@ -635,6 +644,15 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                       isMine ? 'text-white/80' : 'text-[#8E8E93]'
                     }`}
                   >
+                    {msg.isAiPrivate && (
+                      <span
+                        title={lang === 'en' ? 'Only visible to you' : 'مرئي لك فقط'}
+                        className="inline-flex items-center gap-0.5 text-[#E9D5FF] me-1"
+                      >
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{lang === 'en' ? 'Private ·' : 'خاص ·'}</span>
+                      </span>
+                    )}
                     {msg.isEdited && <span>معدّلة ·</span>}
                     <span>{formatClockTime(msg.createdAt, lang)}</span>
                     {renderDeliveryTick(isMine, isReadByPeer, 'text-[#7DD3FC]')}

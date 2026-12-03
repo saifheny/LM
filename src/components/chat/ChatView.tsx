@@ -78,6 +78,7 @@ export function ChatView({
   const [replyTarget, setReplyTarget] = useState<ChatMessageItem | null>(null);
   const [sharedForAi, setSharedForAi] = useState<ChatMessageItem | null>(null);
   const [invokeAiMode, setInvokeAiMode] = useState(false);
+  const [aiVisibility, setAiVisibility] = useState<'public' | 'private'>('public');
   const [editingMsg, setEditingMsg] = useState<ChatMessageItem | null>(null);
   const [prefillDraft, setPrefillDraft] = useState<{ key: number; text: string } | null>(null);
 
@@ -619,6 +620,9 @@ export function ChatView({
     if (msg.senderId === 'lm_ai' || msg.msgType === 'ai_reply') {
       setInvokeAiMode(true);
     }
+    if (msg.isAiPrivate) {
+      setAiVisibility('private');
+    }
   }, []);
 
   const saveEditedMessage = useCallback(
@@ -737,6 +741,7 @@ export function ChatView({
           replySender: activeReply?.displayName || null,
           replyText: activeReply?.content?.slice(0, 80) || null,
           invokeAi: shouldInvokeAi,
+          aiVisibility: shouldInvokeAi ? aiVisibility : 'public',
           sharedSnippet: contextSnippet,
         });
         await loadMessages(convTargetId);
@@ -755,6 +760,7 @@ export function ChatView({
       sharedForAi,
       replyTarget,
       invokeAiMode,
+      aiVisibility,
       user,
       loadMessages,
       loadConversations,
@@ -778,6 +784,7 @@ export function ChatView({
             msgType: 'image',
             mediaUrl: JSON.stringify(urls),
             invokeAi: invokeFromCaption,
+            aiVisibility: invokeFromCaption ? aiVisibility : 'public',
           });
           loadMessages(activeConvId);
           return;
@@ -795,13 +802,14 @@ export function ChatView({
           msgType: isImage ? 'image' : isVideo ? 'video' : isAudio ? 'audio' : 'file',
           mediaUrl: up.url,
           invokeAi: invokeFromCaption,
+          aiVisibility: invokeFromCaption ? aiVisibility : 'public',
         });
         loadMessages(activeConvId);
       } catch (err) {
         showChatToast(err instanceof Error ? err.message : 'تعذر إرسال المرفق');
       }
     },
-    [activeConvId, user.id, invokeAiMode, loadMessages, showChatToast]
+    [activeConvId, user.id, invokeAiMode, aiVisibility, loadMessages, showChatToast]
   );
 
   const handleSendVoice = useCallback(
@@ -864,6 +872,7 @@ export function ChatView({
           replySender: activeReply?.displayName || null,
           replyText: activeReply?.content?.slice(0, 80) || null,
           invokeAi: shouldInvokeAi,
+          aiVisibility: shouldInvokeAi ? aiVisibility : 'public',
           sharedSnippet: contextSnippet,
         });
         await loadMessages(convTargetId);
@@ -880,7 +889,7 @@ export function ChatView({
         setAiTypingConvId(cur => (cur === convTargetId ? null : cur));
       }
     },
-    [activeConvId, replyTarget, sharedForAi, invokeAiMode, user, loadMessages, loadConversations, showChatToast]
+    [activeConvId, replyTarget, sharedForAi, invokeAiMode, aiVisibility, user, loadMessages, loadConversations, showChatToast]
   );
 
   const toggleReaction = useCallback(
@@ -1213,10 +1222,12 @@ export function ChatView({
             replyTarget={replyTarget}
             sharedForAi={sharedForAi}
             invokeAiMode={invokeAiMode}
+            aiVisibility={aiVisibility}
             membershipLoading={membershipLoading}
             prefillDraft={prefillDraft}
             onComposerFocusChange={setComposerFocused}
             onToggleInvokeAiMode={() => setInvokeAiMode(v => !v)}
+            onChangeAiVisibility={setAiVisibility}
             onClearContextBar={() => {
               if (editingMsg) {
                 setEditingMsg(null);

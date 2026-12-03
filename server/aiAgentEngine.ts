@@ -406,7 +406,7 @@ export async function preAnalyzePostMediaAndAudio(postId: string): Promise<void>
   activePreJobs.add(`post:${postId}`);
   try {
     const row = db.prepare(
-      'SELECT id, content, media_url, media_urls_json, media_summary, music_url, music_transcript FROM posts WHERE id = ?'
+      'SELECT id, content, media_url, media_urls_json, media_summary, music_url, music_title, music_transcript FROM posts WHERE id = ?'
     ).get(postId) as
       | {
           id: string;
@@ -415,22 +415,40 @@ export async function preAnalyzePostMediaAndAudio(postId: string): Promise<void>
           media_urls_json?: string | null;
           media_summary?: string | null;
           music_url?: string | null;
+          music_title?: string | null;
           music_transcript?: string | null;
         }
       | undefined;
     if (!row) return;
 
-    if (row.music_url && !row.music_transcript) {
-      const tr = await transcribeAudioSmart(row.music_url);
+    let urls: string[] = [];
+    try { urls = JSON.parse(String(row.media_urls_json || '[]')); } catch { urls = []; }
+    if (urls.length === 0 && row.media_url) urls = [row.media_url];
+
+    const mediaAudioUrl = urls.find(u => /\.(mp4|webm|mov|m4a|mp3|ogg|wav)(\?|$)/i.test(u)) || null;
+    const audioCandidate = row.music_url || mediaAudioUrl;
+
+    if (audioCandidate && !row.music_transcript) {
+      const tr = await transcribeAudioSmart(audioCandidate);
       if (tr?.transcript) {
         db.prepare('UPDATE posts SET music_transcript = ? WHERE id = ?').run(tr.transcript, postId);
       }
     }
-    if (row.music_url) await identifySongSmart(row.music_url);
-
-    let urls: string[] = [];
-    try { urls = JSON.parse(String(row.media_urls_json || '[]')); } catch { urls = []; }
-    if (urls.length === 0 && row.media_url) urls = [row.media_url];
+    if (audioCandidate) {
+      const identified = await identifySongSmart(audioCandidate);
+      if (identified?.title) {
+        const curTitle = (row.music_title || '').trim();
+        const isGeneric =
+          !curTitle ||
+          curTitle === 'موسيقى مرفقة' ||
+          curTitle === 'مقطع صوتي' ||
+          ARABIC_AUDIO_NAMES.some(n => curTitle.startsWith(n));
+        if (isGeneric) {
+          const detectedLabel = `${identified.artist ? `${identified.artist} - ` : ''}${identified.title} · LM`;
+          db.prepare('UPDATE posts SET music_title = ? WHERE id = ?').run(detectedLabel, postId);
+        }
+      }
+    }
 
     if (!row.media_summary) {
       const firstImg = urls.find(u => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(u));
@@ -1927,7 +1945,113 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
         }
       }
     }
+
+    // 5. Varied Proactive LM AI Check-ins for users with Full Permissions enabled
+    try {
+      const enabledUsers = db
+        .prepare(`
+          SELECT p.user_id, p.last_checkin_at
+          FROM ai_permissions p
+          JOIN users u ON u.id = p.user_id
+          WHERE p.auto_execute_actions = 1 AND p.allow_send_messages = 1 AND u.is_ai_account = 0
+          ORDER BY COALESCE(p.last_checkin_at, '') ASC
+          LIMIT 3
+        `)
+        .all() as Array<{ user_id: string; last_checkin_at?: string | null }>;
+
+      for (const row of enabledUsers) {
+        const lastMs = row.last_checkin_at ? Date.parse(row.last_checkin_at) : 0;
+        const elapsedMs = lastMs ? Date.now() - lastMs : Number.MAX_SAFE_INTEGER;
+        if (elapsedMs >= 40 * 60_000 && Math.random() < 0.45) {
+          await triggerLmAiProactiveCheckIn(row.user_id, { immediate: false });
+          break;
+        }
+      }
+    } catch {
+      // non-fatal
+    }
   } catch {
     // non-fatal
   }
+}
+
+const PROACTIVE_CHECKIN_POOL = [
+  'ناوي تعمل إيه النهاردة؟',
+  'إيه أكتر حاجة شاغلة بالك اليوم وتحابب ننجزها سوا؟',
+  'اليوم ماشي معاك إزاي لحد دلوقتي؟',
+  'عندك فكرة جديدة نفسك تنزلها في المجتمع النهاردة؟',
+  'تحب نسمع مزيكا رايقة ولا ندور على أخبار سريعة؟',
+  'فاضي دقيقة؟ خطتك إيه لبقية اليوم؟',
+  'إيه آخر أخبارك؟ بقالي شوية مطمنتش عليك.',
+  'تحب نقترح ترند أو فيديو قصير تشاركه في نبض النهاردة؟',
+];
+
+export async function triggerLmAiProactiveCheckIn(
+  targetUserId: string,
+  opts?: { immediate?: boolean }
+): Promise<{ sent: boolean; text?: string }> {
+  if (!targetUserId || targetUserId === 'lm_ai') return { sent: false };
+  const perms = db
+    .prepare('SELECT auto_execute_actions, allow_send_messages, last_checkin_at, last_checkin_text FROM ai_permissions WHERE user_id = ?')
+    .get(targetUserId) as
+    | {
+        auto_execute_actions?: number;
+        allow_send_messages?: number;
+        last_checkin_at?: string | null;
+        last_checkin_text?: string | null;
+      }
+    | undefined;
+
+  if (!perms?.auto_execute_actions) return { sent: false };
+  const lastMs = perms.last_checkin_at ? Date.parse(perms.last_checkin_at) : 0;
+  const minCooldownMs = opts?.immediate ? 120_000 : 35 * 60_000;
+  if (lastMs && Date.now() - lastMs < minCooldownMs) {
+    return { sent: false };
+  }
+
+  const prevText = (perms.last_checkin_text || '').trim();
+  let chosenText = '';
+
+  if (!opts?.immediate) {
+    const hour = new Date().getHours();
+    const timeCue = hour < 12 ? 'الصبح' : hour < 17 ? 'الضهر' : 'بالليل';
+    try {
+      const fresh = await callConfiguredMinimalLlm(
+        `أنت المساعد الذكي على منصة LM. اكتب سؤال دردشة عفوي وقصير جدًا بالعامية المصرية للاطمئنان على المستخدم (${timeCue}) مثل "ناوي تعمل إيه النهاردة؟" أو "إيه خطتك لباقي اليوم؟". بدون تحية "أهلاً يا" وبدون إطالة (جملة واحدة فقط أقل من 12 كلمة). لا تكرر هذه الجملة نهائياً: "${prevText}".`,
+        'اكتب سؤال متابعة مختلف وقصير الآن:'
+      );
+      const cleaned = sanitizeHumanSocialText(fresh || '').replace(/^["«]|["»]$/g, '').trim();
+      if (cleaned.length >= 6 && cleaned.length <= 120 && cleaned !== prevText) {
+        chosenText = cleaned;
+      }
+    } catch {
+      // use diverse pool below
+    }
+  }
+
+  if (!chosenText) {
+    const candidates = PROACTIVE_CHECKIN_POOL.filter(q => q !== prevText);
+    chosenText = candidates[Math.floor(Math.random() * candidates.length)] || PROACTIVE_CHECKIN_POOL[0];
+  }
+
+  const nid = `n_${uuid().slice(0, 8)}`;
+  const nowIso = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
+    VALUES (?, ?, 'lm_ai', 'ai_checkin', ?, 'ai', 'lm_ai', ?)
+  `).run(nid, targetUserId, chosenText, nowIso);
+  db.prepare('UPDATE ai_permissions SET last_checkin_at = ?, last_checkin_text = ? WHERE user_id = ?').run(
+    nowIso,
+    chosenText,
+    targetUserId
+  );
+
+  broadcastToUsers([targetUserId], 'notification', {
+    userId: targetUserId,
+    actorId: 'lm_ai',
+    type: 'ai_checkin',
+    text: chosenText,
+  });
+
+  return { sent: true, text: chosenText };
 }

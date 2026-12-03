@@ -108,17 +108,22 @@ export function setAuthToken(token: string | null): void {
 
 export async function api<T = Record<string, unknown>>(
   path: string,
-  options?: RequestInit
+  options?: RequestInit & { timeoutMs?: number }
 ): Promise<T> {
   const token = getAuthToken();
   const deviceId = getOrCreateDeviceId();
   const method = String(options?.method || 'GET').toUpperCase();
   const maxAttempts = method === 'GET' ? 2 : 1;
+  const defaultTimeout =
+    path.includes('/comments') || path.startsWith('/api/ai') || (method === 'POST' && path.includes('/messages'))
+      ? 35_000
+      : 14_000;
+  const effectiveTimeout = options?.timeoutMs ?? defaultTimeout;
 
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 14_000);
+    const timer = window.setTimeout(() => controller.abort(), effectiveTimeout);
     try {
       const res = await fetch(path, {
         credentials: 'same-origin',

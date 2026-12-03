@@ -27,7 +27,7 @@ import { analyzeSemantics } from '../semanticNlp.ts';
 import { computePostPositiveEngagement, computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
 import { detectExplicitMediaContent } from '../explicitMediaDetector.ts';
 import { broadcast } from '../services/realtime.ts';
-import { emitConversationEvent } from '../services/chatHelpers.ts';
+import { emitConversationEvent, pickAiReactionForMessage } from '../services/chatHelpers.ts';
 import {
   capHashtagsInText,
   countUniqueHashtags,
@@ -967,6 +967,7 @@ export function createSocialRouter(): Router {
           isEdited: Boolean(r.is_edited),
           reportsCount: rCnt,
           isSensitive: rCnt > 0 && isContentSensitive('post_comment', cid, rCnt),
+          aiReaction: r.ai_reaction ? String(r.ai_reaction) : null,
           createdAt: r.created_at,
         };
       }),
@@ -1025,10 +1026,14 @@ export function createSocialRouter(): Router {
     }
 
     const effectiveParentId = parentRow?.parent_id ? parentRow.parent_id : parentId || null;
+    const commentNowIso = new Date().toISOString();
+    const commentAiRx = shouldCallAi
+      ? pickAiReactionForMessage((content || '').trim() || cleanTranscript || '', true, audioUrl ? 'audio' : 'text')
+      : null;
 
     db.prepare(`
-      INSERT INTO post_comments (id, post_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO post_comments (id, post_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, ai_reaction, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.params.id,
@@ -1039,7 +1044,8 @@ export function createSocialRouter(): Router {
       Number(audioDurationSec || 5),
       cleanTranscript,
       shouldCallAi ? 1 : 0,
-      new Date().toISOString()
+      commentAiRx,
+      commentNowIso
     );
     db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
 
@@ -1131,7 +1137,7 @@ export function createSocialRouter(): Router {
 
       let aiOut: Awaited<ReturnType<typeof runLmAi>> = {
         ok: true,
-        reply: 'أهلاً بك! أنا معك على هذا المنشور — أعد طرح سؤالك باختصار وسأجيبك حالاً.',
+        reply: 'أعد طرح سؤالك وسأجيبك مباشرة.',
         providerUsed: 'LM',
         modelUsed: 'fallback',
         latencyMs: 0,
@@ -1153,15 +1159,76 @@ export function createSocialRouter(): Router {
       }
       const aiId = `pc_${uuid().slice(0, 8)}`;
       const aiReplyParent = effectiveParentId || id;
+      const aiNowIso = new Date().toISOString();
       db.prepare(`
         INSERT INTO post_comments (id, post_id, user_id, parent_id, content, ai_summoned, created_at)
         VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), new Date().toISOString());
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), aiNowIso);
       db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
-      aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
+      aiReply = {
+        id: aiId,
+        parentId: aiReplyParent,
+        createdAt: aiNowIso,
+        ...aiOut,
+      };
     }
 
-    res.json({ ok: true, id, parentId: effectiveParentId, aiReply });
+    const commenter = getUserOrNull(userId);
+    const userComment = {
+      id,
+      postId: req.params.id,
+      userId,
+      parentId: effectiveParentId,
+      displayName: commenter?.displayName || 'مستخدم',
+      username: commenter?.username || 'user',
+      avatarColor: '#27272A',
+      avatarInitials: commenter?.avatarInitials || 'LM',
+      avatarUrl: commenter?.avatarUrl || null,
+      verified: Boolean(commenter?.verified),
+      isAi: false,
+      aiSummoned: shouldCallAi,
+      aiReaction: commentAiRx,
+      content: (content || '').trim(),
+      audioUrl: audioUrl || null,
+      audioDurationSec: Number(audioDurationSec || 5),
+      transcript: cleanTranscript,
+      likesCount: 0,
+      likedByMe: false,
+      isEdited: false,
+      reportsCount: 0,
+      isSensitive: false,
+      createdAt: commentNowIso,
+    };
+
+    const aiComment = aiReply
+      ? {
+          id: aiReply.id,
+          postId: req.params.id,
+          userId: 'lm_ai',
+          parentId: aiReply.parentId,
+          displayName: 'AI',
+          username: 'ai',
+          avatarColor: '#27272A',
+          avatarInitials: 'AI',
+          avatarUrl: null,
+          verified: false,
+          isAi: true,
+          aiSummoned: false,
+          aiReaction: null,
+          content: aiReply.reply.trim(),
+          audioUrl: null,
+          audioDurationSec: 0,
+          transcript: null,
+          likesCount: 0,
+          likedByMe: false,
+          isEdited: false,
+          reportsCount: 0,
+          isSensitive: false,
+          createdAt: aiReply.createdAt,
+        }
+      : null;
+
+    res.json({ ok: true, id, parentId: effectiveParentId, aiReaction: commentAiRx, aiReply, userComment, aiComment });
     } catch (err) {
       next(err);
     }

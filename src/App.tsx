@@ -103,6 +103,8 @@ export function App() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [loggedOut, setLoggedOut] = useState(false);
   const [activeTab, setActiveTabState] = useState<NavTab>(readInitialTab);
+  const [pendingSocialAudio, setPendingSocialAudio] = useState<{ key: number; url: string; title: string } | null>(null);
+  const [pendingPulseAudio, setPendingPulseAudio] = useState<{ key: number; url: string; title: string } | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set([readInitialTab()]));
   const [lang, setLangState] = useState<Lang>(readInitialLang);
 
@@ -610,6 +612,8 @@ export function App() {
                 lastWsEvent={lastWsEvent}
                 activeHashtag={activeHashtag}
                 focusedPostId={focusedPostId}
+                injectedAudio={pendingSocialAudio}
+                onConsumedInjectedAudio={() => setPendingSocialAudio(null)}
                 onClearFocusedPost={() => {
                   setFocusedPostId(null);
                   if (postReturnTab === 'profile' || postReturnTab === 'ai') {
@@ -636,6 +640,8 @@ export function App() {
               user={currentUser}
               lang={lang}
               focusedVideoId={focusedVideoId}
+              injectedAudio={pendingPulseAudio}
+              onConsumedInjectedAudio={() => setPendingPulseAudio(null)}
               onOpenProfile={openProfile}
               onOpenProfileByUsername={openProfileByUsername}
               onOpenHashtag={openHashtagFeed}
@@ -680,6 +686,14 @@ export function App() {
               <AiView
                 user={currentUser}
                 lang={lang}
+                onUseAudioInSocial={music => {
+                  setPendingSocialAudio({ ...music, key: Date.now() });
+                  setActiveTab('social');
+                }}
+                onUseAudioInPulse={music => {
+                  setPendingPulseAudio({ ...music, key: Date.now() });
+                  setActiveTab('videos');
+                }}
                 onOpenPost={postId => {
                   setFocusedPostId(postId);
                   setPostReturnTab('ai');

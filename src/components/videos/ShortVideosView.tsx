@@ -35,6 +35,8 @@ interface ShortVideosViewProps {
   user: UserProfile;
   lang: Lang;
   focusedVideoId?: string | null;
+  injectedAudio?: { key: number; url: string; title: string } | null;
+  onConsumedInjectedAudio?: () => void;
   onOpenProfile?: (userId: string) => void;
   onOpenProfileByUsername?: (username: string) => void;
   onOpenHashtag?: (tag: string) => void;
@@ -45,6 +47,8 @@ export function ShortVideosView({
   user,
   lang,
   focusedVideoId = null,
+  injectedAudio = null,
+  onConsumedInjectedAudio,
   onOpenProfile,
   onOpenProfileByUsername,
   onOpenHashtag,
@@ -130,6 +134,13 @@ export function ShortVideosView({
     const res = await apiGet<{ ok: boolean; videos: ShortVideoItem[] }>(`/api/videos?userId=${user.id}`);
     setVideos(res.videos);
   }, [user.id]);
+
+  useEffect(() => {
+    if (!injectedAudio) return;
+    setReusedAudio({ url: injectedAudio.url, title: injectedAudio.title });
+    setUploadOpen(true);
+    onConsumedInjectedAudio?.();
+  }, [injectedAudio, onConsumedInjectedAudio]);
 
   useEffect(() => {
     // Auto-collapse mobile bottom dock immediately upon entering Pulse (re-expands only on user orb tap or exit)

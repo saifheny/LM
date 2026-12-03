@@ -21,6 +21,8 @@ interface SocialViewProps {
   lastWsEvent?: { event: string; payload: unknown; seq?: number } | null;
   activeHashtag?: string | null;
   focusedPostId?: string | null;
+  injectedAudio?: { key: number; url: string; title: string } | null;
+  onConsumedInjectedAudio?: () => void;
   onClearFocusedPost?: () => void;
   onSelectHashtag?: (tag: string | null) => void;
   onOpenProfile?: (userId: string) => void;
@@ -38,6 +40,8 @@ export function SocialView({
   lastWsEvent,
   activeHashtag = null,
   focusedPostId,
+  injectedAudio = null,
+  onConsumedInjectedAudio,
   onClearFocusedPost,
   onSelectHashtag,
   onOpenProfile,
@@ -119,6 +123,13 @@ export function SocialView({
   }, []);
 
   useEffect(() => () => stopAllAudio(), [stopAllAudio]);
+
+  useEffect(() => {
+    if (!injectedAudio) return;
+    setSelectedMusic({ url: injectedAudio.url, title: injectedAudio.title });
+    setExpandedComposer(true);
+    onConsumedInjectedAudio?.();
+  }, [injectedAudio, onConsumedInjectedAudio]);
 
   useEffect(() => {
     const onQuickCreate = (ev: Event) => {

@@ -4,6 +4,7 @@ import { executeScopedAction } from './actions.ts';
 import { getAiPermissions, type PendingAiAction, type ScopedToolName } from './permissions.ts';
 import {
   buildFullUserPlatformSnapshot,
+  detectPlatformSearchScope,
   toolListAgents,
   toolSearchMyChats,
   toolSearchPlatform,
@@ -405,21 +406,28 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
   preparedActions: PendingAiAction[];
   autoExecutedSummaries: string[];
   platformResults: PlatformSearchCard[];
+  permissionPrompt: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
 }> {
   const base = runPlatformToolPrepass(actorUserId, prompt);
   const clean = (prompt || '').trim();
   if (!clean || !actorUserId || actorUserId === 'lm_ai') {
-    return { ...base, platformResults: [] };
+    return { ...base, platformResults: [], permissionPrompt: null };
   }
 
   const perms = getAiPermissions(actorUserId);
+  const permissionPrompt = !perms.auto_execute_actions
+    ? { autoExecuteEnabled: false, ctaLabel: 'تفعيل الصلاحيات الكاملة' }
+    : null;
+  const searchScope = detectPlatformSearchScope(clean);
   const wantsDeepLookup =
-    /(هل\s+موجود|موجود|ابحث|دور|فين|وريني|هات|عندكم|أغنية|اغنية|أغاني|اغاني|موسيقى|فويس|صوت|منشور|بوست|فيديو|نبض|بث|لايف|تعليق|محادثة|دردشة|حساب|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند)/i.test(
+    /(هل\s+موجود|موجود|ابحث|دور|فين|وريني|هات|عندكم|أغنية|اغنية|أغاني|اغاني|موسيقى|المكتبة|فويس|صوت|منشور|بوست|فيديو|نبض|بث|لايف|تعليق|محادثة|دردشة|حساب|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند)/i.test(
       clean
     );
-  const includeMusicCatalog = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند|شيران|بيلي\s*ايليش)/i.test(
+  const hasMusicIntent = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|المكتبة|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند|شيران|بيلي\s*ايليش)/i.test(
     clean
   );
+  const includeMusicCatalog =
+    searchScope === 'library_only' || (searchScope === 'both' && hasMusicIntent);
 
   let platformResults: PlatformSearchCard[] = [];
   let extraLookupText: string | null = null;
@@ -428,6 +436,7 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
       const deep = await toolSearchPlatformDeepAsync(actorUserId, clean, {
         allowChatSearch: Boolean(perms.allow_chat_search),
         includeMusicCatalog,
+        searchScope,
       });
       platformResults = deep.cards;
       if (deep.summaryText) {
@@ -464,6 +473,7 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
           preparedActions: planned,
           autoExecutedSummaries: autoExec,
           platformResults,
+          permissionPrompt,
         };
       }
       return {
@@ -476,6 +486,7 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
         preparedActions: planned,
         autoExecutedSummaries: [],
         platformResults,
+        permissionPrompt,
       };
     }
   }
@@ -485,5 +496,6 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
     preparedActions: base.preparedActions,
     autoExecutedSummaries: base.autoExecutedSummaries,
     platformResults,
+    permissionPrompt,
   };
 }

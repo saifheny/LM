@@ -35,6 +35,7 @@ import { TranslateSheetModal } from '../shared/TranslateSheetModal';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
 import { useBackLayer } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
+import { aiReactionToEmoji, reconcileSubmittedComments } from '../../lib/commentSync';
 import { t } from '../../lib/i18n';
 import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
 import { countTags, formatCount, QuotedPostCard } from './socialHelpers';
@@ -338,29 +339,59 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
     }
 
     try {
-      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(
-        `/api/posts/${targetPostId}/comments`,
-        {
-          userId: user.id,
-          content: cleaned,
-          parentId: activeReply?.id || null,
-          invokeAi: shouldInvokeAi,
-        }
-      );
-      await loadComments(targetPostId, true);
-      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
-      if (autoExpandKey && (shouldInvokeAi || rootParentId)) {
+      const postRes = await apiPost<{
+        ok: boolean;
+        id?: string;
+        parentId?: string | null;
+        aiReaction?: string | null;
+        userComment?: PostCommentItem | null;
+        aiComment?: PostCommentItem | null;
+      }>(`/api/posts/${targetPostId}/comments`, {
+        userId: user.id,
+        content: cleaned,
+        parentId: activeReply?.id || null,
+        invokeAi: shouldInvokeAi,
+      });
+
+      setCommentsByPost(prev => ({
+        ...prev,
+        [targetPostId]: reconcileSubmittedComments(
+          prev[targetPostId] || [],
+          tempId,
+          postRes.userComment,
+          postRes.aiComment,
+          postRes.aiReaction
+        ),
+      }));
+
+      const autoExpandKey =
+        postRes.aiComment?.parentId ||
+        postRes.userComment?.parentId ||
+        postRes.parentId ||
+        rootParentId ||
+        postRes.userComment?.id ||
+        postRes.id;
+      if (autoExpandKey && (shouldInvokeAi || rootParentId || postRes.aiComment)) {
         setExpandedReplyCounts(prev => ({
           ...prev,
           [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24),
         }));
       }
+
+      if (!postRes.userComment) {
+        await loadComments(targetPostId, true);
+      }
     } catch (err) {
-      setCommentsByPost(prev => ({
-        ...prev,
-        [targetPostId]: (prev[targetPostId] || []).filter(c => c.id !== tempId),
-      }));
-      onUploadError(err);
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (isAbort) {
+        await loadComments(targetPostId, true);
+      } else {
+        setCommentsByPost(prev => ({
+          ...prev,
+          [targetPostId]: (prev[targetPostId] || []).filter(c => c.id !== tempId),
+        }));
+        onUploadError(err);
+      }
     } finally {
       setSubmittingCommentPost(null);
       setAiTypingPostId(null);
@@ -428,32 +459,62 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
 
     try {
       const up = await apiUploadFile(file, 'voice');
-      const postRes = await apiPost<{ ok: boolean; id?: string; parentId?: string | null }>(
-        `/api/posts/${targetPostId}/comments`,
-        {
-          userId: user.id,
-          content: '',
-          parentId: activeReply?.id || null,
-          audioUrl: up.url,
-          audioDurationSec: durationSec,
-          transcript: liveTranscript || null,
-          invokeAi: shouldInvokeAi,
-        }
-      );
-      await loadComments(targetPostId, true);
-      const autoExpandKey = postRes.parentId || rootParentId || postRes.id;
-      if (autoExpandKey && (shouldInvokeAi || rootParentId)) {
+      const postRes = await apiPost<{
+        ok: boolean;
+        id?: string;
+        parentId?: string | null;
+        aiReaction?: string | null;
+        userComment?: PostCommentItem | null;
+        aiComment?: PostCommentItem | null;
+      }>(`/api/posts/${targetPostId}/comments`, {
+        userId: user.id,
+        content: '',
+        parentId: activeReply?.id || null,
+        audioUrl: up.url,
+        audioDurationSec: durationSec,
+        transcript: liveTranscript || null,
+        invokeAi: shouldInvokeAi,
+      });
+
+      setCommentsByPost(prev => ({
+        ...prev,
+        [targetPostId]: reconcileSubmittedComments(
+          prev[targetPostId] || [],
+          tempId,
+          postRes.userComment,
+          postRes.aiComment,
+          postRes.aiReaction
+        ),
+      }));
+
+      const autoExpandKey =
+        postRes.aiComment?.parentId ||
+        postRes.userComment?.parentId ||
+        postRes.parentId ||
+        rootParentId ||
+        postRes.userComment?.id ||
+        postRes.id;
+      if (autoExpandKey && (shouldInvokeAi || rootParentId || postRes.aiComment)) {
         setExpandedReplyCounts(prev => ({
           ...prev,
           [autoExpandKey]: Math.max(prev[autoExpandKey] ?? 0, 24),
         }));
       }
+
+      if (!postRes.userComment) {
+        await loadComments(targetPostId, true);
+      }
     } catch (err) {
-      setCommentsByPost(prev => ({
-        ...prev,
-        [targetPostId]: (prev[targetPostId] || []).filter(c => c.id !== tempId),
-      }));
-      onUploadError(err);
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (isAbort) {
+        await loadComments(targetPostId, true);
+      } else {
+        setCommentsByPost(prev => ({
+          ...prev,
+          [targetPostId]: (prev[targetPostId] || []).filter(c => c.id !== tempId),
+        }));
+        onUploadError(err);
+      }
     } finally {
       try {
         URL.revokeObjectURL(localAudioUrl);
@@ -705,6 +766,16 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
               <Heart className={`w-3.5 h-3.5 ${c.likedByMe ? 'fill-current' : ''}`} strokeWidth={1.9} />
               <span className="font-mono-num">{c.likesCount || 0}</span>
             </button>
+
+            {c.aiReaction && aiReactionToEmoji(c.aiReaction) && (
+              <span
+                title={lang === 'en' ? 'AI reacted' : 'تفاعل الذكاء الاصطناعي'}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[10.5px] font-medium text-[#E4E4E7]"
+              >
+                <span>{aiReactionToEmoji(c.aiReaction)}</span>
+                <span className="text-[9.5px] text-[#38BDF8] font-semibold">AI</span>
+              </span>
+            )}
 
             <button
               type="button"
@@ -1168,7 +1239,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                       const replies = repliesOf(c.id);
                       const isAiTypingHere = aiTypingPostId === activePostId && aiTypingParentId === c.id;
                       const hasAiReply = replies.some(r => r.isAi);
-                      const defaultPreview = replies.length > 1 || hasAiReply ? 1 : 0;
+                      const defaultPreview = hasAiReply ? replies.length : replies.length > 1 ? 1 : 0;
                       const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                       const visibleReplies = replies.slice(0, shownCount);
                       const remainingReplies = Math.max(0, replies.length - shownCount);
