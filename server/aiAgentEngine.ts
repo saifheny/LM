@@ -760,13 +760,15 @@ export function backfillAiCompanionsForHumans(): void {
 }
 
 export function getTop5TrendingHashtags(): string[] {
+  const coreDefaults = ['#LM', '#القاهرة', '#تصوير', '#تقنية', '#موسيقى'];
   const counts = new Map<string, { display: string; count: number }>();
   const blockedTagRx = /(sexy|porn|nsfw|nude|xxx|sex|سكس|اباح)/i;
+  const syntheticJunkRx = /^#(?:tag\d+|test\d*|t\d+|اختبار)$/i;
   const addFromText = (txt: string) => {
     const matches = txt.match(/#[\p{L}\p{N}_]+/gu) || [];
     for (const m of matches) {
       if (m.length < 3 || m.length > 26) continue;
-      if (blockedTagRx.test(m)) continue;
+      if (blockedTagRx.test(m) || syntheticJunkRx.test(m)) continue;
       const k = m.toLowerCase();
       const prev = counts.get(k);
       if (prev) prev.count += 1;
@@ -786,16 +788,18 @@ export function getTop5TrendingHashtags(): string[] {
     addFromText(v.tags || '');
   }
 
-  const ranked = Array.from(counts.values())
+  // Keep original platform core hashtags as the primary baseline; mix in organic community tags repeated >= 2 times
+  const result = [...coreDefaults];
+  const seenLower = new Set(result.map(x => x.toLowerCase()));
+  const organicTrending = Array.from(counts.values())
+    .filter(x => x.count >= 2 && !seenLower.has(x.display.toLowerCase()))
     .sort((a, b) => b.count - a.count)
     .map(x => x.display);
 
-  const defaults = ['#LM', '#القاهرة', '#تصوير', '#تقنية', '#موسيقى'];
-  for (const d of defaults) {
-    if (ranked.length >= 5) break;
-    if (!ranked.some(x => x.toLowerCase() === d.toLowerCase())) ranked.push(d);
+  if (organicTrending.length > 0) {
+    return [result[0], ...organicTrending.slice(0, 2), ...result.slice(1)].slice(0, 5);
   }
-  return ranked.slice(0, 5);
+  return result.slice(0, 5);
 }
 
 /**
@@ -929,7 +933,7 @@ export function buildMentionedPlatformAccountsContext(queryText: string): string
 
 export function buildPostRecentCommentsContext(postId: string, excludeCommentId?: string): string | null {
   const rows = db.prepare(`
-    SELECT c.id, c.user_id, c.content, c.transcript, c.likes_count, u.display_name
+    SELECT c.id, c.user_id, c.content, c.transcript, u.display_name
     FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
     WHERE c.post_id = ? ${excludeCommentId ? 'AND c.id != ?' : ''}
     ORDER BY c.rowid DESC LIMIT 16
@@ -937,7 +941,6 @@ export function buildPostRecentCommentsContext(postId: string, excludeCommentId?
     user_id: string;
     content?: string;
     transcript?: string | null;
-    likes_count?: number;
     display_name?: string;
   }>;
 

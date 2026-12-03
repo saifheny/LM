@@ -45,6 +45,7 @@ interface SocialPostDetailModalProps {
   user: UserProfile;
   lang: Lang;
   focusCommentId: string | null;
+  initialAiMode?: boolean;
   lastWsEvent?: { event: string; payload: unknown; seq?: number } | null;
   isFollowingAuthor: boolean;
   isMusicPlaying: boolean;
@@ -82,6 +83,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   user,
   lang,
   focusCommentId,
+  initialAiMode = false,
   lastWsEvent,
   isFollowingAuthor,
   isMusicPlaying,
@@ -182,8 +184,11 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
     if (!postId) return;
     setRecordingPostId(null);
     setEditingCommentId(null);
+    if (initialAiMode) {
+      setReplyAiModeByPost(prev => ({ ...prev, [postId]: true }));
+    }
     void loadComments(postId);
-  }, [postId, loadComments]);
+  }, [postId, initialAiMode, loadComments]);
 
   // Listen to WebSocket events for live comment updates and discreet moderation updates
   useEffect(() => {
@@ -283,7 +288,8 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
     const shouldInvokeAi =
       Boolean(replyAiModeByPost[targetPostId]) ||
       Boolean(activeReply?.isAi) ||
-      /^(\/ai|-ai|\/|@(lm\s*ai|ai))\b/i.test(raw);
+      /@(lm\s*ai|ai|lm)\b/i.test(raw) ||
+      /^(\/ai|-ai|\/)/i.test(raw);
 
     const tempId = `tmp_pc_${Date.now()}`;
     const typingSlotId = shouldInvokeAi ? rootParentId || tempId : null;
@@ -1161,7 +1167,8 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                     sortedRootComments.map(c => {
                       const replies = repliesOf(c.id);
                       const isAiTypingHere = aiTypingPostId === activePostId && aiTypingParentId === c.id;
-                      const defaultPreview = replies.length > 1 ? 1 : 0;
+                      const hasAiReply = replies.some(r => r.isAi);
+                      const defaultPreview = replies.length > 1 || hasAiReply ? 1 : 0;
                       const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                       const visibleReplies = replies.slice(0, shownCount);
                       const remainingReplies = Math.max(0, replies.length - shownCount);
@@ -1268,6 +1275,20 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                 </div>
               )}
 
+              {aiModeActive && (
+                <div className="w-fit rounded-full bg-[#7C5CFF]/20 border border-[#7C5CFF]/45 px-3 py-1 flex items-center gap-2 text-[11px] font-semibold text-white">
+                  <NavAiIcon active className="w-3.5 h-3.5 text-[#C4B5FD]" />
+                  <span>{lang === 'en' ? 'LM AI is active for your reply' : 'LM AI مفعّل للرد على تعليقك'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: false }))}
+                    className="w-4 h-4 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              )}
+
               {recordingPostId === activePostId ? (
                 <LiveVoiceRecorder
                   onCancel={() => setRecordingPostId(null)}
@@ -1278,19 +1299,20 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   value={draftValue}
                   onChange={v => setReplyDraft(activePostId, v)}
                   onSubmit={e => sendTextComment(e, activePostId)}
-                  placeholder={aiModeActive ? 'اسأل الذكاء الاصطناعي...' : 'اكتب تعليقًا...'}
+                  placeholder={aiModeActive ? 'اسأل LM AI عن هذا المنشور...' : 'اكتب تعليقًا...'}
                   extraEnd={
                     <button
                       type="button"
                       onClick={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: !prev[activePostId] }))}
-                      title="استدعاء الذكاء الاصطناعي"
-                      className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                      title="تفعيل أو إيقاف رد الذكاء الاصطناعي"
+                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
                         aiModeActive
-                          ? 'bg-[#7C5CFF]/25 text-white border border-[#7C5CFF]/45'
-                          : 'text-[#8DA2BC] hover:text-white'
+                          ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
+                          : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
                       }`}
                     >
-                      <NavAiIcon active={aiModeActive} className="w-[17px] h-[17px]" />
+                      <NavAiIcon active={aiModeActive} className="w-3.5 h-3.5" />
+                      <span>AI</span>
                     </button>
                   }
                   customAction={

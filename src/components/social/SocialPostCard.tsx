@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Lang, SocialPost } from '../../types';
 import { AiSummonBadge, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { NavAiIcon } from '../shared/Icons2026Pro';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton, resolveReaction } from '../shared/TelegramReactions';
@@ -37,7 +38,7 @@ interface SocialPostCardProps {
   onPollVote: (postId: string, optionId: string) => void;
   onSaveEdit: (postId: string, content: string) => Promise<void>;
   onDelete: (postId: string) => void;
-  onOpenDetail: (postId: string, focusCommentId?: string) => void;
+  onOpenDetail: (postId: string, focusCommentId?: string, startWithAi?: boolean) => void;
   onOpenQuote: (post: SocialPost) => void;
   onOpenReactors: (post: SocialPost) => void;
   onOpenAudioHub: (post: SocialPost) => void;
@@ -462,6 +463,19 @@ export const SocialPostCard = React.memo(function SocialPostCard({
               >
                 <MessageCircle className="w-5 h-5" strokeWidth={1.85} />
                 <span className="font-mono-num">{formatCount(post.commentsCount)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  onOpenDetail(post.id, undefined, true);
+                }}
+                title={lang === 'en' ? 'Ask LM AI in comments' : 'اسأل LM AI في التعليقات'}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer"
+              >
+                <NavAiIcon active className="w-3.5 h-3.5 text-[#A78BFA]" />
+                <span>AI</span>
               </button>
 
               <button

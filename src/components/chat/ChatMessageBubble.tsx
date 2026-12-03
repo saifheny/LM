@@ -425,7 +425,9 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
                   )}
                   <div
                     onClick={e => e.stopPropagation()}
-                    className={`relative w-[260px] sm:w-[310px] rounded-[20px] overflow-hidden lm-media-rim ${
+                    className={`relative ${
+                      imgUrls.length === 1 ? 'w-fit max-w-[280px] sm:max-w-[330px]' : 'w-[260px] sm:w-[310px]'
+                    } rounded-[20px] overflow-hidden lm-media-rim ${
                       isHighlighted ? 'lm-msg-jump-highlight' : ''
                     }`}
                   >

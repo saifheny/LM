@@ -88,10 +88,6 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
   const holdTimerRef = useRef<number | null>(null);
   const didHoldRef = useRef(false);
   const lastTypingSentRef = useRef(0);
-  const [smartOpen, setSmartOpen] = useState(false);
-  const [smartLoading, setSmartLoading] = useState(false);
-  const [smartReplies, setSmartReplies] = useState<string[]>([]);
-  const [smartVibe, setSmartVibe] = useState<{ emoji: string; labelAr: string; labelEn: string } | null>(null);
   const [dragOverChat, setDragOverChat] = useState(false);
 
   const setDraft = useCallback(
@@ -114,33 +110,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
       setDraftState('');
     }
     setShowQuickRecordHint(false);
-    setSmartOpen(false);
-    setSmartReplies([]);
   }, [activeConvId]);
-
-  async function toggleSmartCoPilot() {
-    if (smartOpen) {
-      setSmartOpen(false);
-      return;
-    }
-    setSmartOpen(true);
-    setSmartLoading(true);
-    try {
-      const res = await apiPost<{
-        ok: boolean;
-        replies?: string[];
-        vibe?: { emoji: string; labelAr: string; labelEn: string };
-      }>(`/api/conversations/${activeConvId}/smart-replies`, { userId: currentUserId });
-      if (res.ok) {
-        setSmartReplies(res.replies || []);
-        if (res.vibe) setSmartVibe(res.vibe);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setSmartLoading(false);
-    }
-  }
 
   // Sync draft when entering/leaving Telegram bottom-composer edit mode
   useEffect(() => {
@@ -531,35 +501,6 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
               </div>
             )}
 
-            {smartOpen && !hasText && !editingMsg && !recordingVoice && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1">
-                {smartVibe && (
-                  <span className="px-2.5 py-1 rounded-full bg-[#1C1D24]/90 border border-white/[0.1] text-[10.5px] font-semibold text-[#E4E4E7] shrink-0">
-                    {smartVibe.emoji} {lang === 'en' ? smartVibe.labelEn : smartVibe.labelAr}
-                  </span>
-                )}
-                {smartLoading ? (
-                  <span className="px-3 py-1 rounded-full bg-[#181920]/90 text-[11px] text-[#9E9EA8]">
-                    {lang === 'en' ? 'Thinking...' : 'جارٍ اقتراح ردود...'}
-                  </span>
-                ) : (
-                  smartReplies.map((r, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => {
-                        handleDraftChange(r);
-                        setSmartOpen(false);
-                      }}
-                      className="px-3 py-1 rounded-full bg-[#191B24]/92 hover:bg-[#25F4EE]/18 border border-white/[0.12] hover:border-[#25F4EE]/45 text-[11.5px] font-medium text-[#E4E4E7] hover:text-white shrink-0 cursor-pointer transition-colors"
-                    >
-                      {r}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-
             {videoNoteError && !recordingVideoNote && (
               <div className="px-3.5 py-2 rounded-2xl bg-[#EF4444]/15 border border-[#FB7185]/35 text-xs text-[#FDA4AF] flex items-center justify-between gap-2">
                 <span>{videoNoteError}</span>
@@ -627,32 +568,18 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
                         }
                         extraEnd={
                           !editingMsg ? (
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {!hasText && (
-                                <button
-                                  type="button"
-                                  onClick={() => void toggleSmartCoPilot()}
-                                  title={lang === 'en' ? 'Smart quick replies' : 'اقتراح ردود ذكية'}
-                                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                                    smartOpen ? 'text-[#C084FC] bg-[#C084FC]/15' : 'text-[#7A7A85] hover:text-[#C084FC]'
-                                  }`}
-                                >
-                                  <Sparkles className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={onToggleInvokeAiMode}
-                                title={invokeAiMode ? 'إيقاف استدعاء AI' : 'تفعيل استدعاء الذكاء الاصطناعي'}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                                  invokeAiMode
-                                    ? 'bg-white/[0.15] text-white border border-white/25'
-                                    : 'text-[#7A7A85] hover:text-white'
-                                }`}
-                              >
-                                <NavAiIcon active={invokeAiMode} className="w-[18px] h-[18px]" />
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={onToggleInvokeAiMode}
+                              title={invokeAiMode ? 'إيقاف استدعاء AI' : 'تفعيل استدعاء الذكاء الاصطناعي'}
+                              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                                invokeAiMode
+                                  ? 'bg-white/[0.15] text-white border border-white/25'
+                                  : 'text-[#7A7A85] hover:text-white'
+                              }`}
+                            >
+                              <NavAiIcon active={invokeAiMode} className="w-[18px] h-[18px]" />
+                            </button>
                           ) : undefined
                         }
                         customAction={

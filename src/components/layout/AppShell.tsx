@@ -528,6 +528,11 @@ export function AppShell({
     scrollAccumRef.current += Math.abs(delta);
 
     // Reveal bottom bar INSTANTLY on gentle upward scroll (>= 10px cumulative), hide cleanly on downward scroll (>= 30px)
+    // Only auto-hide on scrollable feed tabs (social/profile/settings), never lock out Live/Chat/AI
+    if (activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai' || activeTab === 'videos') {
+      if (bottomDockHidden) setBottomDockHidden(false);
+      return;
+    }
     if (dir === -1 && scrollAccumRef.current >= 10) {
       if (bottomDockHidden) setBottomDockHidden(false);
       scrollAccumRef.current = 0;
@@ -538,10 +543,12 @@ export function AppShell({
   }
 
   const isComposerManagedView =
-    activeTab === 'live' || activeTab === 'ai' || (activeTab === 'chat' && chatInThread);
+    activeTab === 'ai' ||
+    (activeTab === 'chat' && chatInThread) ||
+    activeTab === 'live';
 
   const shouldRenderMobileBottomDock =
-    !composerFocused && (!isComposerManagedView || mobileNavExpanded);
+    (!composerFocused || activeTab === 'live') && (!isComposerManagedView || mobileNavExpanded);
 
   const isFullHeightViewport = activeTab === 'videos' || activeTab === 'live' || activeTab === 'chat' || activeTab === 'ai';
   const CollapseIcon = lang === 'ar' ? PanelRightClose : PanelLeftClose;
@@ -842,7 +849,7 @@ export function AppShell({
             }}
             initial={{ y: 24, scale: 0.9, opacity: 0, filter: 'blur(6px)' }}
             animate={
-              bottomDockHidden
+              bottomDockHidden && !isComposerManagedView
                 ? {
                     y: 22,
                     scale: 0.88,

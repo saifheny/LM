@@ -11,6 +11,8 @@ export {
   toolListAgents,
   toolSearchMyChats,
   toolSearchPlatform,
+  toolSearchPlatformDeepAsync,
+  type PlatformSearchCard,
 } from './ai/snapshot.ts';
 export { executeScopedAction } from './ai/actions.ts';
 export { runPlatformToolPrepass, runSmartPlatformPrepassAsync } from './ai/planner.ts';

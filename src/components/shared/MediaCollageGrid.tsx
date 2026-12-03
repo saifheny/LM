@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 export function parseMediaUrls(mediaUrl?: string | null): string[] {
   if (!mediaUrl || typeof mediaUrl !== 'string') return [];
@@ -36,6 +36,13 @@ export function MediaCollageGrid({
   overlayBadge?: React.ReactNode;
 }) {
   const valid = urls.filter(u => Boolean(u) && !u.startsWith('lm:'));
+  const singleUrl = valid.length === 1 ? valid[0] : '';
+  const [singleRatio, setSingleRatio] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSingleRatio(null);
+  }, [singleUrl]);
+
   if (valid.length === 0) return null;
 
   const heightClass = compact
@@ -53,19 +60,38 @@ export function MediaCollageGrid({
   };
 
   if (valid.length === 1) {
+    const isPortrait = singleRatio !== null && singleRatio < 0.88;
     return (
-      <div className="relative w-full overflow-hidden rounded-[15px] bg-[#0B121B]">
-        <img
-          src={valid[0]}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onClick={handleClick(0)}
-          className={`w-full ${compact ? 'max-h-[320px]' : 'max-h-[450px]'} object-cover block ${
-            onSelect ? 'cursor-pointer hover:brightness-[1.03] transition-[filter]' : ''
+      <div className={isPortrait ? 'flex justify-center w-full' : 'w-full'}>
+        <div
+          className={`relative overflow-hidden rounded-[15px] bg-[#0B121B]/70 ${
+            isPortrait ? 'inline-block max-w-full' : 'w-full'
           }`}
-        />
-        {overlayBadge}
+        >
+          <img
+            src={valid[0]}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={e => {
+              const { naturalWidth, naturalHeight } = e.currentTarget;
+              if (naturalWidth > 0 && naturalHeight > 0) {
+                setSingleRatio(naturalWidth / naturalHeight);
+              }
+            }}
+            onClick={handleClick(0)}
+            className={`${
+              isPortrait
+                ? compact
+                  ? 'w-auto max-w-full h-auto max-h-[440px] object-contain block'
+                  : 'w-auto max-w-full h-auto max-h-[76dvh] sm:max-h-[680px] object-contain block'
+                : compact
+                  ? 'w-full h-auto max-h-[340px] object-contain block'
+                  : 'w-full h-auto max-h-[560px] object-contain block'
+            } ${onSelect ? 'cursor-pointer hover:brightness-[1.03] transition-[filter]' : ''}`}
+          />
+          {overlayBadge}
+        </div>
       </div>
     );
   }

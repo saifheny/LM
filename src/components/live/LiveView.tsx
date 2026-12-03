@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Lang, LiveChatMessage, LiveRoomItem, LiveRoomState, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { SplitComposerOrb } from '../layout/AppShell';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
@@ -980,6 +981,10 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
     }
   }, [isHostingActiveRoom, displayedViewers]);
 
+  useEffect(() => {
+    setComposerFocused(false);
+  }, [activeRoomId, cleanView, goLiveOpen, mobileNavExpanded, setComposerFocused]);
+
   const activePollMyVote = livePoll ? myPollVotes[livePoll.id] || livePoll.myVote : null;
 
   return (
@@ -1434,10 +1439,23 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
             commentsDisabled={roomState?.roomId === activeRoom?.id && roomState?.commentsEnabled === false}
             pinMode={pinMode}
             replyTarget={replyToLiveComment}
-            onClearReply={() => setReplyToLiveComment(null)}
+            onClearReply={() => {
+              setReplyToLiveComment(null);
+              setComposerFocused(false);
+            }}
             onComposerFocusChange={setComposerFocused}
             onSendComment={handleSendComment}
           />
+        )}
+
+        {!mobileNavExpanded && cleanView && (
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{ bottom: 'max(14px, env(safe-area-inset-bottom) + 10px)' }}
+            className="md:hidden fixed start-3.5 z-30"
+          >
+            <SplitComposerOrb directDockMode transparent />
+          </div>
         )}
       </div>
 

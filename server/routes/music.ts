@@ -6,6 +6,13 @@ import { formatLmAudioTitle, getTop5TrendingHashtags } from '../aiAgentEngine.ts
 import { computePostPositiveEngagement, computeSensitiveReportThreshold, isContentSensitive } from '../moderation.ts';
 import { broadcast } from '../services/realtime.ts';
 import {
+  expandMusicSearchTerms,
+  fetchItunesMusicFree,
+  FOREIGN_POPULAR_ARTIST_QUERIES,
+  ROMANTIC_ARABIC_ARTIST_QUERIES,
+  type MusicCatalogTrack,
+} from '../services/musicCatalog.ts';
+import {
   capHashtagsInText,
   getActiveStoryUserSet,
   getMutualFollowSet,
@@ -22,22 +29,6 @@ export function createMusicRouter(): Router {
   // ============================================================
   // LICENSED ROYALTY-FREE MUSIC, FREE ITUNES AR/EN SONGS, AI RECOMMENDATIONS & REPORTS
   // ============================================================
-  type MusicCatalogTrack = {
-    id: string;
-    title: string;
-    artist: string;
-    mood: string;
-    category: 'studio' | 'arabic' | 'foreign' | 'quran' | 'user';
-    durationSec: number;
-    license: string;
-    accent: string;
-    artworkUrl?: string | null;
-    isUserTrack: boolean;
-    kind: 'voice' | 'upload' | 'studio' | 'catalog';
-    url: string;
-  };
-
-  const itunesMusicCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
   const audiusMusicCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
   const archiveMusicCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
   const quranSurahCache = new Map<string, { expiresAt: number; tracks: MusicCatalogTrack[] }>();
@@ -48,22 +39,8 @@ export function createMusicRouter(): Router {
   } | null = null;
   const ARABIC_CHAR_RX = /[\u0600-\u06FF]/;
 
-  const ARABIC_ARTIST_SEEDS = [
-    'Amr Diab', 'Sherine Abdel Wahab', 'Tamer Hosny', 'Cairokee', 'Wegz', 'Marwan Pablo',
-    'Elissa', 'Fairuz', 'Nancy Ajram', 'Wael Kfoury', 'Assala Nasri', 'Mohamed Hamaki',
-    'Tamer Ashour', 'Angham', 'Ramy Sabry', 'Bahaa Sultan', 'Hussain Al Jassmi',
-    'Majid Al Mohandis', 'Kadim Al Sahir', 'Ragheb Alama', 'George Wassouf',
-    'Umm Kulthum', 'Abdel Halim Hafez', 'Massar Egbari', 'Afroto', 'Ahmed Saad',
-    'Marwan Moussa', 'Nawal El Zoghbi', 'Carole Samaha', 'Myriam Fares', 'Fadl Shaker',
-  ];
-
-  const FOREIGN_ARTIST_SEEDS = [
-    'The Weeknd', 'Billie Eilish', 'Coldplay', 'Imagine Dragons', 'Kendrick Lamar',
-    'Travis Scott', 'Taylor Swift', 'Dua Lipa', 'Ed Sheeran', 'Arctic Monkeys',
-    'Lana Del Rey', 'Drake', 'Adele', 'Post Malone', 'Bad Bunny', 'Sia',
-    'Daft Punk', 'Bruno Mars', 'Linkin Park', 'Eminem', 'SZA', 'Tame Impala',
-    'Hans Zimmer', 'Sam Smith', 'Hozier', 'Stromae', 'Indila', 'David Guetta',
-  ];
+  const ARABIC_ARTIST_SEEDS = ROMANTIC_ARABIC_ARTIST_QUERIES;
+  const FOREIGN_ARTIST_SEEDS = FOREIGN_POPULAR_ARTIST_QUERIES;
 
   const LONG_AUDIO_AUDIUS_SEEDS = [
     'arabic mix', 'lofi chill mix', 'ambient mix', 'deep house set', 'oud instrumental', 'piano study mix',
@@ -262,54 +239,6 @@ export function createMusicRouter(): Router {
       });
     }
     return out;
-  }
-
-  async function fetchItunesMusicFree(term: string, category: 'arabic' | 'foreign', limit = 12): Promise<MusicCatalogTrack[]> {
-    const cleanTerm = term.trim();
-    if (!cleanTerm) return [];
-    const cacheKey = `${category}::${cleanTerm.toLowerCase()}::${limit}`;
-    const hit = itunesMusicCache.get(cacheKey);
-    if (hit && hit.expiresAt > Date.now()) return hit.tracks;
-
-    try {
-      const country = category === 'arabic' ? 'EG' : 'US';
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTerm)}&media=music&entity=song&country=${country}&limit=${limit}`;
-      const resp = await fetch(url, { signal: AbortSignal.timeout(4500) });
-      if (!resp.ok) return [];
-      const json = (await resp.json()) as {
-        results?: Array<{
-          trackId?: number;
-          trackName?: string;
-          artistName?: string;
-          primaryGenreName?: string;
-          previewUrl?: string;
-          artworkUrl100?: string;
-        }>;
-      };
-      const tracks: MusicCatalogTrack[] = (json.results || [])
-        .filter(r => r.previewUrl && /^https:\/\//i.test(r.previewUrl) && r.trackName)
-        .map(r => {
-          const isAr = category === 'arabic' || ARABIC_CHAR_RX.test(`${r.trackName} ${r.artistName || ''}`);
-          return {
-            id: `it_${r.trackId || uuid().slice(0, 8)}`,
-            title: String(r.trackName || 'أغنية').trim().slice(0, 80),
-            artist: String(r.artistName || (isAr ? 'موسيقى عربية' : 'Music')).trim().slice(0, 60),
-            mood: isAr ? 'أغاني عربية' : 'أغاني أجنبية',
-            category: isAr ? 'arabic' : 'foreign',
-            durationSec: 30,
-            license: 'Free Preview',
-            accent: isAr ? '#F59E0B' : '#38BDF8',
-            artworkUrl: r.artworkUrl100 || null,
-            isUserTrack: false,
-            kind: 'catalog',
-            url: String(r.previewUrl),
-          };
-        });
-      itunesMusicCache.set(cacheKey, { expiresAt: Date.now() + 25 * 60_000, tracks });
-      return tracks;
-    } catch {
-      return [];
-    }
   }
 
   function estimateSurahSec(surahNum: number): number {
@@ -635,8 +564,22 @@ export function createMusicRouter(): Router {
     const arCount = opts.arBatchCount ?? 7;
     const enCount = opts.enBatchCount ?? 7;
 
-    const pickedAr = cat === 'foreign' || cat === 'quran' ? [] : shuffleArray(ARABIC_ARTIST_SEEDS).slice(0, arCount);
-    const pickedEn = cat === 'arabic' || cat === 'quran' ? [] : shuffleArray(FOREIGN_ARTIST_SEEDS).slice(0, enCount);
+    const rawPickedAr = cat === 'foreign' || cat === 'quran' ? [] : shuffleArray(ARABIC_ARTIST_SEEDS).slice(0, arCount);
+    const pickedAr =
+      cat === 'foreign' || cat === 'quran'
+        ? []
+        : Array.from(
+            new Set([
+              'Amr Diab Tamally Maak',
+              'Amr Diab Nour El Ain',
+              ...rawPickedAr,
+            ])
+          ).slice(0, arCount + 1);
+    const rawPickedEn = cat === 'arabic' || cat === 'quran' ? [] : shuffleArray(FOREIGN_ARTIST_SEEDS).slice(0, enCount);
+    const pickedEn =
+      cat === 'arabic' || cat === 'quran'
+        ? []
+        : Array.from(new Set(['The Weeknd', 'Adele', ...rawPickedEn])).slice(0, enCount + 1);
     const pickedEnLongSeed = ['lofi chill mix', 'ambient mix', 'deep house set', 'piano study mix'][Math.floor(Math.random() * 4)];
     const pickedArLongSeed = ['arabic mix', 'oud', 'arabian', 'tarab'][Math.floor(Math.random() * 4)];
 
@@ -713,12 +656,19 @@ export function createMusicRouter(): Router {
     }
 
     const preferAr = cat === 'arabic' || (cat !== 'foreign' && ARABIC_CHAR_RX.test(q));
-    const [arHits, enHits, audiusHits, archiveHits] = await Promise.all([
-      cat === 'foreign' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'arabic', 14),
-      cat === 'arabic' ? Promise.resolve([] as MusicCatalogTrack[]) : fetchItunesMusicFree(q, 'foreign', 14),
-      fetchAudiusMusicFree(q, cat === 'arabic' ? 'arabic' : cat === 'foreign' ? 'foreign' : 'all', 12),
-      fetchArchiveLongAudio(q, cat === 'arabic' ? 'arabic' : cat === 'foreign' ? 'foreign' : 'all', 6),
+    const expandedTerms = expandMusicSearchTerms(q);
+    const [arHitBatches, enHitBatches, audiusHits, archiveHits] = await Promise.all([
+      cat === 'foreign'
+        ? Promise.resolve([] as MusicCatalogTrack[][])
+        : Promise.all(expandedTerms.slice(0, 2).map(term => fetchItunesMusicFree(term, 'arabic', 10))),
+      cat === 'arabic'
+        ? Promise.resolve([] as MusicCatalogTrack[][])
+        : Promise.all(expandedTerms.slice(0, 2).map(term => fetchItunesMusicFree(term, 'foreign', 10))),
+      fetchAudiusMusicFree(expandedTerms[1] || q, cat === 'arabic' ? 'arabic' : cat === 'foreign' ? 'foreign' : 'all', 12),
+      fetchArchiveLongAudio(expandedTerms[1] || q, cat === 'arabic' ? 'arabic' : cat === 'foreign' ? 'foreign' : 'all', 6),
     ]);
+    const arHits = arHitBatches.flat();
+    const enHits = enHitBatches.flat();
     const audiusAr = audiusHits.filter(t => t.category === 'arabic');
     const audiusEn = audiusHits.filter(t => t.category !== 'arabic');
     const ordered = preferAr

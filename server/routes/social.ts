@@ -1102,22 +1102,26 @@ export function createSocialRouter(): Router {
         );
         ctxParts.push(mentionedAccountsCtx);
       } else {
-        await preAnalyzePostMediaAndAudio(req.params.id);
-        const fullPostCtx = buildFullPostContextForAi(req.params.id);
-        const recentCommentsCtx = buildPostRecentCommentsContext(req.params.id, id);
+        try {
+          await preAnalyzePostMediaAndAudio(req.params.id);
+          const fullPostCtx = buildFullPostContextForAi(req.params.id);
+          const recentCommentsCtx = buildPostRecentCommentsContext(req.params.id, id);
 
-        if (isAskingAboutSong(cleanQuestion)) {
-          ctxParts.push(
-            '[طلب التعرف على الأغنية]: المستخدم يسأل عن الأغنية أو الصوت المرفق — أجب باسم الأغنية والفنان مباشرة إن ظهرا في السياق (أو وضّح أن الصوت لا يحمل بصمة موسيقية واضحة) ولا تعِد شرح باقي المنشور.'
-          );
-        } else if (isAskingAboutComments(cleanQuestion)) {
-          ctxParts.push(
-            '[تركيز السؤال]: المستخدم يسأل عن التعليقات والردود الموجودة على هذا المنشور — أجب مباشرة من قائمة التعليقات أدناه ولا تلخّص المنشور نفسه إلا للضرورة.'
-          );
+          if (isAskingAboutSong(cleanQuestion)) {
+            ctxParts.push(
+              '[طلب التعرف على الأغنية]: المستخدم يسأل عن الأغنية أو الصوت المرفق — أجب باسم الأغنية والفنان مباشرة إن ظهرا في السياق (أو وضّح أن الصوت لا يحمل بصمة موسيقية واضحة) ولا تعِد شرح باقي المنشور.'
+            );
+          } else if (isAskingAboutComments(cleanQuestion)) {
+            ctxParts.push(
+              '[تركيز السؤال]: المستخدم يسأل عن التعليقات والردود الموجودة على هذا المنشور — أجب مباشرة من قائمة التعليقات أدناه ولا تلخّص المنشور نفسه إلا للضرورة.'
+            );
+          }
+
+          if (fullPostCtx) ctxParts.push(fullPostCtx);
+          if (recentCommentsCtx) ctxParts.push(recentCommentsCtx);
+        } catch {
+          // Never abort comment AI reply if context pre-analysis throws
         }
-
-        if (fullPostCtx) ctxParts.push(fullPostCtx);
-        if (recentCommentsCtx) ctxParts.push(recentCommentsCtx);
         if (parentRow) {
           const pName = parentRow.user_id === 'lm_ai' ? 'AI' : (parentRow.display_name || 'مستخدم');
           const pBody = parentRow.content || parentRow.transcript || '';
@@ -1125,19 +1129,34 @@ export function createSocialRouter(): Router {
         }
       }
 
-      const aiOut = await runLmAi({
-        userId,
-        prompt: cleanQuestion,
-        source: 'social',
-        explicitUserConsent: true,
-        sharedContext: ctxParts.join('\n\n') || undefined,
-      });
+      let aiOut: Awaited<ReturnType<typeof runLmAi>> = {
+        ok: true,
+        reply: 'أهلاً بك! أنا معك على هذا المنشور — أعد طرح سؤالك باختصار وسأجيبك حالاً.',
+        providerUsed: 'LM',
+        modelUsed: 'fallback',
+        latencyMs: 0,
+        securityAuditId: '',
+      };
+      try {
+        const resAi = await runLmAi({
+          userId,
+          prompt: cleanQuestion,
+          source: 'social',
+          explicitUserConsent: true,
+          sharedContext: ctxParts.join('\n\n') || undefined,
+        });
+        if (resAi.reply && resAi.reply.trim()) {
+          aiOut = resAi;
+        }
+      } catch {
+        // Keep safe fallback aiOut so an AI provider outage never fails user comments
+      }
       const aiId = `pc_${uuid().slice(0, 8)}`;
       const aiReplyParent = effectiveParentId || id;
       db.prepare(`
         INSERT INTO post_comments (id, post_id, user_id, parent_id, content, ai_summoned, created_at)
         VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply, new Date().toISOString());
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), new Date().toISOString());
       db.prepare('UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
       aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
     }

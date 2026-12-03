@@ -1,7 +1,47 @@
 import { db } from '../db.ts';
 import { backfillAgentProfiles, TEMPERAMENT_GUIDES, type AgentTemperament } from '../autonomousAgents.ts';
 import { searchPostIdsFts, searchUserIdsFts } from '../ftsSearch.ts';
+import { LICENSED_MUSIC_LIBRARY } from '../recommendEngine.ts';
+import { expandMusicSearchTerms, fetchItunesMusicFree } from '../services/musicCatalog.ts';
 import { getAiPermissions } from './permissions.ts';
+
+export interface PlatformSearchCard {
+  id: string;
+  kind: 'post' | 'video' | 'track' | 'user' | 'chat' | 'live';
+  title: string;
+  subtitle?: string;
+  snippet?: string;
+  mediaUrl?: string | null;
+  audioUrl?: string | null;
+  audioTitle?: string | null;
+  avatarUrl?: string | null;
+  targetTab: 'social' | 'videos' | 'chat' | 'profile' | 'live';
+  targetId: string;
+  createdAt?: string;
+}
+
+const SEARCH_STOP_WORDS_RX =
+  /^(?:هل|ممكن|قولي|تقولي|ابحث|دور|فحص|فتش|هات|وريني|شوف|في|فيه|فى|على|عن|من|الى|إلى|لـ|الـ|هذا|هذه|ده|دي|هنا|المنصة|منصة|المجتمع|النبض|نبض|الدردشة|دردشة|شخص|موجود|موجودة|موجوده|موفر|متوفر|متاح|تقدر|تعرف|ايه|إيه|هو|هي|عندكم|عندنا|عندي|عندك|ليا|لي|أغنية|اغنية|أغاني|اغاني|تراك|مقطع|فويس|صوت|منشور|بوست|فيديو|مباشر|بث|لايف|حساب|ملف)$/i;
+
+export function extractPlatformSearchKeywords(rawPrompt: string): { terms: string[]; expandedMusicTerms: string[] } {
+  const clean = (rawPrompt || '')
+    .replace(/[؟?!.,،؛:"«»()\[\]@]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return { terms: [], expandedMusicTerms: [] };
+
+  const tokens = clean
+    .split(/\s+/)
+    .map(tok => tok.replace(/^و(?=[أ-ي]{3,})/, '').replace(/^ل(?=[أ-ي]{3,})/, '').trim())
+    .filter(tok => tok.length >= 2 && !SEARCH_STOP_WORDS_RX.test(tok));
+
+  const phrase = tokens.join(' ').trim();
+  const terms = Array.from(new Set([phrase, ...tokens].filter(t => t.length >= 2))).slice(0, 6);
+  const expandedMusicTerms = Array.from(
+    new Set([...expandMusicSearchTerms(phrase), ...tokens.flatMap(t => expandMusicSearchTerms(t))])
+  ).slice(0, 5);
+  return { terms, expandedMusicTerms };
+}
 
 /**
  * Scoped Read Tool #1: Searches ONLY conversations and messages accessible by actorUserId!
@@ -91,10 +131,354 @@ export function toolSearchMyChats(actorUserId: string, query: string): {
 }
 
 /**
- * Scoped Read Tool #2: Full Platform Public Search (users & posts via FTS5 first, LIKE fallback)
+ * Full async multi-surface LM platform search covering:
+ * posts (+ audio/music/transcript/media summaries), short_videos (+ tags/transcripts/summaries),
+ * comments, user_audio_tracks, live_rooms, scoped DMs/groups, users, AND live music catalog!
+ */
+export async function toolSearchPlatformDeepAsync(
+  actorUserId: string,
+  rawQuery: string,
+  options: { allowChatSearch?: boolean; includeMusicCatalog?: boolean } = {}
+): Promise<{
+  summaryText: string;
+  cards: PlatformSearchCard[];
+  topUserId?: string;
+  topPostId?: string;
+  topUserName?: string;
+}> {
+  const { terms, expandedMusicTerms } = extractPlatformSearchKeywords(rawQuery);
+  const searchTerms = Array.from(new Set([...terms, ...expandedMusicTerms])).slice(0, 5);
+  if (searchTerms.length === 0) {
+    return { summaryText: '', cards: [] };
+  }
+
+  const primaryClean = searchTerms[0];
+  const cards: PlatformSearchCard[] = [];
+  const seenCardKeys = new Set<string>();
+  const pushCard = (c: PlatformSearchCard) => {
+    const k = `${c.kind}:${c.targetId}`;
+    if (seenCardKeys.has(k) || cards.length >= 8) return;
+    seenCardKeys.add(k);
+    cards.push(c);
+  };
+
+  const parts: string[] = [];
+
+  // 1. Search Community Posts (content, topic, music_title, music_transcript, media_summary, author, audio_song_ids)
+  const postWhereClauses = searchTerms
+    .map(
+      () =>
+        `(LOWER(COALESCE(p.content,'')) LIKE ? OR LOWER(COALESCE(p.topic,'')) LIKE ? OR LOWER(COALESCE(p.music_title,'')) LIKE ? OR LOWER(COALESCE(p.music_transcript,'')) LIKE ? OR LOWER(COALESCE(p.media_summary,'')) LIKE ? OR LOWER(COALESCE(u.display_name,'')) LIKE ? OR LOWER(COALESCE(u.username,'')) LIKE ? OR LOWER(COALESCE(s.title,'')) LIKE ? OR LOWER(COALESCE(s.artist,'')) LIKE ?)`
+    )
+    .join(' OR ');
+  const postParams = searchTerms.flatMap(t => {
+    const l = `%${t.toLowerCase()}%`;
+    return [l, l, l, l, l, l, l, l, l];
+  });
+
+  const matchedPosts = db
+    .prepare(
+      `
+      SELECT p.id, p.user_id, p.content, p.media_url, p.media_urls_json, p.music_url, p.music_title,
+             p.music_transcript, p.likes_count, p.comments_count, p.created_at,
+             u.display_name, u.username, u.avatar_url,
+             s.title AS song_title, s.artist AS song_artist
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      LEFT JOIN audio_song_ids s ON s.url = p.music_url AND s.status = 'found'
+      WHERE ${postWhereClauses}
+      ORDER BY p.rowid DESC
+      LIMIT 6
+    `
+    )
+    .all(...postParams) as Array<Record<string, unknown>>;
+
+  if (matchedPosts.length > 0) {
+    parts.push(
+      '[منشورات وملفات صوتية مطابقة في المجتمع]:\n' +
+        matchedPosts
+          .map(p => {
+            const titleLabel = String(p.song_title || p.music_title || p.display_name || 'منشور');
+            const bodyTxt = String(p.content || p.music_transcript || '').trim();
+            const thumb = (() => {
+              try {
+                const arr = JSON.parse(String(p.media_urls_json || '[]')) as string[];
+                return arr[0] || (p.media_url ? String(p.media_url) : null);
+              } catch {
+                return p.media_url ? String(p.media_url) : null;
+              }
+            })();
+            pushCard({
+              id: `card_post_${p.id}`,
+              kind: 'post',
+              title: String(p.display_name || 'منشور بالمجتمع'),
+              subtitle: p.song_title
+                ? `🎵 ${p.song_title}${p.song_artist ? ` - ${p.song_artist}` : ''}`
+                : p.music_title
+                  ? `🎵 ${p.music_title}`
+                  : `@${String(p.username || '')}`,
+              snippet: bodyTxt.slice(0, 120) || String(p.music_transcript || 'منشور في المجتمع').slice(0, 120),
+              mediaUrl: thumb,
+              audioUrl: p.music_url ? String(p.music_url) : null,
+              audioTitle: p.song_title ? `${p.song_title}` : p.music_title ? String(p.music_title) : null,
+              avatarUrl: p.avatar_url ? String(p.avatar_url) : null,
+              targetTab: 'social',
+              targetId: String(p.id),
+              createdAt: String(p.created_at || ''),
+            });
+            return `• postId=${p.id} — ${p.display_name}: "${bodyTxt.slice(0, 110)}"${p.music_title ? ` [صوت: ${p.music_title}${p.song_title ? ` (${p.song_title})` : ''}]` : ''}${p.music_transcript ? ` [تفريغ الصوت: "${String(p.music_transcript).slice(0, 90)}"]` : ''}`;
+          })
+          .join('\n')
+    );
+  }
+
+  // 2. Search Pulse Short Videos (title, description, tags, audio_title, audio_transcript, video_summary)
+  const vidWhere = searchTerms
+    .map(
+      () =>
+        `(LOWER(COALESCE(v.title,'')) LIKE ? OR LOWER(COALESCE(v.description,'')) LIKE ? OR LOWER(COALESCE(v.tags,'')) LIKE ? OR LOWER(COALESCE(v.audio_title,'')) LIKE ? OR LOWER(COALESCE(v.audio_transcript,'')) LIKE ? OR LOWER(COALESCE(v.video_summary,'')) LIKE ? OR LOWER(COALESCE(u.display_name,'')) LIKE ?)`
+    )
+    .join(' OR ');
+  const vidParams = searchTerms.flatMap(t => {
+    const l = `%${t.toLowerCase()}%`;
+    return [l, l, l, l, l, l, l];
+  });
+  const matchedVideos = db
+    .prepare(
+      `
+      SELECT v.id, v.title, v.description, v.tags, v.audio_title, v.audio_url, v.poster_url, v.video_url,
+             v.audio_transcript, v.created_at, u.display_name, u.username, u.avatar_url
+      FROM short_videos v
+      JOIN users u ON v.user_id = u.id
+      WHERE ${vidWhere}
+      ORDER BY v.rowid DESC
+      LIMIT 4
+    `
+    )
+    .all(...vidParams) as Array<Record<string, unknown>>;
+
+  if (matchedVideos.length > 0) {
+    parts.push(
+      '[فيديوهات نبض المطابقة]:\n' +
+        matchedVideos
+          .map(v => {
+            pushCard({
+              id: `card_vid_${v.id}`,
+              kind: 'video',
+              title: String(v.title || 'فيديو نبض').slice(0, 72),
+              subtitle: `${v.display_name} · نبض`,
+              snippet: String(v.audio_title || v.description || v.audio_transcript || '').slice(0, 100),
+              mediaUrl: v.poster_url ? String(v.poster_url) : null,
+              audioUrl: v.audio_url ? String(v.audio_url) : null,
+              audioTitle: v.audio_title ? String(v.audio_title) : null,
+              avatarUrl: v.avatar_url ? String(v.avatar_url) : null,
+              targetTab: 'videos',
+              targetId: String(v.id),
+              createdAt: String(v.created_at || ''),
+            });
+            return `• videoId=${v.id} — ${v.display_name}: "${String(v.title || '').slice(0, 90)}"${v.audio_title ? ` [الصوت: ${v.audio_title}]` : ''}`;
+          })
+          .join('\n')
+    );
+  }
+
+  // 3. Search Uploaded User Audio & Voice Tracks
+  const trackWhere = searchTerms.map(() => `(LOWER(COALESCE(t.title,'')) LIKE ? OR LOWER(COALESCE(u.display_name,'')) LIKE ?)`).join(' OR ');
+  const trackParams = searchTerms.flatMap(t => {
+    const l = `%${t.toLowerCase()}%`;
+    return [l, l];
+  });
+  const matchedUserTracks = db
+    .prepare(
+      `
+      SELECT t.id, t.title, t.url, t.kind, t.created_at, u.display_name, u.avatar_url,
+             (SELECT p.id FROM posts p WHERE p.music_url = t.url ORDER BY p.rowid DESC LIMIT 1) AS linked_post_id
+      FROM user_audio_tracks t
+      LEFT JOIN users u ON t.user_id = u.id
+      WHERE ${trackWhere}
+      ORDER BY t.rowid DESC
+      LIMIT 4
+    `
+    )
+    .all(...trackParams) as Array<Record<string, unknown>>;
+
+  if (matchedUserTracks.length > 0) {
+    parts.push(
+      '[مقاطع صوتية مرفوعة على المنصة]:\n' +
+        matchedUserTracks
+          .map(tr => {
+            const linkedPostId = tr.linked_post_id ? String(tr.linked_post_id) : null;
+            pushCard({
+              id: `card_utrk_${tr.id}`,
+              kind: linkedPostId ? 'post' : 'track',
+              title: String(tr.title || 'مقطع صوتي'),
+              subtitle: `${tr.display_name || 'عضو'} · ${String(tr.kind) === 'voice' ? 'تسجيل صوتي' : 'مرفوع على LM'}`,
+              audioUrl: String(tr.url || ''),
+              audioTitle: String(tr.title || ''),
+              avatarUrl: tr.avatar_url ? String(tr.avatar_url) : null,
+              targetTab: linkedPostId ? 'social' : 'videos',
+              targetId: linkedPostId || String(tr.id),
+              createdAt: String(tr.created_at || ''),
+            });
+            return `• trackId=${tr.id}: "${tr.title}" (${tr.display_name || 'مستخدم'})${linkedPostId ? ` — مرتبط بالمنشور ${linkedPostId}` : ''}`;
+          })
+          .join('\n')
+    );
+  }
+
+  // 4. Search Scoped DMs / Groups (strictly accessible to actorUserId!)
+  if (options.allowChatSearch) {
+    for (const term of searchTerms.slice(0, 2)) {
+      const chatHits = toolSearchMyChats(actorUserId, term);
+      if (chatHits.matches.length > 0) {
+        parts.push(`[نتائج من دردشاتك الخاصة والمجموعات]:\n${chatHits.summaryText}`);
+        for (const m of chatHits.matches.slice(0, 2)) {
+          const last = m.recentMessages[m.recentMessages.length - 1];
+          pushCard({
+            id: `card_chat_${m.convId}`,
+            kind: 'chat',
+            title: m.title,
+            subtitle: m.type === 'dm' ? 'محادثة خاصة' : 'مجموعة',
+            snippet: last ? `${last.sender}: ${last.text.slice(0, 95)}` : '',
+            targetTab: 'chat',
+            targetId: m.convId,
+            createdAt: last?.createdAt,
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  // 5. Search Live Rooms & Users/Creators
+  const liveWhere = searchTerms.map(() => `(LOWER(r.title) LIKE ? OR LOWER(r.category) LIKE ? OR LOWER(u.display_name) LIKE ?)`).join(' OR ');
+  const liveParams = searchTerms.flatMap(t => {
+    const l = `%${t.toLowerCase()}%`;
+    return [l, l, l];
+  });
+  const liveHits = db
+    .prepare(
+      `
+      SELECT r.id, r.title, r.category, r.viewers_count, u.display_name, u.avatar_url
+      FROM live_rooms r JOIN users u ON r.host_id = u.id
+      WHERE r.is_active = 1 AND (${liveWhere})
+      ORDER BY r.viewers_count DESC LIMIT 3
+    `
+    )
+    .all(...liveParams) as Array<Record<string, unknown>>;
+  if (liveHits.length > 0) {
+    parts.push(
+      '[غرف بث مباشر مطابقة]:\n' +
+        liveHits
+          .map(r => {
+            pushCard({
+              id: `card_live_${r.id}`,
+              kind: 'live',
+              title: String(r.title),
+              subtitle: `بث مباشر · ${r.display_name} (${r.viewers_count} مشاهد)`,
+              avatarUrl: r.avatar_url ? String(r.avatar_url) : null,
+              targetTab: 'live',
+              targetId: String(r.id),
+            });
+            return `• liveId=${r.id}: "${r.title}" — ${r.display_name}`;
+          })
+          .join('\n')
+    );
+  }
+
+  const userLike = `%${primaryClean.toLowerCase()}%`;
+  const userHits = db
+    .prepare(
+      `
+      SELECT id, username, display_name, bio, avatar_url, followers_count
+      FROM users
+      WHERE id != 'lm_ai' AND (LOWER(display_name) LIKE ? OR LOWER(username) LIKE ? OR LOWER(COALESCE(bio,'')) LIKE ?)
+      ORDER BY followers_count DESC LIMIT 3
+    `
+    )
+    .all(userLike, userLike, userLike) as Array<{
+    id: string;
+    username: string;
+    display_name: string;
+    bio?: string;
+    avatar_url?: string | null;
+    followers_count: number;
+  }>;
+  if (userHits.length > 0) {
+    parts.push(
+      '[حسابات مطابقة على المنصة]:\n' +
+        userHits
+          .map(u => {
+            pushCard({
+              id: `card_user_${u.id}`,
+              kind: 'user',
+              title: u.display_name,
+              subtitle: `@${u.username} · ${u.followers_count} متابع`,
+              snippet: (u.bio || '').slice(0, 100),
+              avatarUrl: u.avatar_url || null,
+              targetTab: 'profile',
+              targetId: u.id,
+            });
+            return `• ${u.display_name} (@${u.username}, userId=${u.id})`;
+          })
+          .join('\n')
+    );
+  }
+
+  // 6. Search Live Music Catalog (Studio CC0 + Apple iTunes AR/EN hits) when music/artist intent is detected
+  if (options.includeMusicCatalog) {
+    const studioMatches = LICENSED_MUSIC_LIBRARY.filter(t =>
+      searchTerms.some(q => `${t.title} ${t.artist} ${t.mood}`.toLowerCase().includes(q.toLowerCase()))
+    ).slice(0, 3);
+    const itunesQuery = expandedMusicTerms.find(t => /[a-z]/i.test(t)) || expandedMusicTerms[0] || primaryClean;
+    const isArMusic = /[\u0600-\u06FF]|amr diab|sherine|tamer|elissa|nancy|kfoury|hamaki|fairuz|kalth|halim|saher/i.test(
+      `${rawQuery} ${itunesQuery}`
+    );
+    const itunesHits = await fetchItunesMusicFree(itunesQuery, isArMusic ? 'arabic' : 'foreign', 4);
+    const catalogTracks = [...studioMatches.map(s => ({ ...s, category: 'studio' as const, isUserTrack: false, kind: 'studio' as const })), ...itunesHits].slice(0, 4);
+    if (catalogTracks.length > 0) {
+      parts.push(
+        '[أغانٍ متاحة في مكتبة موسيقى LM (يمكن تشغيلها فورًا داخل المحادثة)]:\n' +
+          catalogTracks
+            .map(tr => {
+              pushCard({
+                id: `card_cat_${tr.id}`,
+                kind: 'track',
+                title: tr.title,
+                subtitle: `${tr.artist} · مكتبة موسيقى LM`,
+                mediaUrl: 'artworkUrl' in tr ? tr.artworkUrl || null : null,
+                audioUrl: tr.url,
+                audioTitle: `${tr.title} — ${tr.artist}`,
+                targetTab: 'social',
+                targetId: String(tr.id),
+              });
+              return `• ${tr.title} — ${tr.artist} (مكتبة موسيقى LM، متاحة للتشغيل مباشرة)`;
+            })
+            .join('\n')
+      );
+    }
+  }
+
+  const summaryText =
+    parts.length > 0
+      ? parts.join('\n\n')
+      : `تم البحث في منشورات المجتمع ونبض والملفات الصوتية والحسابات عن "${primaryClean}" ولم توجد عناصر منشورة مطابقة حاليًا.`;
+
+  return {
+    summaryText,
+    cards,
+    topUserId: userHits[0]?.id,
+    topUserName: userHits[0]?.display_name,
+    topPostId: matchedPosts[0]?.id ? String(matchedPosts[0].id) : undefined,
+  };
+}
+
+/**
+ * Synchronous Scoped Read Tool #2 wrapper for instant rule lookups.
  */
 export function toolSearchPlatform(query: string): { summaryText: string; topUserId?: string; topPostId?: string; topUserName?: string } {
-  const clean = (query || '').replace(/^@/, '').trim();
+  const { terms } = extractPlatformSearchKeywords(query);
+  const clean = (terms[0] || query || '').replace(/^@/, '').trim();
   const like = `%${clean.toLowerCase()}%`;
 
   const ftsUserIds = searchUserIdsFts(clean, 5).filter(id => id !== 'lm_ai');
@@ -121,7 +505,7 @@ export function toolSearchPlatform(query: string): { summaryText: string; topUse
     ftsPostIds.length > 0
       ? (db
           .prepare(
-            `SELECT p.id, p.content, p.likes_count, p.comments_count, p.created_at, u.display_name, u.id as author_id
+            `SELECT p.id, p.content, p.music_title, p.music_transcript, p.likes_count, p.comments_count, p.created_at, u.display_name, u.id as author_id
              FROM posts p JOIN users u ON p.user_id = u.id
              WHERE p.id IN (${ftsPostIds.map(() => '?').join(',')})
              ORDER BY p.rowid DESC LIMIT 6`
@@ -129,6 +513,8 @@ export function toolSearchPlatform(query: string): { summaryText: string; topUse
           .all(...ftsPostIds) as Array<{
           id: string;
           content: string;
+          music_title?: string | null;
+          music_transcript?: string | null;
           likes_count: number;
           comments_count: number;
           created_at: string;
@@ -137,14 +523,16 @@ export function toolSearchPlatform(query: string): { summaryText: string; topUse
         }>)
       : (db
           .prepare(`
-            SELECT p.id, p.content, p.likes_count, p.comments_count, p.created_at, u.display_name, u.id as author_id
+            SELECT p.id, p.content, p.music_title, p.music_transcript, p.likes_count, p.comments_count, p.created_at, u.display_name, u.id as author_id
             FROM posts p JOIN users u ON p.user_id = u.id
-            WHERE LOWER(p.content) LIKE ? OR LOWER(u.display_name) LIKE ? OR LOWER(u.username) LIKE ?
+            WHERE LOWER(p.content) LIKE ? OR LOWER(COALESCE(p.music_title,'')) LIKE ? OR LOWER(COALESCE(p.music_transcript,'')) LIKE ? OR LOWER(u.display_name) LIKE ? OR LOWER(u.username) LIKE ?
             ORDER BY p.rowid DESC LIMIT 6
           `)
-          .all(like, like, like) as Array<{
+          .all(like, like, like, like, like) as Array<{
           id: string;
           content: string;
+          music_title?: string | null;
+          music_transcript?: string | null;
           likes_count: number;
           comments_count: number;
           created_at: string;
@@ -171,7 +559,7 @@ export function toolSearchPlatform(query: string): { summaryText: string; topUse
   if (posts.length > 0) {
     parts.push(
       '[منشورات مطابقة]:\n' +
-        posts.map(p => `• postId=${p.id} — ${p.display_name}: "${p.content.slice(0, 130)}" (إعجاب: ${p.likes_count}, تعليقات: ${p.comments_count})`).join('\n')
+        posts.map(p => `• postId=${p.id} — ${p.display_name}: "${p.content.slice(0, 130)}"${p.music_title ? ` [صوت: ${p.music_title}]` : ''} (إعجاب: ${p.likes_count}, تعليقات: ${p.comments_count})`).join('\n')
     );
   }
   if (parts.length === 0) {

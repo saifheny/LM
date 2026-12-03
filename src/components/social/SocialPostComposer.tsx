@@ -254,7 +254,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
                 setDraft(e.target.value);
                 setComposerActive(true);
               }}
-              placeholder={lang === 'ar' ? 'شارك لحظة أو فكرة... (يمكنك لصق أو سحب صورة)' : 'Share something... (paste or drop an image)'}
+              placeholder={lang === 'ar' ? 'شارك لحظة أو فكرة...' : 'Share something...'}
               className="flex-1 bg-transparent resize-none text-[15px] text-[#F2F2F5] placeholder:text-[#63636C] outline-none leading-relaxed"
             />
 
@@ -328,11 +328,20 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
           {uploadedMediaUrls.length > 0 && (
             <div className={`mt-2.5 grid gap-1.5 ${uploadedMediaUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
               {uploadedMediaUrls.map((url, idx) => (
-                <div key={idx} className="relative rounded-2xl overflow-hidden border border-white/[0.09] bg-[#131318]">
+                <div
+                  key={idx}
+                  className={`relative rounded-2xl overflow-hidden border border-white/[0.09] bg-[#131318] ${
+                    uploadedMediaUrls.length === 1 ? 'w-fit max-w-full mx-auto' : ''
+                  }`}
+                >
                   <img
                     src={url}
                     alt=""
-                    className={`w-full object-cover block ${uploadedMediaUrls.length === 1 ? 'max-h-[280px]' : 'h-[150px]'}`}
+                    className={
+                      uploadedMediaUrls.length === 1
+                        ? 'w-auto max-w-full h-auto max-h-[520px] object-contain block'
+                        : 'w-full h-[150px] object-cover block'
+                    }
                   />
                   <button
                     type="button"
@@ -496,7 +505,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
               value={draft}
               onPaste={handleComposerPaste}
               onChange={e => setDraft(e.target.value)}
-              placeholder={lang === 'ar' ? 'اكتب فكرتك بحرية... (يمكنك لصق أو سحب صورة)' : 'Write freely...'}
+              placeholder={lang === 'ar' ? 'اكتب فكرتك بحرية...' : 'Write freely...'}
               className="w-full min-h-[220px] bg-transparent resize-none text-[18px] leading-[1.8] text-[#F1F1F2] placeholder:text-[#6E707D] outline-none"
             />
 

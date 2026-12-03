@@ -75,6 +75,8 @@ export function SocialView({
 
   const [detailPostId, setDetailPostId] = useState<string | null>(focusedPostId || null);
   const [detailFocusCommentId, setDetailFocusCommentId] = useState<string | null>(null);
+  const [detailInitialAiMode, setDetailInitialAiMode] = useState(false);
+  const [justPublishedPostId, setJustPublishedPostId] = useState<string | null>(null);
   const [detailFallbackPost, setDetailFallbackPost] = useState<SocialPost | null>(null);
   const [editSignalMap, setEditSignalMap] = useState<Record<string, number>>({});
 
@@ -427,14 +429,16 @@ export function SocialView({
     [user.id, detailPostId, onClearFocusedPost, showUploadError]
   );
 
-  const handleOpenDetail = useCallback((postId: string, focusCommentId?: string) => {
+  const handleOpenDetail = useCallback((postId: string, focusCommentId?: string, startWithAi = false) => {
     setDetailFocusCommentId(focusCommentId || null);
+    setDetailInitialAiMode(Boolean(startWithAi));
     setDetailPostId(postId);
   }, []);
 
   const handleCloseDetail = useCallback(() => {
     setDetailPostId(null);
     setDetailFocusCommentId(null);
+    setDetailInitialAiMode(false);
     setDetailFallbackPost(null);
     onClearFocusedPost?.();
   }, [onClearFocusedPost]);
@@ -466,11 +470,27 @@ export function SocialView({
     async (createdId?: string) => {
       setSelectedMusic(null);
       stopAllAudio();
+      setFeedMode('for_you');
       if (createdId) {
         setSessionNewPostIds(prev => [createdId, ...prev.filter(id => id !== createdId)]);
+        setJustPublishedPostId(createdId);
       }
       await loadFeed();
       void loadMeta();
+      if (createdId) {
+        window.setTimeout(() => {
+          const el = document.getElementById(`social-post-${createdId}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } else {
+            const mainEl = document.querySelector('main');
+            if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        }, 90);
+        window.setTimeout(() => {
+          setJustPublishedPostId(cur => (cur === createdId ? null : cur));
+        }, 2600);
+      }
     },
     [loadFeed, loadMeta, stopAllAudio]
   );
@@ -641,33 +661,42 @@ export function SocialView({
             />
           ) : (
             orderedPosts.map(p => (
-              <SocialPostCard
+              <div
                 key={p.id}
-                post={p}
-                currentUserId={user.id}
-                lang={lang}
-                isFollowingAuthor={Boolean(followingIds[p.userId])}
-                isMusicPlaying={playingPostMusicId === p.id}
-                isSensitiveRevealed={Boolean(revealedSensitivePosts[p.id])}
-                startEditSignal={editSignalMap[p.id] || 0}
-                onRevealSensitive={handleRevealSensitive}
-                onToggleFollow={handleToggleFollow}
-                onToggleSave={handleToggleSave}
-                onReact={handleReact}
-                onPollVote={handlePollVote}
-                onSaveEdit={handleSavePostEdit}
-                onDelete={handleDeletePost}
-                onOpenDetail={handleOpenDetail}
-                onOpenQuote={setQuotePost}
-                onOpenReactors={setReactorsPost}
-                onOpenAudioHub={setAudioHubPost}
-                onToggleMusic={handleTogglePostMusic}
-                onOpenLightbox={setLightbox}
-                onSharePost={handleSharePost}
-                onOpenProfile={onOpenProfile}
-                onOpenProfileByUsername={onOpenProfileByUsername}
-                onSelectHashtag={onSelectHashtag}
-              />
+                id={`social-post-${p.id}`}
+                className={
+                  justPublishedPostId === p.id
+                    ? 'bg-[#25F4EE]/[0.04] ring-1 ring-[#25F4EE]/35 rounded-2xl transition-all duration-500'
+                    : ''
+                }
+              >
+                <SocialPostCard
+                  post={p}
+                  currentUserId={user.id}
+                  lang={lang}
+                  isFollowingAuthor={Boolean(followingIds[p.userId])}
+                  isMusicPlaying={playingPostMusicId === p.id}
+                  isSensitiveRevealed={Boolean(revealedSensitivePosts[p.id])}
+                  startEditSignal={editSignalMap[p.id] || 0}
+                  onRevealSensitive={handleRevealSensitive}
+                  onToggleFollow={handleToggleFollow}
+                  onToggleSave={handleToggleSave}
+                  onReact={handleReact}
+                  onPollVote={handlePollVote}
+                  onSaveEdit={handleSavePostEdit}
+                  onDelete={handleDeletePost}
+                  onOpenDetail={handleOpenDetail}
+                  onOpenQuote={setQuotePost}
+                  onOpenReactors={setReactorsPost}
+                  onOpenAudioHub={setAudioHubPost}
+                  onToggleMusic={handleTogglePostMusic}
+                  onOpenLightbox={setLightbox}
+                  onSharePost={handleSharePost}
+                  onOpenProfile={onOpenProfile}
+                  onOpenProfileByUsername={onOpenProfileByUsername}
+                  onSelectHashtag={onSelectHashtag}
+                />
+              </div>
             ))
           )}
           {hasMorePosts && (
@@ -698,6 +727,7 @@ export function SocialView({
         user={user}
         lang={lang}
         focusCommentId={detailFocusCommentId}
+        initialAiMode={detailInitialAiMode}
         lastWsEvent={lastWsEvent}
         isFollowingAuthor={Boolean(detailPost && followingIds[detailPost.userId])}
         isMusicPlaying={Boolean(detailPost && playingPostMusicId === detailPost.id)}

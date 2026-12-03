@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Mic, Music, Music2, Pause, Play, Plus, Search, Square, Upload, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mic, Music, Music2, Pause, Play, Plus, RefreshCw, Search, Square, Upload, X } from 'lucide-react';
 import type { Lang, LicensedMusicTrack, SocialPost, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
@@ -43,6 +43,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
   const [musicSearchQuery, setMusicSearchQuery] = useState('');
   const [musicSearchResults, setMusicSearchResults] = useState<LicensedMusicTrack[] | null>(null);
   const [musicSearching, setMusicSearching] = useState(false);
+  const [refreshingBatch, setRefreshingBatch] = useState(false);
   const [customAudioTitle, setCustomAudioTitle] = useState('');
   const [uploadingCustomAudio, setUploadingCustomAudio] = useState(false);
   const [libRecording, setLibRecording] = useState(false);
@@ -299,7 +300,8 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
   }
 
   async function refreshDiverseBatch() {
-    setMusicSearching(true);
+    if (refreshingBatch) return;
+    setRefreshingBatch(true);
     try {
       const cat =
         musicMoodFilter === 'القرآن الكريم'
@@ -313,6 +315,10 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
         `/api/music/discover?category=${cat}&t=${Date.now()}`
       );
       if (Array.isArray(res.tracks) && res.tracks.length > 0) {
+        if (musicSearchQuery.trim()) {
+          setMusicSearchQuery('');
+          setMusicSearchResults(null);
+        }
         onMusicLibraryChange(prev => {
           const mine = prev.filter(x => x.isUserTrack);
           const studio = prev.filter(x => !x.isUserTrack && x.kind === 'studio');
@@ -326,7 +332,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
     } catch {
       // ignore
     } finally {
-      setMusicSearching(false);
+      setRefreshingBatch(false);
     }
   }
 
@@ -484,12 +490,13 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
             </div>
             <button
               type="button"
-              disabled={musicSearching}
+              disabled={refreshingBatch}
               onClick={() => void refreshDiverseBatch()}
               title={lang === 'en' ? 'Load fresh diverse tracks' : 'تشكيلة جديدة متنوعة'}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-[#25F4EE] shrink-0 cursor-pointer transition-colors disabled:opacity-45"
+              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-[#25F4EE] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors disabled:opacity-60"
             >
-              {lang === 'en' ? 'Shuffle More' : 'تشكيلة جديدة'}
+              <RefreshCw className={`w-3 h-3 ${refreshingBatch ? 'animate-spin' : ''}`} />
+              <span>{lang === 'en' ? 'Shuffle More' : 'تشكيلة جديدة'}</span>
             </button>
           </div>
 
@@ -536,8 +543,8 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
             ))}
           </div>
 
-          <div className="space-y-1.5">
-            {musicSearching ? (
+          <div className="space-y-1.5 min-h-[240px]">
+            {musicSearching && !refreshingBatch ? (
               <div className="py-6 text-center text-xs text-[#8E8E93]">جارٍ البحث عن الأغاني...</div>
             ) : filteredTracks.length === 0 ? (
               <div className="py-6 text-center text-xs text-[#8E8E93]">لا توجد نتائج مطابقة — جرّب اسم فنان أو أغنية أخرى.</div>

@@ -137,7 +137,7 @@ export function App() {
   const [pendingChatConvId, setPendingChatConvId] = useState<string | null>(null);
   const [activeHashtag, setActiveHashtag] = useState<string | null>(null);
   const [focusedPostId, setFocusedPostId] = useState<string | null>(null);
-  const [postReturnTab, setPostReturnTab] = useState<'social' | 'profile' | null>(null);
+  const [postReturnTab, setPostReturnTab] = useState<'social' | 'profile' | 'ai' | null>(null);
   const [focusedVideoId, setFocusedVideoId] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -612,9 +612,10 @@ export function App() {
                 focusedPostId={focusedPostId}
                 onClearFocusedPost={() => {
                   setFocusedPostId(null);
-                  if (postReturnTab === 'profile') {
+                  if (postReturnTab === 'profile' || postReturnTab === 'ai') {
+                    const ret = postReturnTab;
                     setPostReturnTab(null);
-                    setActiveTab('profile');
+                    setActiveTab(ret);
                   }
                 }}
                 onSelectHashtag={setActiveHashtag}
@@ -676,7 +677,40 @@ export function App() {
           )}
           {(visitedTabs.has('ai') || activeTab === 'ai') && (
             <div className={activeTab === 'ai' ? 'h-full w-full' : 'hidden'}>
-              <AiView user={currentUser} lang={lang} />
+              <AiView
+                user={currentUser}
+                lang={lang}
+                onOpenPost={postId => {
+                  setFocusedPostId(postId);
+                  setPostReturnTab('ai');
+                  setActiveTab('social');
+                }}
+                onOpenVideo={vidId => {
+                  setFocusedVideoId(vidId);
+                  setActiveTab('videos');
+                }}
+                onOpenProfile={openProfile}
+                onOpenChat={convId => {
+                  setPendingChatConvId(convId);
+                  try {
+                    localStorage.setItem('lm_chat_conv_id', convId);
+                    localStorage.setItem('lm_chat_in_thread', '1');
+                  } catch {
+                    // ignore
+                  }
+                  setActiveTab('chat');
+                }}
+                onOpenLive={roomId => {
+                  if (roomId) {
+                    try {
+                      localStorage.setItem('lm_live_focus_room_id', roomId);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  setActiveTab('live');
+                }}
+              />
             </div>
           )}
           {activeTab === 'profile' && (

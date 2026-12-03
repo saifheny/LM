@@ -497,7 +497,11 @@ export function createVideosRouter(): Router {
         );
         ctxParts.push(mentionedAccountsCtx);
       } else {
-        await preAnalyzeVideoMediaAndAudio(req.params.id);
+        try {
+          await preAnalyzeVideoMediaAndAudio(req.params.id);
+        } catch {
+          // ignore pre-analysis transient error
+        }
         const vidRow = db.prepare(`
           SELECT v.id, v.title, v.description, v.tags, v.audio_url, v.video_url, v.audio_title, v.audio_transcript, v.video_summary, v.duration_sec,
                  v.likes_count, v.comments_count, v.views_count,
@@ -528,7 +532,11 @@ export function createVideosRouter(): Router {
         const songUrlCandidate = vidRow?.audio_url || vidRow?.video_url;
         let detectedSong: { title: string; artist: string } | null = null;
         if (songUrlCandidate) {
-          detectedSong = await identifySongSmart(songUrlCandidate);
+          try {
+            detectedSong = await identifySongSmart(songUrlCandidate);
+          } catch {
+            // ignore song id transient failure
+          }
         }
 
         const recentVideoComments = db.prepare(`
@@ -613,19 +621,34 @@ export function createVideosRouter(): Router {
         }
       }
 
-      const aiOut = await runLmAi({
-        userId,
-        prompt: cleanQ,
-        source: 'video_summary',
-        explicitUserConsent: true,
-        sharedContext: ctxParts.join('\n') || undefined,
-      });
+      let aiOut: Awaited<ReturnType<typeof runLmAi>> = {
+        ok: true,
+        reply: 'أهلاً بك! أنا معك على هذا الفيديو في نبض — أخبرني بما تريد معرفته عنه.',
+        providerUsed: 'LM',
+        modelUsed: 'fallback',
+        latencyMs: 0,
+        securityAuditId: '',
+      };
+      try {
+        const resAi = await runLmAi({
+          userId,
+          prompt: cleanQ,
+          source: 'video_summary',
+          explicitUserConsent: true,
+          sharedContext: ctxParts.join('\n') || undefined,
+        });
+        if (resAi.reply && resAi.reply.trim()) {
+          aiOut = resAi;
+        }
+      } catch {
+        // Keep safe fallback aiOut so an AI provider outage never fails user comments
+      }
       const aiId = `vc_${uuid().slice(0, 8)}`;
       const aiReplyParent = effectiveParentId || id;
       db.prepare(`
         INSERT INTO video_comments (id, video_id, user_id, parent_id, content, ai_summoned, created_at)
         VALUES (?, ?, 'lm_ai', ?, ?, 0, ?)
-      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply, new Date().toISOString());
+      `).run(aiId, req.params.id, aiReplyParent, aiOut.reply.trim(), new Date().toISOString());
       db.prepare('UPDATE short_videos SET comments_count = comments_count + 1 WHERE id = ?').run(req.params.id);
       aiReply = { id: aiId, parentId: aiReplyParent, ...aiOut };
     }

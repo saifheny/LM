@@ -163,7 +163,11 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
     const raw = commentDraft.trim();
     const cleaned = raw.replace(/^(\/ai|-ai|\/)\s*/i, '').trim() || raw;
     const activeReply = replyTo;
-    const shouldInvokeAi = aiMode || Boolean(activeReply?.isAi) || /^(\/ai|-ai|\/|@(lm\s*ai|ai))/i.test(raw);
+    const shouldInvokeAi =
+      aiMode ||
+      Boolean(activeReply?.isAi) ||
+      /@(lm\s*ai|ai|lm)\b/i.test(raw) ||
+      /^(\/ai|-ai|\/)/i.test(raw);
     const vidId = video.id;
     const existingReplyRow = activeReply ? comments.find(x => x.id === activeReply.id) : null;
     const rootParentId = existingReplyRow?.parentId || activeReply?.id || null;
@@ -616,7 +620,8 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
 
                     {(sub.length > 0 || (aiTyping && aiTypingParentId === c.id)) &&
                       (() => {
-                        const defaultPreview = sub.length > 1 ? 1 : 0;
+                        const hasAiSub = sub.some(r => r.isAi);
+                        const defaultPreview = sub.length > 1 || hasAiSub ? 1 : 0;
                         const shownCount = expandedReplyCounts[c.id] ?? defaultPreview;
                         const visibleSub = sub.slice(0, shownCount);
                         const remainingSub = sub.length - shownCount;
@@ -932,6 +937,20 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
               </div>
             )}
 
+            {aiMode && (
+              <div className="pointer-events-auto w-fit self-start rounded-full bg-[#7C5CFF]/22 border border-[#7C5CFF]/45 px-3 py-1 flex items-center gap-2 text-[11px] font-semibold text-white">
+                <NavAiIcon active className="w-3.5 h-3.5 text-[#C4B5FD]" />
+                <span>{lang === 'en' ? 'LM AI active for this video' : 'LM AI مفعّل للرد على سؤالك عن الفيديو'}</span>
+                <button
+                  type="button"
+                  onClick={() => setAiMode(false)}
+                  className="w-4 h-4 rounded-full bg-white/10 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            )}
+
             <div className="pointer-events-auto">
               {recordingVoice ? (
                 <LiveVoiceRecorder onCancel={() => setRecordingVoice(false)} onSend={submitVoiceComment} />
@@ -940,17 +959,20 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                   value={commentDraft}
                   onChange={setCommentDraft}
                   onSubmit={submitTextComment}
-                  placeholder={aiMode ? 'اسأل الذكاء الاصطناعي...' : lang === 'ar' ? 'أضف تعليقًا...' : 'Add comment...'}
+                  placeholder={aiMode ? 'اسأل LM AI عن هذا الفيديو...' : lang === 'ar' ? 'أضف تعليقًا...' : 'Add comment...'}
                   extraEnd={
                     <button
                       type="button"
                       onClick={() => setAiMode(v => !v)}
-                      title="استدعاء الذكاء الاصطناعي"
-                      className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
-                        aiMode ? 'bg-white/[0.15] text-white border border-white/25' : 'text-[#7A7A85] hover:text-white'
+                      title="تفعيل أو إيقاف الذكاء الاصطناعي"
+                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
+                        aiMode
+                          ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
+                          : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
                       }`}
                     >
-                      <NavAiIcon active={aiMode} className="w-[17px] h-[17px]" />
+                      <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />
+                      <span>AI</span>
                     </button>
                   }
                   customAction={

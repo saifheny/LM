@@ -409,3 +409,18 @@ export interface NotificationItem {
   isRead: boolean;
   createdAt: string;
 }
+
+export interface PlatformSearchCard {
+  id: string;
+  kind: 'post' | 'video' | 'track' | 'user' | 'chat' | 'live';
+  title: string;
+  subtitle?: string;
+  snippet?: string;
+  mediaUrl?: string | null;
+  audioUrl?: string | null;
+  audioTitle?: string | null;
+  avatarUrl?: string | null;
+  targetTab: 'social' | 'videos' | 'chat' | 'profile' | 'live';
+  targetId: string;
+  createdAt?: string;
+}

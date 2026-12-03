@@ -17,9 +17,17 @@ import {
   Volume2,
   VolumeX,
   Mic,
+  Play,
+  Pause,
+  Music,
+  Film,
+  FileText,
+  Radio,
+  User as UserIcon,
+  MessageCircle,
 } from 'lucide-react';
 
-import { Lang, UserProfile } from '../../types';
+import { Lang, PlatformSearchCard, UserProfile } from '../../types';
 import { ObsidianComposerPill, ChromeArrowButton } from '../shared/HardwareUI';
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { MARKDOWN_LINK_COMPONENTS, RichMessageText } from '../shared/LmBrandMark';
@@ -38,6 +46,11 @@ import { t } from '../../lib/i18n';
 interface AiViewProps {
   user: UserProfile;
   lang: Lang;
+  onOpenPost?: (postId: string) => void;
+  onOpenVideo?: (videoId: string) => void;
+  onOpenProfile?: (userId: string) => void;
+  onOpenChat?: (convId: string) => void;
+  onOpenLive?: (roomId?: string) => void;
 }
 
 interface AiSourceCitation {
@@ -86,23 +99,73 @@ interface AiTurn {
   missingProvider?: string;
   pendingActions?: PendingAiAction[];
   executedActions?: string[];
+  platformResults?: PlatformSearchCard[];
 }
 
-const SMART_WELCOME_PROMPTS_AR = [
-  { tag: 'بحث حي', title: 'أخبار اليوم', prompt: 'ما هي أبرز أخبار العالم والتكنولوجيا اليوم؟' },
-  { tag: 'تنظيم', title: 'لخّص فكرة بذكاء', prompt: 'رتّب لي خطة عملية وبسيطة لتنظيم يومي وزيادة تركيزي.' },
-  { tag: 'لغات', title: 'ترجمة احترافية', prompt: 'ترجم هذه الجملة للإنجليزية بأسلوب طبيعي واحترافي: يسعدني التواصل معك اليوم لمناقشة أفكارنا الجديدة.' },
-  { tag: 'إبداع', title: 'أفكار محتوى', prompt: 'اقترح لي 5 أفكار منشورات وفيديوهات قصيرة مبتكرة ومفيدة لمجتمع LM.' },
+type WelcomePromptCard = { tag: string; title: string; prompt: string };
+
+const DAILY_WELCOME_POOLS_AR: WelcomePromptCard[][] = [
+  [
+    { tag: 'بحث حي', title: 'أخبار اليوم', prompt: 'ما هي أبرز أخبار العالم والتكنولوجيا اليوم؟' },
+    { tag: 'تنظيم', title: 'لخّص فكرة بذكاء', prompt: 'رتّب لي خطة عملية وبسيطة لتنظيم يومي وزيادة تركيزي.' },
+    { tag: 'موسيقى', title: 'ابحث في LM', prompt: 'هل موجود أغاني رومانسية لعمرو دياب على المنصة أو في مكتبة الموسيقى؟' },
+    { tag: 'إبداع', title: 'أفكار محتوى', prompt: 'اقترح لي 5 أفكار منشورات وفيديوهات قصيرة مبتكرة ومفيدة لمجتمع LM.' },
+  ],
+  [
+    { tag: 'المجتمع', title: 'أجمل المنشورات', prompt: 'ابحث لي عن أحدث منشورات المجتمع على منصة LM اليوم ولخّصها.' },
+    { tag: 'تطوير الذات', title: 'عادة صباحية ذكية', prompt: 'اقترح لي روتين صباحي عملي من 3 خطوات يبدأ به يومي بنشاط.' },
+    { tag: 'لغات', title: 'ترجمة احترافية', prompt: 'ترجم هذه الجملة للإنجليزية بأسلوب طبيعي واحترافي: يسعدني التواصل معك اليوم لمناقشة أفكارنا الجديدة.' },
+    { tag: 'سينما وفن', title: 'سهرة رايقة', prompt: 'رشّح لي قائمة موسيقية أو أفكار محتوى هادئة للمساء.' },
+  ],
+  [
+    { tag: 'تكنولوجيا', title: 'جديد الذكاء الاصطناعي', prompt: 'ما أحدث التطورات والأخبار العالمية في الذكاء الاصطناعي هذا الأسبوع؟' },
+    { tag: 'صياغة', title: 'رسالة مرتبة', prompt: 'اكتب لي رسالة قصيرة ولطيفة لمتابعة اتفاق عمل بدون تعقيد.' },
+    { tag: 'صحة وطاقة', title: 'توازن يومي', prompt: 'أعطني 4 نصائح سريعة للتغلب على الإرهاق أثناء الشغل.' },
+    { tag: 'استكشاف', title: 'فيديوهات نبض', prompt: 'ما أبرز المواضيع الرائجة حاليًا في المجتمع ونبض على منصة LM؟' },
+  ],
+  [
+    { tag: 'ثقافة عامة', title: 'معلومة سريعة', prompt: 'احكي لي حقيقة علمية مدهشة ومبسطة أقدر أشاركها مع أصحابي في المجتمع.' },
+    { tag: 'تلخيص', title: 'فكرة كتاب أو مقال', prompt: 'لخّص لي أهم 3 دروس عملية في فن إدارة الوقت بأسلوب بسيط.' },
+    { tag: 'سفر', title: 'وجهة قريبة', prompt: 'اقترح لي فكرة خروج أو رحلة قصيرة ممتعة في مصر.' },
+    { tag: 'موسيقى', title: 'ترشيحات أغاني', prompt: 'اعرض لي أغاني عربية مشهورة متاحة في مكتبة موسيقى LM.' },
+  ],
+  [
+    { tag: 'تفاعل', title: 'بوست يجذب القارئ', prompt: 'ساعدني أصيغ سؤال تفاعلي بسيط وذكي أنشره الآن في المجتمع.' },
+    { tag: 'بحث حي', title: 'نبض العالم الآن', prompt: 'لخّص لي أهم عناوين الأخبار العالمية والمحلية الآن باختصار.' },
+    { tag: 'عمل', title: 'ترتيب الأولويات', prompt: 'كيف أطبّق قاعدة 20/80 لترتيب مهامي المهمة اليوم؟' },
+    { tag: 'ذكاء اجتماعي', title: 'رد دبلوماسي', prompt: 'ساعدني أرد بأسلوب ذكي ومحترم على تعليق مستفز بدون مشاحنات.' },
+  ],
 ];
 
-const SMART_WELCOME_PROMPTS_EN = [
-  { tag: 'Live Web', title: "Today's Headlines", prompt: 'What are the biggest world and tech headlines today?' },
-  { tag: 'Focus', title: 'Daily Plan', prompt: 'Help me build a clean, practical daily plan to stay focused.' },
-  { tag: 'Rewrite', title: 'Polish a Message', prompt: 'Rewrite this message to sound warm and clear: Hey, wanted to follow up on our meeting tomorrow.' },
-  { tag: 'Ideas', title: 'Creative Ideas', prompt: 'Give me 5 creative short-video ideas for the LM community.' },
+const DAILY_WELCOME_POOLS_EN: WelcomePromptCard[][] = [
+  [
+    { tag: 'Live Web', title: "Today's Headlines", prompt: 'What are the biggest world and tech headlines today?' },
+    { tag: 'Focus', title: 'Daily Plan', prompt: 'Help me build a clean, practical daily plan to stay focused.' },
+    { tag: 'LM Music', title: 'Find Songs on LM', prompt: 'Search LM platform posts and music library for romantic Amr Diab songs.' },
+    { tag: 'Ideas', title: 'Creative Ideas', prompt: 'Give me 5 creative short-video ideas for the LM community.' },
+  ],
+  [
+    { tag: 'Community', title: 'Explore LM Posts', prompt: 'Search recent community posts on LM and summarize the highlights.' },
+    { tag: 'Rewrite', title: 'Polish a Message', prompt: 'Rewrite this message to sound warm and clear: Hey, wanted to follow up on our meeting tomorrow.' },
+    { tag: 'Tech', title: 'AI Updates', prompt: 'What are the top AI and tech breakthroughs making headlines this week?' },
+    { tag: 'Balance', title: 'Quick Reset', prompt: 'Give me 4 fast habits to stay energized during busy workdays.' },
+  ],
+  [
+    { tag: 'Discovery', title: 'Trending Topics', prompt: 'What topics are trending on the LM platform right now?' },
+    { tag: 'Summary', title: 'Smart Takeaways', prompt: 'Give me 3 concise lessons on deep focus and creative productivity.' },
+    { tag: 'Culture', title: 'Surprising Fact', prompt: 'Tell me one fascinating science or history fact I can share today.' },
+    { tag: 'Music', title: 'Mood Playlist', prompt: 'Suggest popular Arabic or international songs available on LM Music.' },
+  ],
 ];
 
-export function AiView({ user, lang }: AiViewProps) {
+function getDailyWelcomePrompts(lang: Lang): WelcomePromptCard[] {
+  const now = new Date();
+  const dayKey = now.getFullYear() * 372 + (now.getMonth() + 1) * 31 + now.getDate();
+  const pool = lang === 'en' ? DAILY_WELCOME_POOLS_EN : DAILY_WELCOME_POOLS_AR;
+  return pool[dayKey % pool.length];
+}
+
+export function AiView({ user, lang, onOpenPost, onOpenVideo, onOpenProfile, onOpenChat, onOpenLive }: AiViewProps) {
   const { setComposerFocused, mobileNavExpanded, setMobileNavExpanded } = useLayout();
   const [turns, setTurns] = useState<AiTurn[]>([]);
   const [sessionId, setSessionIdState] = useState<string | null>(() => {
@@ -124,6 +187,47 @@ export function AiView({ user, lang }: AiViewProps) {
     }
   });
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
+  const [playingCardId, setPlayingCardId] = useState<string | null>(null);
+  const cardAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const toggleCardAudio = useCallback((cardId: string, audioUrl: string) => {
+    if (cardAudioRef.current) {
+      try {
+        cardAudioRef.current.pause();
+        cardAudioRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      cardAudioRef.current = null;
+    }
+    if (playingCardId === cardId) {
+      setPlayingCardId(null);
+      return;
+    }
+    const audio = new Audio(audioUrl);
+    audio.onended = () => setPlayingCardId(cur => (cur === cardId ? null : cur));
+    audio.onerror = () => setPlayingCardId(cur => (cur === cardId ? null : cur));
+    cardAudioRef.current = audio;
+    setPlayingCardId(cardId);
+    void audio.play().catch(() => setPlayingCardId(null));
+  }, [playingCardId]);
+
+  const navigateToPlatformCard = useCallback(
+    (card: PlatformSearchCard) => {
+      if (card.targetTab === 'social') {
+        onOpenPost?.(card.targetId);
+      } else if (card.targetTab === 'videos') {
+        onOpenVideo?.(card.targetId);
+      } else if (card.targetTab === 'profile') {
+        onOpenProfile?.(card.targetId);
+      } else if (card.targetTab === 'chat') {
+        onOpenChat?.(card.targetId);
+      } else if (card.targetTab === 'live') {
+        onOpenLive?.(card.targetId);
+      }
+    },
+    [onOpenPost, onOpenVideo, onOpenProfile, onOpenChat, onOpenLive]
+  );
 
   useEffect(() => {
     const onQuickCreate = (ev: Event) => {
@@ -183,6 +287,14 @@ export function AiView({ user, lang }: AiViewProps) {
     return () => {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
+      }
+      if (cardAudioRef.current) {
+        try {
+          cardAudioRef.current.pause();
+        } catch {
+          // ignore
+        }
+        cardAudioRef.current = null;
       }
     };
   }, []);
@@ -630,6 +742,7 @@ export function AiView({ user, lang }: AiViewProps) {
             missingProvider?: string;
             pendingActions?: PendingAiAction[];
             executedActions?: string[];
+            platformResults?: PlatformSearchCard[];
           };
           if (ev.type === 'status' && ev.text) {
             setTurns(prev =>
@@ -654,6 +767,7 @@ export function AiView({ user, lang }: AiViewProps) {
                       missingProvider: ev.missingProvider,
                       pendingActions: Array.isArray(ev.pendingActions) ? ev.pendingActions : undefined,
                       executedActions: Array.isArray(ev.executedActions) ? ev.executedActions : undefined,
+                      platformResults: Array.isArray(ev.platformResults) && ev.platformResults.length > 0 ? ev.platformResults : undefined,
                     }
                   : t
               )
@@ -1021,7 +1135,7 @@ export function AiView({ user, lang }: AiViewProps) {
       />
 
       {/* Main ChatGPT / Gemini Open Conversation Stage */}
-      <div className="flex-1 overflow-y-auto px-4 pt-20 pb-44 md:pb-52 relative z-10">
+      <div className="flex-1 overflow-y-auto px-4 pt-20 pb-52 md:pb-60 relative z-10">
         <div className="max-w-[740px] mx-auto min-h-full flex flex-col">
           {turns.length === 0 ? (
             <div className="my-auto flex flex-col items-center text-center space-y-5 px-2 sm:px-4 w-full">
@@ -1132,9 +1246,9 @@ export function AiView({ user, lang }: AiViewProps) {
                 )}
               </div>
 
-              {/* Categorized Smart Welcome Prompt Chips (Everyday Assistant — Live Web, Summaries, Translation, Ideas) */}
+              {/* Categorized Daily-Rotating Smart Welcome Prompt Chips */}
               <div onClick={e => e.stopPropagation()} className="w-full max-w-[720px] grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                {(lang === 'en' ? SMART_WELCOME_PROMPTS_EN : SMART_WELCOME_PROMPTS_AR).map((item, idx) => (
+                {getDailyWelcomePrompts(lang).map((item, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -1178,7 +1292,7 @@ export function AiView({ user, lang }: AiViewProps) {
                         <img
                           src={t.attachmentUrl}
                           alt=""
-                          className="max-w-[280px] sm:max-w-[320px] max-h-[340px] rounded-2xl object-cover block shadow-[0_14px_38px_rgba(0,0,0,0.45)]"
+                          className="max-w-[290px] sm:max-w-[360px] max-h-[64dvh] w-auto h-auto rounded-2xl object-contain block shadow-[0_14px_38px_rgba(0,0,0,0.45)]"
                         />
                         {t.content && (
                           <div className="text-[14.5px] leading-relaxed text-[#F2F2F5] whitespace-pre-wrap text-start">
@@ -1264,6 +1378,115 @@ export function AiView({ user, lang }: AiViewProps) {
                           {t.streaming && (
                             <span className="inline-block w-1.5 h-4 align-middle bg-[#FDE68A] rounded-full animate-pulse ms-1" />
                           )}
+                        </div>
+                      )}
+
+                      {/* Rich Clickable & Playable LM Platform Results (Posts, Voice/Songs, Videos, Chats, Profiles) */}
+                      {!t.streaming && t.platformResults && t.platformResults.length > 0 && (
+                        <div className="pt-1.5 space-y-2">
+                          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#C4B5FD]">
+                            <Sparkles className="w-3 h-3" />
+                            <span>{lang === 'en' ? `LM Platform Results (${t.platformResults.length})` : `نتائج من منصة LM (${t.platformResults.length})`}</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {t.platformResults.map(card => {
+                              const isCardPlaying = playingCardId === card.id;
+                              const kindLabel =
+                                card.kind === 'post'
+                                  ? 'منشور'
+                                  : card.kind === 'video'
+                                    ? 'نبض'
+                                    : card.kind === 'track'
+                                      ? 'صوت / أغنية'
+                                      : card.kind === 'live'
+                                        ? 'بث مباشر'
+                                        : card.kind === 'chat'
+                                          ? 'محادثة'
+                                          : 'حساب';
+                              const KindIcon =
+                                card.kind === 'track'
+                                  ? Music
+                                  : card.kind === 'video'
+                                    ? Film
+                                    : card.kind === 'live'
+                                      ? Radio
+                                      : card.kind === 'chat'
+                                        ? MessageCircle
+                                        : card.kind === 'user'
+                                          ? UserIcon
+                                          : FileText;
+                              const canNavigate =
+                                card.kind !== 'track' ||
+                                (card.targetTab === 'social' && card.targetId.startsWith('p_')) ||
+                                (card.targetTab === 'videos' && card.targetId.startsWith('v_'));
+
+                              return (
+                                <div
+                                  key={card.id}
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    if (canNavigate) navigateToPlatformCard(card);
+                                    else if (card.audioUrl) toggleCardAudio(card.id, card.audioUrl);
+                                  }}
+                                  className="group rounded-2xl bg-[#181922]/90 hover:bg-[#1F212D] border border-white/[0.1] hover:border-[#25F4EE]/40 p-2.5 flex items-center gap-2.5 cursor-pointer transition-all shadow-lg"
+                                >
+                                  {card.audioUrl ? (
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        toggleCardAudio(card.id, card.audioUrl!);
+                                      }}
+                                      title={isCardPlaying ? 'إيقاف الصوت' : 'تشغيل الصوت داخل الدردشة'}
+                                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 cursor-pointer transition-colors relative overflow-hidden ${
+                                        isCardPlaying
+                                          ? 'bg-[#25F4EE] text-black'
+                                          : 'bg-white/[0.08] hover:bg-[#25F4EE]/25 text-white'
+                                      }`}
+                                    >
+                                      {card.mediaUrl && !isCardPlaying && (
+                                        <img src={card.mediaUrl} alt="" className="absolute inset-0 w-full h-full object-cover opacity-45" />
+                                      )}
+                                      <span className="relative z-10 flex items-center justify-center">
+                                        {isCardPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                                      </span>
+                                    </button>
+                                  ) : card.mediaUrl || card.avatarUrl ? (
+                                    <img
+                                      src={card.mediaUrl || card.avatarUrl || ''}
+                                      alt=""
+                                      className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/[0.08]"
+                                    />
+                                  ) : (
+                                    <span className="w-10 h-10 rounded-xl bg-white/[0.06] text-[#25F4EE] flex items-center justify-center shrink-0">
+                                      <KindIcon className="w-4 h-4" />
+                                    </span>
+                                  )}
+
+                                  <div className="min-w-0 flex-1 text-start">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="px-1.5 py-0.5 rounded-md bg-white/[0.07] text-[9.5px] font-bold text-[#25F4EE] shrink-0">
+                                        {kindLabel}
+                                      </span>
+                                      <span className="text-xs font-semibold text-white truncate">{card.title}</span>
+                                    </div>
+                                    {card.subtitle && (
+                                      <div className="text-[11px] text-[#A1A1AA] truncate mt-0.5">{card.subtitle}</div>
+                                    )}
+                                    {card.snippet && (
+                                      <div className="text-[11px] text-[#7A7A85] truncate mt-0.5">{card.snippet}</div>
+                                    )}
+                                  </div>
+
+                                  {canNavigate && (
+                                    <span className="px-2.5 py-1 rounded-full bg-white/[0.06] group-hover:bg-[#25F4EE] group-hover:text-black text-[10.5px] font-semibold text-[#D4D4D8] shrink-0 transition-colors">
+                                      فتح
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
@@ -1420,6 +1643,7 @@ export function AiView({ user, lang }: AiViewProps) {
                   <span className="text-xs text-[#7A7A85]">جارٍ التفكير...</span>
                 </div>
               )}
+              <div className="h-32 sm:h-40 shrink-0" aria-hidden="true" />
               <div ref={endRef} />
             </div>
           )}

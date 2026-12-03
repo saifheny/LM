@@ -2,7 +2,14 @@ import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig } from '../db.ts';
 import { executeScopedAction } from './actions.ts';
 import { getAiPermissions, type PendingAiAction, type ScopedToolName } from './permissions.ts';
-import { buildFullUserPlatformSnapshot, toolListAgents, toolSearchMyChats, toolSearchPlatform } from './snapshot.ts';
+import {
+  buildFullUserPlatformSnapshot,
+  toolListAgents,
+  toolSearchMyChats,
+  toolSearchPlatform,
+  toolSearchPlatformDeepAsync,
+  type PlatformSearchCard,
+} from './snapshot.ts';
 
 /**
  * Inspects user's prompt for platform read lookups & actionable user commands.
@@ -39,7 +46,10 @@ export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
     });
 
   const wantsChatSearch = /(ابحث.*دردش|في الدردشة|المحادثات|رسائل|شات|ابعت\s*ل|ابعث\s*ل|أرسل\s*ل|راسل|كلم\s)/i.test(clean);
-  const wantsPlatformLookup = /(ابحث|منشور|بوست|تعليق|حساب|ملف|مريم|يوسف|كريم|نور|عمر|ساهر|ميار|زين|سيرين|الوكلاء|الشخصيات|في المنصة|حظر|بلوك)/i.test(clean);
+  const wantsMusicOrMediaLookup = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|صوت|فويس|مقطع|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|تامر\s*عاشور|فيروز|أم\s*كلثوم|اديل|ويكند|اد\s*شيران|تايلور|بيلي\s*ايليش)/i.test(clean);
+  const wantsPlatformLookup =
+    wantsMusicOrMediaLookup ||
+    /(ابحث|دور|هل\s+موجود|موجود\s*(?:عند|في|هنا)?|منشور|بوست|تعليق|فيديو|نبض|لايف|بث|حساب|ملف|مريم|يوسف|كريم|نور|عمر|ساهر|ميار|زين|سيرين|الوكلاء|الشخصيات|في المنصة|حظر|بلوك)/i.test(clean);
   const wantsAgentsInfo = /(الشخصيات|الوكلاء|agents|الـ\s*ai\s*اللي|توليد شخصي|تحكم\s*في|اللي عملي|عملولي حظر)/i.test(clean);
 
   if (wantsChatSearch && perms.allow_chat_search) {
@@ -394,10 +404,41 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
   toolContextText: string | null;
   preparedActions: PendingAiAction[];
   autoExecutedSummaries: string[];
+  platformResults: PlatformSearchCard[];
 }> {
   const base = runPlatformToolPrepass(actorUserId, prompt);
   const clean = (prompt || '').trim();
-  if (!clean || !actorUserId || actorUserId === 'lm_ai') return base;
+  if (!clean || !actorUserId || actorUserId === 'lm_ai') {
+    return { ...base, platformResults: [] };
+  }
+
+  const perms = getAiPermissions(actorUserId);
+  const wantsDeepLookup =
+    /(هل\s+موجود|موجود|ابحث|دور|فين|وريني|هات|عندكم|أغنية|اغنية|أغاني|اغاني|موسيقى|فويس|صوت|منشور|بوست|فيديو|نبض|بث|لايف|تعليق|محادثة|دردشة|حساب|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند)/i.test(
+      clean
+    );
+  const includeMusicCatalog = /(أغنية|اغنية|أغاني|اغاني|موسيقى|تراك|عمرو\s*دياب|تامر\s*حسني|شيرين|إليسا|اليسا|نانسي|حماقي|كاظم|فيروز|أم\s*كلثوم|اديل|ويكند|شيران|بيلي\s*ايليش)/i.test(
+    clean
+  );
+
+  let platformResults: PlatformSearchCard[] = [];
+  let extraLookupText: string | null = null;
+  if (wantsDeepLookup) {
+    try {
+      const deep = await toolSearchPlatformDeepAsync(actorUserId, clean, {
+        allowChatSearch: Boolean(perms.allow_chat_search),
+        includeMusicCatalog,
+      });
+      platformResults = deep.cards;
+      if (deep.summaryText) {
+        extraLookupText = `[نتائج البحث الشامل في جميع أجزاء منصة LM]:\n${deep.summaryText}`;
+      }
+    } catch {
+      // ignore deep search error cleanly
+    }
+  }
+
+  const mergedBaseContext = [extraLookupText, base.toolContextText].filter(Boolean).join('\n\n') || null;
 
   const looksPureReadQuestion =
     /^(?:ممكن\s+تقولي|قولي|مين|إيه|ايه|هل|فين|ازاي|إزاي|كم|احكيلي|وريني)\b/i.test(clean) &&
@@ -405,8 +446,7 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
   const hasActionSignal = /(?:ابعت|ابعث|أرسل|راسل|كلم|انشر|علق|فك|شيل|ارفع|الغي|احظر|امسح|احذف|اعمل|تابع|فولو|لايك|خلي|ولد|أنشئ|غير|اتصالح|صالح)/i.test(clean);
 
   if (base.preparedActions.length === 0 && hasActionSignal && !looksPureReadQuestion) {
-    const perms = getAiPermissions(actorUserId);
-    const snapshot = base.toolContextText || buildFullUserPlatformSnapshot(actorUserId);
+    const snapshot = mergedBaseContext || buildFullUserPlatformSnapshot(actorUserId);
     const planned = await planStructuredActionsWithLlm(actorUserId, clean, snapshot);
     if (planned.length > 0) {
       if (perms.auto_execute_actions) {
@@ -418,25 +458,32 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
           autoExec.push(out.message);
         }
         return {
-          toolContextText: [base.toolContextText, `[إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]:\n${autoExec.join('\n')}`]
+          toolContextText: [mergedBaseContext, `[إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]:\n${autoExec.join('\n')}`]
             .filter(Boolean)
             .join('\n\n'),
           preparedActions: planned,
           autoExecutedSummaries: autoExec,
+          platformResults,
         };
       }
       return {
         toolContextText: [
-          base.toolContextText,
+          mergedBaseContext,
           `[إجراءات جاهزة تنتظر موافقة المستخدم]:\n` + planned.map(a => `• ${a.title} -> ${a.targetLabel}: "${a.previewText}"`).join('\n'),
         ]
           .filter(Boolean)
           .join('\n\n'),
         preparedActions: planned,
         autoExecutedSummaries: [],
+        platformResults,
       };
     }
   }
 
-  return base;
+  return {
+    toolContextText: mergedBaseContext,
+    preparedActions: base.preparedActions,
+    autoExecutedSummaries: base.autoExecutedSummaries,
+    platformResults,
+  };
 }

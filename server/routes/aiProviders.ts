@@ -157,6 +157,7 @@ export function createAiProvidersRouter(): Router {
       transcribedPrompt: resolvedTranscript,
       pendingActions: prepass?.preparedActions || [],
       executedActions: prepass?.autoExecutedSummaries || [],
+      platformResults: prepass?.platformResults || [],
     });
     } catch (err) {
       next(err);
@@ -287,6 +288,7 @@ export function createAiProvidersRouter(): Router {
         transcribedPrompt: resolvedTranscript,
         pendingActions: prepass?.preparedActions || [],
         executedActions: prepass?.autoExecutedSummaries || [],
+        platformResults: prepass?.platformResults || [],
       });
     } catch (err) {
       sendEvent({

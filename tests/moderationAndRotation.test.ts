@@ -10,6 +10,9 @@ import {
 } from '../server/explicitMediaDetector.ts';
 import { rankFeedItems, claimOwnFreshSlot, type RankableItem } from '../server/recommendEngine.ts';
 import { detectAbuseSeverity } from '../server/autonomousAgents.ts';
+import { buildPostRecentCommentsContext, getTop5TrendingHashtags } from '../server/aiAgentEngine.ts';
+import { expandMusicSearchTerms } from '../server/services/musicCatalog.ts';
+import { extractPlatformSearchKeywords } from '../server/ai/snapshot.ts';
 
 describe('Egyptian Arabic Profanity & Inline ±1 Word Spoiler Blurring', () => {
   it('detects Egyptian Arabic, obfuscated, Franco-Arab, and English profanity accurately', () => {
@@ -122,5 +125,20 @@ describe('Pulse & Social Fresh Feed Rotation', () => {
     const nowIso = new Date().toISOString();
     expect(claimOwnFreshSlot('u_viewer', 'v_other_fresh', nowIso, 'u_other_creator')).toBe(false);
     expect(claimOwnFreshSlot('u_viewer', 'v_my_fresh', nowIso, 'u_viewer')).toBe(true);
+  });
+
+  it('extracts Arabic/English music keywords & artist synonyms for LM AI platform lookup', () => {
+    const kw = extractPlatformSearchKeywords('هل موجود أغنية لعمرو دياب على المنصة');
+    expect(kw.terms.some(t => t.includes('عمرو'))).toBe(true);
+    expect(kw.expandedMusicTerms.some(t => /amr diab/i.test(t))).toBe(true);
+    expect(expandMusicSearchTerms('شيرين')).toContain('Sherine Abdel Wahab');
+  });
+
+  it('reads post recent comments context without schema errors & keeps core hashtags primary', () => {
+    expect(() => buildPostRecentCommentsContext('p_nonexistent')).not.toThrow();
+    const tags = getTop5TrendingHashtags();
+    expect(tags.length).toBe(5);
+    expect(tags[0]).toBe('#LM');
+    expect(tags.some(t => /^#tag\d+$/i.test(t))).toBe(false);
   });
 });
