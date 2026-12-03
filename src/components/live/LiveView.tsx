@@ -1282,7 +1282,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                 type="button"
                 onClick={() => stopHostingBroadcast(true)}
                 title={t(lang, 'end_live')}
-                className="h-10 px-3.5 rounded-full bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="lm-blend-btn lm-blend-red h-10 px-3.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>{t(lang, 'end_live')}</span>
@@ -1292,7 +1292,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                 type="button"
                 onClick={() => setGoLiveOpen(true)}
                 title={t(lang, 'go_live')}
-                className="h-10 px-3.5 rounded-full bg-[#FE2C55] hover:bg-[#EA284E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="lm-blend-btn lm-blend-rose h-10 px-3.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Radio className="w-4 h-4" />
                 <span>{t(lang, 'go_live')}</span>

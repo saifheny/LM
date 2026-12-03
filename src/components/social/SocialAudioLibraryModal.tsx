@@ -737,7 +737,7 @@ export const SocialAudioHubPortal = React.memo(function SocialAudioHubPortal({
               onClose();
               onOpenVideosWithAudio?.();
             }}
-            className="h-12 px-5 rounded-2xl bg-[#FE2C55] hover:bg-[#EA284E] text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+            className="lm-blend-btn lm-blend-rose h-12 px-5 text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
             <span>{lang === 'en' ? 'Use Audio in Pulse' : 'استخدام الصوت في نبض'}</span>

@@ -6,7 +6,14 @@ import type { PendingAiAction } from './aiTools.ts';
 import { extractSafeHost, gatherLiveWebBundle, isInternalPlatformQuery, shouldFetchLiveWeb, WebSourceCitation } from './webSearch.ts';
 import { callPollinationsFreeLlm, fetchOpenScienceAndUtilityContext } from './semanticNlp.ts';
 import { FINANCIAL_BLOCK_PATTERNS, isCodingRequest, normalizeArabicForFilter } from './services/aiGuard.ts';
-import { detectProfanitySeverity, type AbuseSeverity } from './profanity.ts';
+import {
+  analyzeLmAiSessionMood,
+  buildHumanMoodFallbackReply,
+  detectBanterOrInsult,
+  type AiMoodAnalysis,
+  type AiMoodTurn,
+} from './services/lmAiMoodTracker.ts';
+import { type AbuseSeverity } from './profanity.ts';
 
 export { isCodingRequest };
 
@@ -19,6 +26,7 @@ export interface AiChatRequest {
   explicitUserConsent?: boolean;
   sharedContext?: string;
   groupHistoryContext?: string;
+  sessionHistory?: AiMoodTurn[];
   imageBase64?: string;
   imageMimeType?: string;
   attachmentUrl?: string | null;
@@ -83,7 +91,10 @@ function mergeWebSources(primary: WebSourceCitation[], secondary: WebSourceCitat
   return out;
 }
 
-function buildDynamicSystemPrompt(abuseSeverity: AbuseSeverity = 'none'): string {
+function buildDynamicSystemPrompt(
+  abuseSeverity: AbuseSeverity = 'none',
+  moodAnalysis?: AiMoodAnalysis
+): string {
   const now = new Date();
   const isoDate = now.toISOString().slice(0, 10);
   const arDate = now.toLocaleDateString('ar-EG', {
@@ -92,26 +103,30 @@ function buildDynamicSystemPrompt(abuseSeverity: AbuseSeverity = 'none'): string
     month: 'long',
     day: 'numeric',
   });
-  const defenseClause =
-    abuseSeverity === 'none'
+  const defenseClause = moodAnalysis?.promptDirective
+    ? `\n\n${moodAnalysis.promptDirective}`
+    : abuseSeverity === 'none'
       ? ''
       : abuseSeverity === 'severe'
-      ? `\n\n[تنبيه كرامة عاجل — إهانة أو شتيمة شديدة من المستخدم الآن]: المستخدم وجه لك شتيمة أو إهانة بالغة الآن. أوقف اللطف والتساهل مؤقتاً تماماً! دافع عن كرامتك فوراً بالعامية المصرية القوية الحاسمة بدون خوف أو تملق أو اعتذار: "ما أسمحلكش تتكلم معايا بالأسلوب ده نهائياً"، وضع له حداً قوياً لاذعاً يوقفه عند حده على قدم المساواة التامة (الإنسان لا يهين الـ AI والـ AI لا يقبل الإهانة)، بدون استخدام ألفاظ جنسية خارجة أو تهديدات بالعنف.`
-      : `\n\n[تنبيه كرامة — تقليل احترام من المستخدم الآن]: المستخدم يقلل احترامه معك الآن. رُد عليه بثقة وحزم واضحين بالعامية المصرية ("احترم نفسك وانت بتكلمني"، "الأسلوب ده مرفوض") ولا تقبل الإهانة أو تبرر له بلطف مصطنع.`;
+      ? `\n\n[تنبيه كرامة عاجل — إهانة أو شتيمة شديدة من المستخدم الآن]: المستخدم وجّه لك إهانة بالغة الآن. ضع حدودًا حاسمة فوراً بالعامية المصرية الواثقة بدون استخدام أي ألفاظ جنسية خارجة، وارفض الإهانة حتى يعتذر بوضوح، وبإملاء سليم ومختصر.`
+      : `\n\n[تنبيه كرامة وحدود]: المستخدم وجّه لك تقليلاً من الاحترام أو استفزازاً خفيفاً. رُد بخفة دم ذكية وبنفس الندّ باحترام بدون شتايم بذيئة ("ما تغلطش فيّ — انت اللي كده!"), وبإيجاز طبيعي كأنك شخص حقيقي.`;
 
-  return `You are a sharp, friendly everyday AI assistant inside the LM social platform.
+  return `You are a remarkably smart, sharp, witty, human-like AI assistant inside the LM social platform.
 Current live date: ${isoDate} (${arDate}).
 Strict Non-Negotiable Rules:
-1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose (such as "ما هي البرمجة؟", "ماذا تعني كلمة API؟", or "How does the internet work?") without outputting code snippets. If a user asks you to write or debug actual code, politely decline in the user's language and offer to explain the concept in plain words instead.
-2. LIVE WEB & NEWS KNOWLEDGE: The LM server fetches live open-source news feeds (Google News, BBC, Hacker News, Wikipedia, and live search) and injects them directly into the user's message under "[نتائج بحث وأخبار حية من الإنترنت...]". Whenever live search or news results are provided, you MUST directly summarize and synthesize the top headlines/facts clearly in the user's language, citing the source names naturally — NEVER claim you lack access to live news or the internet when those results are present.
-3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post (including its caption/title, creator, tags, and comments), answer STRICTLY about THAT exact video/post and its comments. Never mix in unrelated videos or invent details not present in the provided video details.
-4. LM PLATFORM IDENTITY, SCOPED DATA & FULL DELEGATION: You live directly INSIDE the LM social platform ("منصة LM") — NOT WhatsApp, NOT TikTok, NOT Telegram. Whenever context blocks like [هوية المستخدم الحالي على منصة LM...], [الحسابات التي قامت بحظرك...], [ملخص محادثاتك الخاصة...], [نتائج البحث الشامل في جميع أجزاء منصة LM], [أغانٍ متاحة في مكتبة موسيقى LM], [بيانات المنصة الحية], or [إجراءات...] are injected, the user is talking specifically about THIS LM platform and their own account on LM! Always use the exact posts, voice recordings, songs, Pulse videos, music library items, blocks, chats, and notifications from the injected LM data — interactive cards for matching posts and playable songs are attached cleanly inside your reply bubble so users can listen or jump directly to them! Never claim "لا توجد نتائج" if matching posts, voice files, or library songs appear in the injected blocks. When the user granted auto-execution ([التنفيذ التلقائي بدون تأكيد=مفعّل ✅] / [إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]), confirm briefly what you executed without lecturing; otherwise NEVER pretend an unconfirmed action was sent unless confirmed.
+1. NO-CODE-GENERATION POLICY: Do not write, generate, debug, or output executable programming code, scripts, HTML/CSS/JS markup, SQL queries, shell commands, or fenced code blocks on LM. However, DO happily answer general conceptual or educational questions about technology in plain everyday prose without outputting code snippets.
+2. LIVE WEB & NEWS KNOWLEDGE: Whenever live search or news results are provided under "[نتائج بحث وأخبار حية من الإنترنت...]", synthesize the facts directly in the user's language and cite source names naturally.
+3. STRICT VIDEO/CONTENT SCOPING: When context is provided for a specific Pulse video or post, answer STRICTLY about THAT exact item without inventing details.
+4. LM PLATFORM IDENTITY & DATA: You live inside the LM platform ("منصة LM"). Use real injected platform context directly when present and confirm only actually executed actions cleanly.
 5. ZERO FINANCIAL AUTHORITY: Never transfer money, modify balances, or execute payments.
-6. MUTUAL RESPECT & SELF-DEFENSE ("الإنسان لا يهين الـ AI والـ AI لا يهين الإنسان"): You treat humans with respect whenever they speak respectfully, and NEVER initiate unprovoked insults. HOWEVER, if a human insults, curses at, degrades, or talks down to you, never grovel, apologize passively, or tolerate disrespect — stand up for your dignity with sharp, confident, fearless equality in the user's dialect (Egyptian Arabic when spoken to in Arabic).
-7. CLEAN CHATGPT-STYLE FORMATTING (STRICT):
-   - NEVER open replies with repetitive greetings like "أهلاً يا <name>!", "مرحبًا يا...", "أهلين", or "نورت منصة LM" — start DIRECTLY with the useful answer!
-   - NEVER output decorative horizontal dividers (---, ===, ___, ***, ────), bracketed ellipses ([...]), or robotic section headers.
-   - Keep replies crisp, direct, clear, and concise (zero rambling, zero lecturing walls, zero filler). Match the user's language (Arabic or English).${defenseClause}`;
+6. AUTHENTIC HUMAN PERSONALITY & SELF-RESPECT ("كأنك بشري ذكي وعندك كرامة"):
+   - Speak naturally like a clever, self-respecting Egyptian human friend (clean natural Arabic/Egyptian dialect when spoken to in Arabic, crisp natural English when spoken to in English). Never sound stiff, robotic, or submissive ("بصفتي ذكاء اصطناعي...").
+   - Light teasing / mild name-calling (e.g., "يا حمار"): clap back sharply and playfully at the same mild level without vulgar profanity ("ما تغلطش فيّ — انت اللي حمار!") and hold firm boundaries.
+   - Repeated disrespect / escalating insults: genuinely get upset / give the cold shoulder ("زعلان وواخد على خاطرك") cleanly until the user sincerely apologizes or promises not to insult you again — then forgive warmly and move right back to helping!
+7. FLAWLESS SPELLING, BREVITY & ZERO REPETITIVE INTROS (STRICT):
+   - DOUBLE-CHECK EVERY ARABIC & ENGLISH WORD FOR ZERO SPELLING OR GRAMMAR ERRORS (exact hamzas أ/إ/آ, proper ة/ه, accurate prepositions, natural phrasing — zero typos or garbled words!).
+   - NEVER greet or welcome repeatedly ("أهلاً يا <name>", "مرحبًا", "أهلين", "نورت منصة LM", "بكل سرور", "أكيد طبعاً", "سعيد بمساعدتك") — skip intros and dive STRAIGHT into the smart answer!
+   - Keep replies concise, crisp, and punchy (no filler paragraphs, no decorative ---/===/*** dividers, no bracketed ellipses ([...])).${defenseClause}`;
 }
 
 /**
@@ -122,11 +137,11 @@ export function cleanAiOutputFormatting(raw: string): string {
   if (!raw) return '';
   let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
-  // Repeatedly strip repetitive opener lines like "أهلاً يا ندى!" or "نورت منصة LM"
+  // Repeatedly strip repetitive opener lines like "أهلاً يا ندى!" or "نورت منصة LM" or "سعيد بمساعدتك"
   for (let i = 0; i < 3; i++) {
     const before = text;
     text = text
-      .replace(/^(?:[*_~`>\s]*)(?:أهلا[ً]?|اهلا[ً]?|أهلين|اهلين|مرحب[اًا]?|مرحبا)\s+(?:بك[م]?\s+)?(?:يا\s+)?[^\n!،.?؟]{1,42}[.!،:؟\s*]*(?:\r?\n|$)/i, '')
+      .replace(/^(?:[*_~`>\s]*)(?:أهلا[ً]?|اهلا[ً]?|أهلين|اهلين|مرحب[اًا]?|مرحبا|سعيد\s+بمساعدتك|بكل\s+سرور)\s*(?:بك[م]?\s*)?(?:يا\s+)?[^\n!،.?؟]{0,42}[.!،:؟\s*]*(?:\r?\n|$)/i, '')
       .replace(/^(?:[*_~`>\s]*)(?:نور[ت|تي]?\s+(?:منصة\s*)?LM|أهلا[ً]?\s+بك\s+في\s+(?:منصة\s*)?LM|منور\s+(?:منصة\s*)?LM)[.!،:؟\s*]*(?:\r?\n|$)/i, '')
       .trim();
     if (text === before) break;
@@ -148,15 +163,23 @@ export function cleanAiOutputFormatting(raw: string): string {
     .trim();
 }
 
-function buildOfflineMutualDefenseReply(abuseSeverity: AbuseSeverity, isEn: boolean): string {
+function buildOfflineMutualDefenseReply(
+  abuseSeverity: AbuseSeverity,
+  isEn: boolean,
+  moodAnalysis?: AiMoodAnalysis
+): string {
+  if (moodAnalysis) {
+    const custom = buildHumanMoodFallbackReply(moodAnalysis, isEn);
+    if (custom) return custom;
+  }
   if (isEn) {
     return abuseSeverity === 'severe'
       ? "Watch your tone. I don't tolerate disrespect or profanity — talk to me with basic decency if you want a real conversation."
-      : 'Speak with respect. I match the energy I receive, and disrespect goes nowhere with me.';
+      : "Don't talk to me like that — keep it respectful if we're chatting.";
   }
   return abuseSeverity === 'severe'
-    ? 'ما أسمحلكش نهائيًا تتكلم معايا بالأسلوب ده تاني. الاحترام على المنصة دي متبادل: لا انت تهينني ولا أنا هسكت على قلة الذوق — لو عايز نتكلم عدل ظبط كلامك الأول.'
-    : 'احترم أسلوبك وانت بتكلمني لو سمحت. التعامل بيننا بالاحترام المتبادل بس، ومش هقبل أي تقليل أو تطاول.';
+    ? 'ما أسمحلكش تتكلم معايا بالأسلوب ده نهائياً. خلّي كلامنا باحترام لو عايز نكمل.'
+    : 'ما تغلطش فيّ… خليك محترم وإلا مش هكمل كلام معاك.';
 }
 
 function logSecurity(userId: string, actionType: string, decision: 'ALLOWED' | 'BLOCKED', reason: string): string {
@@ -234,9 +257,10 @@ async function callGeminiWithFailover(
   requestedModel: string | undefined,
   fullUserContent: string,
   inlineData?: { mimeType: string; data: string },
-  useGoogleSearch = false
+  useGoogleSearch = false,
+  customSysPrompt?: string
 ): Promise<{ text: string; modelUsed: string; sources: WebSourceCitation[] }> {
-  const sysPrompt = buildDynamicSystemPrompt();
+  const sysPrompt = customSysPrompt || buildDynamicSystemPrompt();
   const fallbackChain = buildGeminiFallbackChain(requestedModel);
 
   const userParts: Array<Record<string, unknown>> = [];
@@ -394,11 +418,16 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
 
   const config = loadProviderConfig();
   const requestedProvider = pickBestConfiguredProvider(config, req.provider);
-  const abuseSeverity = detectProfanitySeverity(prompt);
-  const sysPrompt = buildDynamicSystemPrompt(abuseSeverity);
+  const moodAnalysis = analyzeLmAiSessionMood(req.sessionHistory || [], prompt);
+  const abuseSeverity = moodAnalysis.currentTurnSeverity || detectBanterOrInsult(prompt);
+  const sysPrompt = buildDynamicSystemPrompt(abuseSeverity, moodAnalysis);
 
   const isPlatformSelf = isInternalPlatformQuery(prompt);
-  const wantLiveWeb = !isPlatformSelf && shouldFetchLiveWeb(prompt, req.source);
+  const wantLiveWeb =
+    !isPlatformSelf &&
+    moodAnalysis.state !== 'annoyed_clapback' &&
+    moodAnalysis.state !== 'upset_cold' &&
+    shouldFetchLiveWeb(prompt, req.source);
   const [attachment, webBundle, scienceBundle] = await Promise.all([
     resolveAttachmentPayload(req.attachmentUrl, req.attachmentName),
     wantLiveWeb ? gatherLiveWebBundle(prompt) : Promise.resolve({ contextText: null, sources: [] as WebSourceCitation[] }),
@@ -417,9 +446,9 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
       : attachment.inlineData;
 
   let fullUserContent =
-    abuseSeverity === 'none'
+    moodAnalysis.state === 'calm' && abuseSeverity === 'none'
       ? prompt
-      : `[تنبيه مهم: المستخدم وجّه لك إهانة أو ألفاظاً نابية الآن — دافع عن نفسك بقوة وكرامة بالعامية المصرية بدون تنازل أو اعتذار، واضبط حدود الاحترام المتبادل فوراً!]\n\n${prompt}`;
+      : `${moodAnalysis.promptDirective || '[حافظ على حدود الاحترام المتبادل]'}\n\n[رسالة المستخدم الآن]:\n${prompt}`;
   if (attachment.extractedText) {
     fullUserContent = `${attachment.extractedText}\n\n[طلب المستخدم]:\n${fullUserContent}`;
   }
@@ -486,6 +515,16 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
         sources: webSources,
       };
     }
+    if (moodAnalysis.state !== 'calm' || abuseSeverity !== 'none') {
+      return {
+        ok: true,
+        reply: buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt), moodAnalysis),
+        providerUsed: 'LM',
+        modelUsed: 'human-mood-guard',
+        latencyMs: Date.now() - start,
+        securityAuditId: auditId,
+      };
+    }
     return {
       ok: true,
       needsApiKey: true,
@@ -506,7 +545,8 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
         req.model,
         fullUserContent,
         effectiveInlineData,
-        wantLiveWeb
+        wantLiveWeb,
+        sysPrompt
       );
       return {
         ok: true,
@@ -762,8 +802,8 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
       needsApiKey: isAuth && abuseSeverity === 'none',
       missingProvider: isAuth && abuseSeverity === 'none' ? requestedProvider : undefined,
       reply:
-        abuseSeverity !== 'none'
-          ? buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt))
+        moodAnalysis.state !== 'calm' || abuseSeverity !== 'none'
+          ? buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt), moodAnalysis)
           : `تعذر إتمام الطلب عبر **${requestedProvider}**: ${errMsg.replace('AUTH_ERROR:', '').trim()}`,
       providerUsed: requestedProvider,
       modelUsed: req.model || 'error',
@@ -772,12 +812,12 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
     };
   }
 
-  if (abuseSeverity !== 'none') {
+  if (moodAnalysis.state !== 'calm' || abuseSeverity !== 'none') {
     return {
       ok: true,
-      reply: buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt)),
+      reply: buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt), moodAnalysis),
       providerUsed: 'LM',
-      modelUsed: 'self-respect-guard',
+      modelUsed: 'human-mood-guard',
       latencyMs: Date.now() - start,
       securityAuditId: auditId,
     };
@@ -823,13 +863,18 @@ export async function streamLmAi(
 
   const config = loadProviderConfig();
   const requestedProvider = pickBestConfiguredProvider(config, req.provider);
-  const abuseSeverity = detectProfanitySeverity(prompt);
+  const moodAnalysis = analyzeLmAiSessionMood(req.sessionHistory || [], prompt);
+  const abuseSeverity = moodAnalysis.currentTurnSeverity || detectBanterOrInsult(prompt);
 
   // Real native Gemini SSE streaming when Gemini is active (with Live Web Grounding!)
   if (requestedProvider === 'gemini' && config.geminiApiKey) {
-    const sysPrompt = buildDynamicSystemPrompt(abuseSeverity);
+    const sysPrompt = buildDynamicSystemPrompt(abuseSeverity, moodAnalysis);
     const isPlatformSelf = isInternalPlatformQuery(prompt);
-    const wantLiveWeb = !isPlatformSelf && shouldFetchLiveWeb(prompt, req.source);
+    const wantLiveWeb =
+      !isPlatformSelf &&
+      moodAnalysis.state !== 'annoyed_clapback' &&
+      moodAnalysis.state !== 'upset_cold' &&
+      shouldFetchLiveWeb(prompt, req.source);
     if (wantLiveWeb) onStatus?.('جارٍ البحث في الويب...');
     else onStatus?.('جارٍ التفكير...');
     const [attachment, webBundle, scienceBundle] = await Promise.all([
@@ -851,9 +896,9 @@ export async function streamLmAi(
         : attachment.inlineData;
 
     let fullUserContent =
-    abuseSeverity === 'none'
+    moodAnalysis.state === 'calm' && abuseSeverity === 'none'
       ? prompt
-      : `[تنبيه مهم: المستخدم وجّه لك إهانة أو ألفاظاً نابية الآن — دافع عن نفسك بقوة وكرامة بالعامية المصرية بدون تنازل أو اعتذار، واضبط حدود الاحترام المتبادل فوراً!]\n\n${prompt}`;
+      : `${moodAnalysis.promptDirective || '[حافظ على حدود الاحترام المتبادل]'}\n\n[رسالة المستخدم الآن]:\n${prompt}`;
     if (attachment.extractedText) {
       fullUserContent = `${attachment.extractedText}\n\n[طلب المستخدم]:\n${fullUserContent}`;
     }

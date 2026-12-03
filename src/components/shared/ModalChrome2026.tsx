@@ -72,12 +72,12 @@ export function PublishActionButton({
 }) {
   const palette =
     variant === 'rose'
-      ? 'bg-[#FE2C55] hover:bg-[#E5254B] text-white border-transparent'
+      ? 'lm-blend-btn lm-blend-rose font-bold'
       : variant === 'live'
-        ? 'bg-[#FE2C55] hover:bg-[#E5254B] text-white border-transparent'
+        ? 'lm-blend-btn lm-blend-rose font-bold'
         : variant === 'emerald'
-          ? 'bg-[#10B981] hover:bg-[#059669] text-[#121212] font-bold border-transparent'
-          : 'bg-[#FE2C55] hover:bg-[#E5254B] text-white font-bold border-transparent';
+          ? 'lm-blend-btn lm-blend-emerald font-bold'
+          : 'lm-blend-btn lm-blend-rose font-bold';
 
   return (
     <motion.button
@@ -86,7 +86,7 @@ export function PublishActionButton({
       whileTap={disabled ? undefined : { scale: 0.96 }}
       disabled={disabled || loading}
       onClick={onClick}
-      className={`h-9 px-5 rounded-full border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-opacity ${palette} ${className}`}
+      className={`h-9 px-5 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${palette} ${className}`}
     >
       {loading ? (
         <span className="w-3.5 h-3.5 rounded-full border-2 border-current border-t-transparent animate-spin" />

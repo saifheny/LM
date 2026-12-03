@@ -1950,7 +1950,7 @@ export function AiView({
                   type="button"
                   disabled={continuingSession}
                   onClick={() => void handleContinueInNewChat()}
-                  className="h-9 px-4 rounded-full bg-white text-black hover:opacity-90 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-opacity disabled:opacity-60"
+                  className="lm-blend-btn lm-blend-white h-9 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>

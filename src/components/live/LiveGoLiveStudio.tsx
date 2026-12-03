@@ -272,7 +272,7 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
               <button
                 type="submit"
                 disabled={startingLive || !title.trim()}
-                className="w-full max-w-[280px] h-12 rounded-full bg-[#FE2C55] hover:bg-[#EA284E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors active:scale-[0.98]"
+                className="lm-blend-btn lm-blend-rose w-full max-w-[280px] h-12 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Radio className="w-4 h-4" />
                 <span>

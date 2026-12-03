@@ -11,6 +11,11 @@ import {
   getAiSessionUsage,
 } from '../server/routes/aiProviders.ts';
 import { getActiveStoryUserSet, pruneExpiredStories } from '../server/services/common.ts';
+import {
+  analyzeLmAiSessionMood,
+  buildHumanMoodFallbackReply,
+} from '../server/services/lmAiMoodTracker.ts';
+import { cleanAiOutputFormatting } from '../server/aiGateway.ts';
 
 function createTempMemoryDb() {
   const mem = new DatabaseSync(':memory:');
@@ -161,3 +166,73 @@ describe('24-Hour Story Expiry Enforcement', () => {
     mem.close();
   });
 });
+
+describe('404 Route Detection & LM AI Human Mood State', () => {
+  it('detects unknown paths and invalid tab params for the 404 screen', () => {
+    expect(parseAppRoute('/unknown-page', '').isNotFound).toBe(true);
+    expect(parseAppRoute('/', '?tab=broken_tab').isNotFound).toBe(true);
+    expect(parseAppRoute('/', '?tab=ai').isNotFound).toBe(false);
+    expect(parseAppRoute('/post/p_123', '').isNotFound).toBe(false);
+  });
+
+  it('tracks LM AI wit pushback -> sulking upset state -> apology reconciliation -> calm', () => {
+    // 1st light insult -> witty boundary clapback
+    const m1 = analyzeLmAiSessionMood([], 'يا حمار');
+    expect(m1.state).toBe('annoyed_clapback');
+    expect(buildHumanMoodFallbackReply(m1, false)).toContain('ما تغلطش');
+
+    // Repeated insult -> sulks until apology
+    const m2 = analyzeLmAiSessionMood(
+      [
+        { role: 'user', content: 'يا حمار' },
+        { role: 'assistant', content: 'ما تغلطش فيّ!' },
+      ],
+      'انت غبي ومبتفهمش'
+    );
+    expect(m2.state).toBe('upset_cold');
+    expect(buildHumanMoodFallbackReply(m2, false)).toContain('زعلان');
+
+    // Non-apology request while upset stays upset
+    const m3 = analyzeLmAiSessionMood(
+      [
+        { role: 'user', content: 'يا حمار' },
+        { role: 'assistant', content: 'ما تغلطش فيّ!' },
+        { role: 'user', content: 'انت غبي' },
+        { role: 'assistant', content: 'أنا زعلان.' },
+      ],
+      'قولي الطقس النهاردة'
+    );
+    expect(m3.state).toBe('upset_cold');
+
+    // Sincere promise not to insult again -> reconciles
+    const m4 = analyzeLmAiSessionMood(
+      [
+        { role: 'user', content: 'يا حمار' },
+        { role: 'assistant', content: 'ما تغلطش فيّ!' },
+        { role: 'user', content: 'انت غبي' },
+        { role: 'assistant', content: 'أنا زعلان.' },
+      ],
+      'خلاص حقك عليا مش هشتمك تاني'
+    );
+    expect(m4.state).toBe('reconciled');
+
+    // Next turn returns cleanly to calm
+    const m5 = analyzeLmAiSessionMood(
+      [
+        { role: 'user', content: 'يا حمار' },
+        { role: 'user', content: 'انت غبي' },
+        { role: 'user', content: 'خلاص مش هشتمك تاني' },
+      ],
+      'عايز أفكار مشاريع'
+    );
+    expect(m5.state).toBe('calm');
+  });
+
+  it('strips repetitive greeting openers without harming content', () => {
+    expect(cleanAiOutputFormatting('أهلاً يا أحمد!\nنورت منصة LM\nالإجابة المباشرة هي ٤٢.')).toBe(
+      'الإجابة المباشرة هي ٤٢.'
+    );
+    expect(cleanAiOutputFormatting('سعيد بمساعدتك!\nتم تنفيذ طلبك.')).toBe('تم تنفيذ طلبك.');
+  });
+});
+

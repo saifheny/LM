@@ -512,8 +512,8 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={toggleFollow}
-                className={`h-8 px-4 rounded-full text-xs font-bold cursor-pointer shrink-0 ${
-                  isFollowing ? 'bg-white/[0.1] text-white' : 'bg-[#FE2C55] text-white'
+                className={`lm-blend-btn h-8 px-4 text-xs font-bold cursor-pointer shrink-0 ${
+                  isFollowing ? 'lm-blend-dark' : 'lm-blend-rose'
                 }`}
               >
                 {isFollowing ? (lang === 'ar' ? 'إلغاء المتابعة' : 'Unfollow') : lang === 'ar' ? 'متابعة' : 'Follow'}
@@ -632,10 +632,8 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={toggleFollow}
-                    className={`h-10 px-5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 ${
-                      isFollowing
-                        ? 'bg-[#1E1F28] hover:bg-[#272936] text-white'
-                        : 'bg-[#FE2C55] hover:bg-[#EA284E] text-white'
+                    className={`lm-blend-btn h-10 px-5 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                      isFollowing ? 'lm-blend-dark' : 'lm-blend-rose'
                     }`}
                   >
                     {isFollowing ? <UserCheck className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
@@ -645,7 +643,7 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={() => onMessageUser(profileUser.id)}
-                    className="h-10 px-4 rounded-xl bg-[#1E1F28] hover:bg-[#272936] text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95"
+                    className="lm-blend-btn lm-blend-dark h-10 px-4 text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>{lang === 'ar' ? 'مراسلة' : 'Message'}</span>

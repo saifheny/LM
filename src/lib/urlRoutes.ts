@@ -12,10 +12,11 @@ export interface ParsedAppRoute {
   chatConvId: string | null;
   callCode: string | null;
   hashtag: string | null;
+  isNotFound: boolean;
 }
 
 export function parseAppRoute(pathname: string, search: string): ParsedAppRoute {
-  const cleanPath = pathname || '/';
+  const cleanPath = (pathname || '/').replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search || '');
 
   const postMatch = cleanPath.match(/^\/post\/([^/]+)$/);
@@ -24,8 +25,15 @@ export function parseAppRoute(pathname: string, search: string): ParsedAppRoute 
   const liveMatch = cleanPath.match(/^\/live\/([^/]+)$/);
   const callMatch = cleanPath.match(/^\/call\/([^/]+)$/);
 
-  const rawTab = params.get('tab') as NavTab | null;
-  let tab: NavTab | null = rawTab && APP_VALID_TABS.includes(rawTab) ? rawTab : null;
+  const rawTab = params.get('tab');
+  const hasInvalidTabParam = Boolean(rawTab && !APP_VALID_TABS.includes(rawTab as NavTab));
+  let tab: NavTab | null = rawTab && APP_VALID_TABS.includes(rawTab as NavTab) ? (rawTab as NavTab) : null;
+
+  const isKnownPath =
+    cleanPath === '/' ||
+    cleanPath === '/index.html' ||
+    Boolean(postMatch || userMatch || videoMatch || liveMatch || callMatch);
+  const isNotFound = !isKnownPath || hasInvalidTabParam;
 
   const postId = postMatch ? decodeURIComponent(postMatch[1]) : params.get('post');
   const profileHandle = userMatch ? decodeURIComponent(userMatch[1]) : params.get('handle');
@@ -54,6 +62,7 @@ export function parseAppRoute(pathname: string, search: string): ParsedAppRoute 
     chatConvId: chatConvId || null,
     callCode: callCode || null,
     hashtag: hashtag || null,
+    isNotFound,
   };
 }
 

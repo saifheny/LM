@@ -490,7 +490,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
             <button
               type="submit"
               disabled={publishing || (!draft.trim() && uploadedMediaUrls.length === 0 && !selectedMusic)}
-              className="h-9 px-5 rounded-full bg-[#FE2C55] hover:bg-[#E5254B] text-white text-xs font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+              className="lm-blend-btn lm-blend-rose h-9 px-5 text-xs font-bold cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
             >
               {publishing ? 'جارٍ النشر...' : 'نشر'}
             </button>

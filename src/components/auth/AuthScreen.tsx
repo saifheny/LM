@@ -179,7 +179,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               setLoginErr('');
               setLoginModalOpen(true);
             }}
-            className="h-8 sm:h-9 px-3.5 sm:px-4 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] backdrop-blur-md text-[11.5px] sm:text-[12px] font-medium text-white/90 hover:text-white cursor-pointer transition-colors"
+            className="lm-blend-btn lm-blend-dark h-8 sm:h-9 px-3.5 sm:px-4 text-[11.5px] sm:text-[12px] font-medium cursor-pointer"
           >
             Login
           </button>
@@ -190,7 +190,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               setRegisterInlineOpen(true);
               setInlineErr('');
             }}
-            className="h-8 sm:h-9 px-3.5 sm:px-4 rounded-full bg-white hover:bg-[#ECECF2] text-[#07060B] text-[11.5px] sm:text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-[0_6px_22px_rgba(255,255,255,0.18)]"
+            className="lm-blend-btn lm-blend-white h-8 sm:h-9 px-3.5 sm:px-4 text-[11.5px] sm:text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <span>Get Started</span>
             <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.4} />
@@ -242,7 +242,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                         setRegisterInlineOpen(true);
                         setInlineErr('');
                       }}
-                      className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-white hover:bg-[#ECECF2] text-[#07060B] text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(255,255,255,0.18)] transition-colors"
+                      className="lm-blend-btn lm-blend-white h-9 sm:h-11 px-4 sm:px-6 text-[12px] sm:text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <span>Get Started</span>
                       <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.4} />
@@ -254,7 +254,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                       whileTap={{ scale: 0.97 }}
                       disabled={enteringGuest}
                       onClick={handleEnterAsGuest}
-                      className="h-9 sm:h-11 px-4 sm:px-6 rounded-full bg-[#110E1E]/75 hover:bg-[#19142C]/90 backdrop-blur-xl border border-white/[0.14] text-white/95 text-[12px] sm:text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-colors disabled:opacity-60"
+                      className="lm-blend-btn lm-blend-dark h-9 sm:h-11 px-4 sm:px-6 text-[12px] sm:text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <span>{enteringGuest ? 'Entering...' : 'Explore Site'}</span>
                       <ArrowRight className="w-3.5 h-3.5 text-white/75" strokeWidth={2.2} />

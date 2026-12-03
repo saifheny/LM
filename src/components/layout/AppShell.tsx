@@ -986,7 +986,7 @@ export function AppShell({
                     ? 'محادثة LM AI جديدة'
                     : 'نشر منشور جديد'
                 }
-                className="pointer-events-auto w-[44px] h-[44px] rounded-full shrink-0 bg-[#272934] hover:bg-[#313443] border border-white/[0.16] text-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer transition-colors"
+                className="lm-blend-btn lm-blend-dark pointer-events-auto w-[44px] h-[44px] shrink-0 flex items-center justify-center cursor-pointer"
               >
                 <Plus className="w-[19px] h-[19px]" strokeWidth={2.1} />
               </motion.button>

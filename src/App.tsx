@@ -10,6 +10,7 @@ import { LayoutProvider, useLayout } from './context/LayoutContext';
 import { useMobileKeyboardInset } from './lib/useKeyboardInset';
 import { AppShell } from './components/layout/AppShell';
 import { CallLaunchRequest, WebRtcCallController } from './components/shared/WebRtcCallModal';
+import { LmErrorState404 } from './components/shared/LmErrorState404';
 import { SharePayload, ShareSheetModal } from './components/shared/ShareSheetModal';
 
 // React.lazy Route-Level Code Splitting for instant sub-second mobile startup!
@@ -43,16 +44,19 @@ class AppViewErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="h-full w-full bg-[#121212] text-[#F1F1F2] flex flex-col items-center justify-center p-6 text-center gap-3">
-          <p className="text-sm font-semibold">حدث خلل مؤقت في عرض الصفحة</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-4 py-2 rounded-full bg-[#FE2C55] text-white text-xs font-bold cursor-pointer"
-          >
-            إعادة التحميل
-          </button>
-        </div>
+        <LmErrorState404
+          mode="error"
+          onGoHome={() => {
+            this.setState({ hasError: false });
+            try {
+              window.history.replaceState(null, '', '/?tab=social');
+            } catch {
+              window.location.href = '/?tab=social';
+              return;
+            }
+            window.location.reload();
+          }}
+        />
       );
     }
     return this.props.children;
@@ -106,6 +110,13 @@ export function App() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [loggedOut, setLoggedOut] = useState(false);
   const [activeTab, setActiveTabState] = useState<NavTab>(readInitialTab);
+  const [routeNotFound, setRouteNotFound] = useState<boolean>(() => {
+    try {
+      return parseAppRoute(window.location.pathname, window.location.search).isNotFound;
+    } catch {
+      return false;
+    }
+  });
   const [pendingSocialAudio, setPendingSocialAudio] = useState<{ key: number; url: string; title: string } | null>(null);
   const [pendingPulseAudio, setPendingPulseAudio] = useState<{ key: number; url: string; title: string } | null>(null);
   const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set([readInitialTab()]));
@@ -536,7 +547,7 @@ export function App() {
 
   // Keep browser URL cleanly synchronized with the active section & item for direct link copying
   useEffect(() => {
-    if (!authLoaded || !currentUser || loggedOut) return;
+    if (!authLoaded || !currentUser || loggedOut || routeNotFound) return;
     const targetUrl = buildAppRouteUrl({
       tab: activeTab,
       chatConvId: activeTab === 'chat' ? pendingChatConvId || activeChatConvId : null,
@@ -558,6 +569,7 @@ export function App() {
     currentUser,
     loggedOut,
     activeTab,
+    routeNotFound,
     pendingChatConvId,
     activeChatConvId,
     profileUserId,
@@ -636,6 +648,27 @@ export function App() {
       document.documentElement.lang = lang;
     }
   }, [showingLanding, lang]);
+
+  if (routeNotFound) {
+    return (
+      <LmErrorState404
+        mode="404"
+        lang={lang}
+        onGoHome={() => {
+          setRouteNotFound(false);
+          setFocusedPostId(null);
+          setFocusedVideoId(null);
+          setActiveHashtag(null);
+          setActiveTabState('social');
+          try {
+            window.history.replaceState({ lm: 1 }, '', '/?tab=social');
+          } catch {
+            // ignore
+          }
+        }}
+      />
+    );
+  }
 
   if (!authLoaded) {
     return <div className="h-screen w-screen bg-[#050409]" />;

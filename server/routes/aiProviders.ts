@@ -195,15 +195,21 @@ export function createAiProvidersRouter(): Router {
 
     const effectivePrompt = (prompt || '').trim() || resolvedTranscript || 'مرحبًا';
 
-    // Include recent turns from the active AI session so LM AI remembers conversation history!
+    // Include recent turns from the active AI session so LM AI remembers conversation history & human mood!
     let sessionHistoryContext: string | undefined;
+    let sessionHistoryTurns: Array<{ role: 'user' | 'assistant'; content: string }> = [];
     if (sessionId) {
       const prevRows = db.prepare(
-        'SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 10'
+        'SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 16'
       ).all(sessionId) as Array<{ role: string; content: string; transcript?: string | null }>;
       if (prevRows.length > 0) {
-        sessionHistoryContext = prevRows
-          .reverse()
+        const ordered = [...prevRows].reverse();
+        sessionHistoryTurns = ordered.map(r => ({
+          role: r.role === 'assistant' ? 'assistant' : 'user',
+          content: String(r.transcript || r.content || ''),
+        }));
+        sessionHistoryContext = ordered
+          .slice(-10)
           .map(r => `${r.role === 'user' ? 'المستخدم' : 'LM AI'}: ${r.transcript || r.content}`)
           .join('\n');
       }
@@ -224,6 +230,7 @@ export function createAiProvidersRouter(): Router {
     const result = await runLmAi({
       ...req.body,
       prompt: effectivePrompt,
+      sessionHistory: sessionHistoryTurns,
       sharedContext: combinedAiCtx,
     });
 
@@ -331,13 +338,19 @@ export function createAiProvidersRouter(): Router {
       const effectivePrompt = (prompt || '').trim() || resolvedTranscript || (safeAiImageUrl ? 'حلّل هذه الصورة بالتفصيل' : 'مرحبًا');
 
       let sessionHistoryContext: string | undefined;
+      let sessionHistoryTurns: Array<{ role: 'user' | 'assistant'; content: string }> = [];
       if (sessionId) {
         const prevRows = db.prepare(
-          'SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 10'
+          'SELECT role, content, transcript FROM ai_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 16'
         ).all(sessionId) as Array<{ role: string; content: string; transcript?: string | null }>;
         if (prevRows.length > 0) {
-          sessionHistoryContext = prevRows
-            .reverse()
+          const ordered = [...prevRows].reverse();
+          sessionHistoryTurns = ordered.map(r => ({
+            role: r.role === 'assistant' ? 'assistant' : 'user',
+            content: String(r.transcript || r.content || ''),
+          }));
+          sessionHistoryContext = ordered
+            .slice(-10)
             .map(r => `${r.role === 'user' ? 'المستخدم' : 'LM AI'}: ${r.transcript || r.content}`)
             .join('\n');
         }
@@ -359,6 +372,7 @@ export function createAiProvidersRouter(): Router {
         {
           ...req.body,
           prompt: effectivePrompt,
+          sessionHistory: sessionHistoryTurns,
           attachmentUrl: safeAiImageUrl,
           attachmentName: safeAiImageUrl ? attachmentName : null,
           sharedContext: combinedStreamCtx,
