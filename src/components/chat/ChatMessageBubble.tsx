@@ -6,6 +6,7 @@ import type { ChatMessageItem, Lang } from '../../types';
 import { AiSummonBadge, LmBrandMark, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar } from '../shared/LmBrandMark';
 import { TelegramReactionPill } from '../shared/TelegramReactions';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
+import { StickerAttachment } from '../shared/StickerAttachment';
 import { MediaCollageGrid, parseMediaUrls } from '../shared/MediaCollageGrid';
 import { SensitiveMediaShield } from '../shared/SensitiveShield';
 import { formatClockTime } from '../../lib/time';
@@ -292,7 +293,37 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
             )}
 
             <div className="relative max-w-full min-w-0">
-              {isCircularVideoNote ? (
+              {msg.msgType === 'sticker' && msg.mediaUrl ? (
+                <div
+                  onClick={handleBubbleClick}
+                  className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} gap-1 cursor-pointer ${
+                    isHighlighted ? 'lm-msg-jump-highlight rounded-2xl p-1' : ''
+                  }`}
+                >
+                  {!isMine && !isAi && convType !== 'dm' && (
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        onOpenProfile?.(msg.senderId);
+                      }}
+                      className="px-1 text-[11px] font-semibold text-[#60A5FA] hover:underline cursor-pointer"
+                    >
+                      {msg.displayName}
+                    </button>
+                  )}
+                  <StickerAttachment
+                    imageUrl={msg.mediaUrl}
+                    audioUrl={msg.stickerAudioUrl}
+                    alt={msg.content || 'ملصق'}
+                    size="chat"
+                  />
+                  <div className="px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md flex items-center gap-1 text-[10px] font-mono-num text-white/90">
+                    <span>{formatClockTime(msg.createdAt, lang)}</span>
+                    {renderDeliveryTick(isMine, isReadByPeer, 'text-[#38BDF8]')}
+                  </div>
+                </div>
+              ) : isCircularVideoNote ? (
                 <div
                   onClick={e => {
                     e.stopPropagation();

@@ -487,7 +487,7 @@ export function TelegramReactionStrip({
       exit={{ opacity: 0, y: 8, scale: 0.9 }}
       transition={{ type: 'spring', stiffness: 480, damping: 28 }}
       onPointerDown={e => e.stopPropagation()}
-      className="relative inline-flex items-center gap-1.5 sm:gap-2 py-1 px-1 select-none overflow-visible"
+      className="relative select-none overflow-visible"
     >
       {/* Floating Name Tag Above Lifted Reaction */}
       <AnimatePresence>
@@ -498,57 +498,62 @@ export function TelegramReactionStrip({
             animate={{ opacity: 1, y: -12, scale: 1 }}
             exit={{ opacity: 0, y: 2, scale: 0.9 }}
             transition={{ duration: 0.12 }}
-            className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/88 text-[11px] font-bold text-white whitespace-nowrap shadow-xl z-40"
+            className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/88 text-[11px] font-bold text-white whitespace-nowrap shadow-xl z-40"
           >
             {lang === 'en' ? focusedDef.labelEn : focusedDef.label}
           </motion.span>
         )}
       </AnimatePresence>
 
-      {CORE_PICKER_REACTIONS.map((r, idx) => {
-        const isLifted = focusedId === r.id;
-        const isSelected = activeReactionId === r.id;
-        return (
-          <motion.button
-            key={r.id}
-            data-rx-id={r.id}
-            type="button"
-            initial={{ opacity: 0, y: 8, scale: 0.6 }}
-            animate={{
-              opacity: 1,
-              y: isLifted ? -14 : isSelected ? -5 : 0,
-              scale: isLifted ? 1.38 : isSelected ? 1.14 : 1,
-            }}
-            transition={{
-              type: 'spring',
-              stiffness: 520,
-              damping: 22,
-              delay: isLifted ? 0 : Math.min(idx * 0.018, 0.12),
-            }}
-            onMouseEnter={() => setHoveredId(r.id)}
-            onMouseLeave={() => setHoveredId(cur => (cur === r.id ? null : cur))}
-            onClick={e => {
-              e.stopPropagation();
-              onSelect(r.id);
-            }}
-            className="relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0 cursor-pointer overflow-visible"
-          >
-            <motion.span
-              animate={isLifted ? { rotate: r.id === 'haha' ? [-6, 6, 0] : 0 } : r.idleMotion}
-              transition={{
-                duration: 2 + (idx % 3) * 0.35,
-                repeat: Infinity,
-                repeatType: 'mirror',
-                ease: 'easeInOut',
-                delay: idx * 0.08,
+      <div
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+        className="flex items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-32px)] sm:max-w-none overflow-x-auto [&::-webkit-scrollbar]:hidden pt-4 -mt-3 pb-1 px-1.5 touch-pan-x"
+      >
+        {CORE_PICKER_REACTIONS.map((r, idx) => {
+          const isLifted = focusedId === r.id;
+          const isSelected = activeReactionId === r.id;
+          return (
+            <motion.button
+              key={r.id}
+              data-rx-id={r.id}
+              type="button"
+              initial={{ opacity: 0, y: 8, scale: 0.6 }}
+              animate={{
+                opacity: 1,
+                y: isLifted ? -13 : isSelected ? -4 : 0,
+                scale: isLifted ? 1.36 : isSelected ? 1.14 : 1,
               }}
-              className="flex items-center justify-center"
+              transition={{
+                type: 'spring',
+                stiffness: 520,
+                damping: 22,
+                delay: isLifted ? 0 : Math.min(idx * 0.018, 0.12),
+              }}
+              onMouseEnter={() => setHoveredId(r.id)}
+              onMouseLeave={() => setHoveredId(cur => (cur === r.id ? null : cur))}
+              onClick={e => {
+                e.stopPropagation();
+                onSelect(r.id);
+              }}
+              className="relative w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center shrink-0 cursor-pointer overflow-visible"
             >
-              {r.renderIcon(30)}
-            </motion.span>
-          </motion.button>
-        );
-      })}
+              <motion.span
+                animate={isLifted ? { rotate: r.id === 'haha' ? [-6, 6, 0] : 0 } : r.idleMotion}
+                transition={{
+                  duration: 2 + (idx % 3) * 0.35,
+                  repeat: Infinity,
+                  repeatType: 'mirror',
+                  ease: 'easeInOut',
+                  delay: idx * 0.08,
+                }}
+                className="flex items-center justify-center"
+              >
+                {r.renderIcon(30)}
+              </motion.span>
+            </motion.button>
+          );
+        })}
+      </div>
     </motion.div>
   );
 }
@@ -563,6 +568,7 @@ export function FacebookReactionButton({
   myReaction,
   totalCount,
   onReact,
+  onOpenReactors,
   lang = 'ar',
   compact = false,
 }: {
@@ -570,6 +576,7 @@ export function FacebookReactionButton({
   myReaction?: string | null;
   totalCount: number;
   onReact: (reactionId: string) => void;
+  onOpenReactors?: () => void;
   lang?: 'ar' | 'en';
   compact?: boolean;
 }) {
@@ -582,6 +589,7 @@ export function FacebookReactionButton({
   const holdTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
   const dragHoverRef = useRef<string | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const activeDef = myReaction ? resolveReaction(myReaction) : null;
 
@@ -597,6 +605,35 @@ export function FacebookReactionButton({
     };
     document.addEventListener('pointerdown', onOutside, true);
     return () => document.removeEventListener('pointerdown', onOutside, true);
+  }, [dockOpen]);
+
+  // Horizontal swipe across Like button pops open the reaction tray immediately for one-thumb mobile selection
+  useEffect(() => {
+    const onSwipeCheck = (ev: PointerEvent) => {
+      const st = pointerStartRef.current;
+      if (!st || longPressedRef.current || dockOpen) return;
+      const dx = Math.abs(ev.clientX - st.x);
+      const dy = Math.abs(ev.clientY - st.y);
+      if (dx >= 14 && dy < 32) {
+        if (holdTimerRef.current) {
+          window.clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = null;
+        }
+        longPressedRef.current = true;
+        setDockOpen(true);
+      }
+    };
+    const clearStart = () => {
+      pointerStartRef.current = null;
+    };
+    window.addEventListener('pointermove', onSwipeCheck, { passive: true });
+    window.addEventListener('pointerup', clearStart, true);
+    window.addEventListener('pointercancel', clearStart, true);
+    return () => {
+      window.removeEventListener('pointermove', onSwipeCheck);
+      window.removeEventListener('pointerup', clearStart, true);
+      window.removeEventListener('pointercancel', clearStart, true);
+    };
   }, [dockOpen]);
 
   // Press-hold-drag-and-release gesture tracking across the whole strip
@@ -620,6 +657,7 @@ export function FacebookReactionButton({
     const onUp = () => {
       const picked = dragHoverRef.current;
       dragHoverRef.current = null;
+      pointerStartRef.current = null;
       setDragHoverId(null);
       if (longPressedRef.current && picked) {
         longPressedRef.current = false;
@@ -742,43 +780,55 @@ export function FacebookReactionButton({
         )}
       </AnimatePresence>
 
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.92 }}
-        onContextMenu={e => e.preventDefault()}
-        onPointerDown={e => {
-          e.stopPropagation();
-          startHold();
-        }}
-        onPointerUp={cancelHold}
-        onPointerCancel={cancelHold}
-        onClick={handleQuickTap}
-        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
-        className={`relative inline-flex items-center gap-2 py-1 text-[13px] transition-colors cursor-pointer select-none ${
-          activeDef ? 'text-white font-semibold' : 'text-[#A6A7B2] hover:text-white'
-        }`}
-      >
-        <ReactionBurstEffect bursts={bursts} />
-
-        <motion.span
-          key={myReaction || 'none'}
-          initial={{ scale: 0.65, rotate: -10 }}
-          animate={{ scale: 1, rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 520, damping: 20 }}
-          className="flex items-center justify-center"
+      <div className="inline-flex items-center gap-1.5">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.92 }}
+          onContextMenu={e => e.preventDefault()}
+          onPointerDown={e => {
+            e.stopPropagation();
+            pointerStartRef.current = { x: e.clientX, y: e.clientY };
+            startHold();
+          }}
+          onPointerUp={cancelHold}
+          onPointerCancel={cancelHold}
+          onClick={handleQuickTap}
+          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+          className={`relative inline-flex items-center gap-2 py-1.5 min-h-[36px] text-[13px] transition-colors cursor-pointer select-none ${
+            activeDef ? 'text-white font-semibold' : 'text-[#A6A7B2] hover:text-white'
+          }`}
         >
-          {activeDef ? activeDef.renderIcon(compact ? 19 : 21) : <ThumbsUp className={compact ? 'w-[18px] h-[18px]' : 'w-5 h-5'} strokeWidth={1.9} />}
-        </motion.span>
+          <ReactionBurstEffect bursts={bursts} />
 
-        <span
-          style={activeDef ? { color: activeDef.accent } : undefined}
-          className={`text-[12.5px] ${totalCount > 0 ? 'hidden sm:inline' : ''}`}
-        >
-          {activeDef ? (lang === 'en' ? activeDef.labelEn : activeDef.label) : lang === 'en' ? 'Like' : 'إعجاب'}
-        </span>
+          <motion.span
+            key={myReaction || 'none'}
+            initial={{ scale: 0.65, rotate: -10 }}
+            animate={{ scale: 1, rotate: 0 }}
+            transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+            className="flex items-center justify-center"
+          >
+            {activeDef ? activeDef.renderIcon(compact ? 19 : 21) : <ThumbsUp className={compact ? 'w-[18px] h-[18px]' : 'w-5 h-5'} strokeWidth={1.9} />}
+          </motion.span>
+
+          <span
+            style={activeDef ? { color: activeDef.accent } : undefined}
+            className={`text-[12.5px] ${totalCount > 0 ? 'hidden sm:inline' : ''}`}
+          >
+            {activeDef ? (lang === 'en' ? activeDef.labelEn : activeDef.label) : lang === 'en' ? 'Like' : 'إعجاب'}
+          </span>
+        </motion.button>
 
         {totalCount > 0 && (
-          <span className="flex items-center gap-1 ms-0.5 ps-1.5 border-s border-white/[0.12]">
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              if (onOpenReactors) onOpenReactors();
+              else handleQuickTap(e);
+            }}
+            title={lang === 'en' ? 'View reactions' : 'عرض المتفاعلين'}
+            className="inline-flex items-center gap-1 ps-1.5 py-1 border-s border-white/[0.12] hover:opacity-90 cursor-pointer transition-opacity"
+          >
             {topReactionKeys.length > 0 && (
               <span className="flex items-center -space-x-1 rtl:space-x-reverse">
                 {topReactionKeys.map(k => (
@@ -789,9 +839,9 @@ export function FacebookReactionButton({
               </span>
             )}
             <span className="font-mono-num text-[12px] text-[#D4D4D8]">{totalCount}</span>
-          </span>
+          </button>
         )}
-      </motion.button>
+      </div>
     </div>
   );
 }

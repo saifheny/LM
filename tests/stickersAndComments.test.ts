@@ -1,0 +1,419 @@
+import express from 'express';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const tempBase = fs.mkdtempSync(path.join(os.tmpdir(), 'lm_stickers_comments_test_'));
+const tempDataDir = path.join(tempBase, 'data');
+const tempUploadsDir = path.join(tempBase, 'uploads');
+fs.mkdirSync(tempDataDir, { recursive: true });
+fs.mkdirSync(tempUploadsDir, { recursive: true });
+process.env.LM_DATA_DIR = tempDataDir;
+process.env.LM_UPLOADS_DIR = tempUploadsDir;
+
+const { db, initDatabase } = await import('../server/db.ts');
+const { signSessionToken } = await import('../server/authSecurity.ts');
+const { enforceSessionIdentity } = await import('../server/services/requestSecurity.ts');
+const { initRealtime } = await import('../server/services/realtime.ts');
+const { STICKER_SFX_SPECS, ensureStickerSfxClips } = await import('../server/seedMusic.ts');
+const { createAuthUsersRouter } = await import('../server/routes/authUsers.ts');
+const { createChatRouter } = await import('../server/routes/chat.ts');
+const { createSocialRouter } = await import('../server/routes/social.ts');
+const { createVideosRouter } = await import('../server/routes/videos.ts');
+const { createStickersRouter } = await import('../server/routes/stickers.ts');
+
+describe('Sticker Studio, Comment Images/Pinning, Voice Previews & AI DM Block', () => {
+  let server: http.Server;
+  let baseUrl = '';
+  let tokKarim = '';
+  let tokMariam = '';
+  let tokYoussef = '';
+
+  beforeAll(async () => {
+    initDatabase();
+    tokKarim = signSessionToken('u_karim');
+    tokMariam = signSessionToken('u_mariam');
+    tokYoussef = signSessionToken('u_youssef');
+
+    db.prepare(`
+      INSERT OR REPLACE INTO users (id, username, display_name, display_name_en, password, avatar_color, avatar_initials, verified, bio, is_ai_account)
+      VALUES ('u_ai_test_persona', 'ai_test_persona', 'شخصية اختبار', 'Test AI Persona', 'locked', '#7C5CFF', 'شخ', 1, 'شخصية مجتمع', 1)
+    `).run();
+
+    db.prepare(`
+      INSERT OR IGNORE INTO short_videos (id, user_id, title, description, tags, video_url, poster_url, duration_sec, views_count, likes_count, comments_count, shares_count, created_at)
+      VALUES ('v_stk_test', 'u_karim', 'فيديو اختبار الملصقات والتعليقات', 'وصف قصير', '#LM', '/uploads/videos/sample.mp4', '', 12, 10, 0, 0, 0, ?)
+    `).run(new Date().toISOString());
+
+    const app = express();
+    app.use(express.json({ limit: '4mb' }));
+    app.use(enforceSessionIdentity);
+    app.use(createAuthUsersRouter());
+    app.use(createChatRouter());
+    app.use(createSocialRouter());
+    app.use(createVideosRouter());
+    app.use(createStickersRouter());
+
+    server = http.createServer(app);
+    initRealtime(server);
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address() as { port: number };
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>(resolve => {
+      server?.close(() => resolve());
+    });
+    try {
+      db.close();
+    } catch {
+      // ignore
+    }
+    try {
+      fs.rmSync(tempBase, { recursive: true, force: true });
+    } catch {
+      // ignore on Windows locked handle
+    }
+  });
+
+  it('synthesizes real PCM WAV sound-effect clips for sound stickers', () => {
+    const created = ensureStickerSfxClips(tempUploadsDir);
+    expect(created.length).toBe(STICKER_SFX_SPECS.length);
+    for (const sfx of STICKER_SFX_SPECS) {
+      const filePath = path.join(tempUploadsDir, 'music', sfx.filename);
+      expect(fs.existsSync(filePath)).toBe(true);
+      const buf = fs.readFileSync(filePath);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('RIFF');
+      expect(buf.subarray(8, 12).toString('ascii')).toBe('WAVE');
+      expect(buf.length).toBeGreaterThan(2048);
+    }
+  });
+
+  it('serves starter SVG stickers and manages custom sound stickers safely', async () => {
+    const svgRes = await fetch(`${baseUrl}/api/stickers/pack/yalla.svg`);
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get('content-type')).toContain('image/svg+xml');
+    const svgText = await svgRes.text();
+    expect(svgText).toContain('<svg');
+
+    // Reject untrusted remote media URL
+    const badRes = await fetch(`${baseUrl}/api/stickers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        title: 'Bad Remote Sticker',
+        imageUrl: 'https://evil.example.invalid/bad.png',
+      }),
+    });
+    expect(badRes.status).toBe(400);
+
+    // Save valid custom sound sticker
+    const createRes = await fetch(`${baseUrl}/api/stickers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        title: 'احتفالي',
+        imageUrl: '/uploads/stickers/custom_karim.webp',
+        audioUrl: '/uploads/music/sfx_cheer.wav',
+        audioDurationSec: 2,
+        shape: 'heart',
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()) as {
+      ok: boolean;
+      sticker: { id: string; imageUrl: string; audioUrl: string; shape: string };
+    };
+    expect(created.ok).toBe(true);
+    expect(created.sticker.shape).toBe('heart');
+    expect(created.sticker.audioUrl).toBe('/uploads/music/sfx_cheer.wav');
+
+    // List stickers
+    const listRes = await fetch(`${baseUrl}/api/stickers?userId=u_karim`, {
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    const listData = (await listRes.json()) as {
+      ok: boolean;
+      myStickers: Array<{ id: string }>;
+      starterStickers: Array<{ id: string; imageUrl: string }>;
+      soundPresets: Array<{ id: string; url: string }>;
+    };
+    expect(listData.ok).toBe(true);
+    expect(listData.starterStickers.length).toBeGreaterThanOrEqual(8);
+    expect(listData.soundPresets.length).toBe(STICKER_SFX_SPECS.length);
+    expect(listData.myStickers.some(s => s.id === created.sticker.id)).toBe(true);
+
+    // Forbid non-owner delete, allow owner delete
+    const forbidDel = await fetch(`${baseUrl}/api/stickers/${created.sticker.id}?userId=u_mariam`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    expect(forbidDel.status).toBe(403);
+
+    const okDel = await fetch(`${baseUrl}/api/stickers/${created.sticker.id}?userId=u_karim`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    expect(okDel.status).toBe(200);
+  });
+
+  it('supports post stickers, image/sticker/voice comments, creator pinning, and author-liked badges', async () => {
+    const postRes = await fetch(`${baseUrl}/api/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        userId: 'u_karim',
+        content: 'بوست جديد مع ملصق صوتي',
+        stickerUrl: '/api/stickers/pack/yalla.svg',
+        stickerAudioUrl: '/uploads/music/sfx_cheer.wav',
+      }),
+    });
+    expect(postRes.status).toBe(200);
+    const createdPost = (await postRes.json()) as { ok: boolean; id: string };
+    expect(createdPost.ok).toBe(true);
+
+    // 1) Image reply comment
+    const imgCommentRes = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({
+        userId: 'u_mariam',
+        content: 'شوف الصورة دي',
+        imageUrl: '/uploads/posts/reply_thumb.jpg',
+      }),
+    });
+    expect(imgCommentRes.status).toBe(200);
+    const imgComment = (await imgCommentRes.json()) as {
+      ok: boolean;
+      id: string;
+      userComment: { imageUrl: string | null };
+    };
+    expect(imgComment.userComment.imageUrl).toBe('/uploads/posts/reply_thumb.jpg');
+
+    // 2) Voice comment (so feed previewComments exposes audioUrl for inline player)
+    const voiceCommentRes = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokYoussef}` },
+      body: JSON.stringify({
+        userId: 'u_youssef',
+        content: '',
+        audioUrl: '/uploads/voice/v_preview.webm',
+        audioDurationSec: 5,
+      }),
+    });
+    expect(voiceCommentRes.status).toBe(200);
+
+    // 3) Sticker comment
+    const stkCommentRes = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({
+        userId: 'u_mariam',
+        content: '',
+        stickerUrl: '/api/stickers/pack/haha.svg',
+        stickerAudioUrl: '/uploads/music/sfx_laugh.wav',
+      }),
+    });
+    expect(stkCommentRes.status).toBe(200);
+    const stkComment = (await stkCommentRes.json()) as { id: string };
+
+    // Post author (Karim) likes Mariam's image comment -> sets isAuthorLiked
+    const authorLikeRes = await fetch(`${baseUrl}/api/post-comments/${imgComment.id}/like`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim' }),
+    });
+    expect(authorLikeRes.status).toBe(200);
+
+    // Non-author (Mariam) cannot pin comment
+    const forbidPin = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments/${stkComment.id}/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({ userId: 'u_mariam' }),
+    });
+    expect(forbidPin.status).toBe(403);
+
+    // Author (Karim) pins sticker comment -> succeeds and sorts it first!
+    const pinRes = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments/${stkComment.id}/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim' }),
+    });
+    expect(pinRes.status).toBe(200);
+    const pinBody = (await pinRes.json()) as { ok: boolean; pinned: boolean };
+    expect(pinBody.pinned).toBe(true);
+
+    // Verify comment list order + flags
+    const commentsRes = await fetch(`${baseUrl}/api/posts/${createdPost.id}/comments?userId=u_mariam`, {
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    const commentsData = (await commentsRes.json()) as {
+      ok: boolean;
+      comments: Array<{
+        id: string;
+        imageUrl: string | null;
+        stickerUrl: string | null;
+        stickerAudioUrl: string | null;
+        isPinned: boolean;
+        isAuthorLiked: boolean;
+      }>;
+    };
+    expect(commentsData.ok).toBe(true);
+    expect(commentsData.comments[0].id).toBe(stkComment.id);
+    expect(commentsData.comments[0].isPinned).toBe(true);
+    expect(commentsData.comments[0].stickerUrl).toBe('/api/stickers/pack/haha.svg');
+    expect(commentsData.comments[0].stickerAudioUrl).toBe('/uploads/music/sfx_laugh.wav');
+
+    const imgRow = commentsData.comments.find(c => c.id === imgComment.id)!;
+    expect(imgRow.imageUrl).toBe('/uploads/posts/reply_thumb.jpg');
+    expect(imgRow.isAuthorLiked).toBe(true);
+
+    // Verify feed & profile return sticker + previewComments with media/audio URLs
+    const feedRes = await fetch(`${baseUrl}/api/posts?viewerId=u_mariam`, {
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    const feedData = (await feedRes.json()) as {
+      ok: boolean;
+      posts: Array<{
+        id: string;
+        stickerUrl?: string | null;
+        stickerAudioUrl?: string | null;
+        previewComments?: Array<{
+          audioUrl?: string | null;
+          imageUrl?: string | null;
+          stickerUrl?: string | null;
+        }>;
+      }>;
+    };
+    const feedPost = feedData.posts.find(p => p.id === createdPost.id)!;
+    expect(feedPost.stickerUrl).toBe('/api/stickers/pack/yalla.svg');
+    expect(feedPost.stickerAudioUrl).toBe('/uploads/music/sfx_cheer.wav');
+    expect(Array.isArray(feedPost.previewComments)).toBe(true);
+    expect(feedPost.previewComments!.some(pc => pc.audioUrl === '/uploads/voice/v_preview.webm' || pc.stickerUrl)).toBe(true);
+
+    const profRes = await fetch(`${baseUrl}/api/users/u_karim/profile?viewerId=u_mariam`, {
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    const profData = (await profRes.json()) as {
+      ok: boolean;
+      posts: Array<{ id: string; stickerUrl?: string | null; previewComments?: Array<unknown> }>;
+    };
+    const profPost = profData.posts.find(p => p.id === createdPost.id)!;
+    expect(profPost.stickerUrl).toBe('/api/stickers/pack/yalla.svg');
+    expect(Array.isArray(profPost.previewComments)).toBe(true);
+  });
+
+  it('supports image/sticker comments and creator pinning on Pulse short videos', async () => {
+    const vImgRes = await fetch(`${baseUrl}/api/videos/v_stk_test/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({
+        userId: 'u_mariam',
+        content: 'لقطة جامدة',
+        imageUrl: '/uploads/posts/pulse_snap.png',
+      }),
+    });
+    expect(vImgRes.status).toBe(200);
+    const vImg = (await vImgRes.json()) as { id: string; userComment: { imageUrl: string | null } };
+    expect(vImg.userComment.imageUrl).toBe('/uploads/posts/pulse_snap.png');
+
+    // Non-owner forbidden from pinning video comment
+    const forbidPin = await fetch(`${baseUrl}/api/videos/v_stk_test/comments/${vImg.id}/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({ userId: 'u_mariam' }),
+    });
+    expect(forbidPin.status).toBe(403);
+
+    // Owner pins video comment
+    const okPin = await fetch(`${baseUrl}/api/videos/v_stk_test/comments/${vImg.id}/pin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim' }),
+    });
+    expect(okPin.status).toBe(200);
+
+    const listRes = await fetch(`${baseUrl}/api/videos/v_stk_test/comments?userId=u_karim`, {
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    const listData = (await listRes.json()) as {
+      ok: boolean;
+      comments: Array<{ id: string; isPinned: boolean; imageUrl: string | null }>;
+    };
+    expect(listData.comments[0].id).toBe(vImg.id);
+    expect(listData.comments[0].isPinned).toBe(true);
+    expect(listData.comments[0].imageUrl).toBe('/uploads/posts/pulse_snap.png');
+  });
+
+  it('blocks all DM chats with AI persona accounts while allowing sound stickers in human DMs', async () => {
+    // 1) Creating DM with Community AI persona must be rejected (403)
+    const aiDmRes = await fetch(`${baseUrl}/api/conversations/dm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim', targetUserId: 'u_ai_test_persona' }),
+    });
+    expect(aiDmRes.status).toBe(403);
+
+    // 2) Legacy AI DM in database must never appear in conversation list nor accept messages
+    const legacyAiConvId = 'c_legacy_ai_dm';
+    db.prepare(`
+      INSERT INTO conversations (id, type, folder, title, dm_key, peer_user_id, member_count, created_at)
+      VALUES (?, 'dm', 'personal', 'شخصية اختبار', 'u_ai_test_persona::u_karim', 'u_ai_test_persona', 2, ?)
+    `).run(legacyAiConvId, new Date().toISOString());
+    db.prepare("INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, status) VALUES (?, 'u_karim', 'active')").run(legacyAiConvId);
+    db.prepare("INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, status) VALUES (?, 'u_ai_test_persona', 'active')").run(legacyAiConvId);
+
+    const convsRes = await fetch(`${baseUrl}/api/conversations?userId=u_karim`, {
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    const convsData = (await convsRes.json()) as { conversations: Array<{ id: string }> };
+    expect(convsData.conversations.some(c => c.id === legacyAiConvId)).toBe(false);
+
+    const blockedMsgRes = await fetch(`${baseUrl}/api/conversations/${legacyAiConvId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ senderId: 'u_karim', content: 'مرحبا' }),
+    });
+    expect(blockedMsgRes.status).toBe(403);
+
+    // 3) Human-to-human DM supports msgType: 'sticker' with optional stickerAudioUrl
+    const humanDmRes = await fetch(`${baseUrl}/api/conversations/dm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ userId: 'u_karim', targetUserId: 'u_mariam' }),
+    });
+    expect(humanDmRes.status).toBe(200);
+    const humanDm = (await humanDmRes.json()) as { id: string };
+
+    const stickerMsgRes = await fetch(`${baseUrl}/api/conversations/${humanDm.id}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        senderId: 'u_karim',
+        msgType: 'sticker',
+        content: '',
+        mediaUrl: '/api/stickers/pack/love.svg',
+        stickerAudioUrl: '/uploads/music/sfx_heart.wav',
+      }),
+    });
+    expect(stickerMsgRes.status).toBe(200);
+
+    const msgsRes = await fetch(`${baseUrl}/api/conversations/${humanDm.id}/messages?userId=u_mariam`, {
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    const msgsData = (await msgsRes.json()) as {
+      messages: Array<{ msgType: string; mediaUrl: string | null; stickerAudioUrl: string | null }>;
+    };
+    const stkMsg = msgsData.messages.find(m => m.msgType === 'sticker');
+    expect(stkMsg).toBeTruthy();
+    expect(stkMsg!.mediaUrl).toBe('/api/stickers/pack/love.svg');
+    expect(stkMsg!.stickerAudioUrl).toBe('/uploads/music/sfx_heart.wav');
+  });
+});

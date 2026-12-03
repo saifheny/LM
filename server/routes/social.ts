@@ -241,6 +241,12 @@ export function createSocialRouter(): Router {
     }
     const author = getUserOrNull(story.user_id);
     if (!author) return res.status(404).json({ ok: false, error: 'صاحب القصة غير موجود.' });
+    if (author.isAiAccount) {
+      return res.status(403).json({
+        ok: false,
+        error: 'تم تعطيل المراسلة المباشرة مع الشخصيات الآلية.',
+      });
+    }
 
     // Find or create real 1-on-1 DM conversation between viewer and story author
     const dmKey = [userId, story.user_id].sort().join('::');
@@ -467,6 +473,8 @@ export function createSocialRouter(): Router {
         musicUrl: r.music_url ? String(r.music_url) : null,
         musicTitle: r.music_title ? String(r.music_title) : null,
         musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+        stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+        stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
         location: r.location || 'القاهرة',
         poll,
         score: Number(r.score ?? r.likes_count ?? 0),
@@ -513,7 +521,7 @@ export function createSocialRouter(): Router {
 
   router.post('/api/posts', async (req, res, next) => {
     try {
-    const { userId, content, mediaUrl, mediaUrls, musicUrl, musicTitle, musicTranscript, poll, quotedPostId } = req.body as {
+    const { userId, content, mediaUrl, mediaUrls, musicUrl, musicTitle, musicTranscript, stickerUrl, stickerAudioUrl, poll, quotedPostId } = req.body as {
       userId: string;
       content: string;
       mediaUrl?: string;
@@ -521,6 +529,8 @@ export function createSocialRouter(): Router {
       musicUrl?: string | null;
       musicTitle?: string | null;
       musicTranscript?: string | null;
+      stickerUrl?: string | null;
+      stickerAudioUrl?: string | null;
       poll?: { question: string; options: string[] } | null;
       quotedPostId?: string | null;
     };
@@ -542,7 +552,16 @@ export function createSocialRouter(): Router {
       }
     }
 
-    if (!userId || (!content?.trim() && cleanMedia.length === 0 && !validQuotedId && !musicUrl)) {
+    const cleanStickerUrl = stickerUrl && isTrustedMediaUrl(stickerUrl) ? stickerUrl : null;
+    const cleanStickerAudioUrl = stickerAudioUrl && isTrustedMediaUrl(stickerAudioUrl) ? stickerAudioUrl : null;
+    const normalizedMusicUrl =
+      musicUrl === '/uploads/seed/music_sunset_nile.wav' &&
+      /(تملي\s*معاك|عمرو\s*دياب|tamally|amr\s*diab)/i.test(`${musicTitle || ''} ${content || ''}`) &&
+      fs.existsSync(path.join(process.cwd(), 'uploads/seed/tamally_maak_preview.m4a'))
+        ? '/uploads/seed/tamally_maak_preview.m4a'
+        : musicUrl || null;
+
+    if (!userId || (!content?.trim() && cleanMedia.length === 0 && !validQuotedId && !normalizedMusicUrl && !cleanStickerUrl)) {
       return res.status(400).json({ ok: false, error: 'محتوى المنشور مطلوب.' });
     }
     if (countUniqueHashtags(content || '') > 5) {
@@ -551,12 +570,6 @@ export function createSocialRouter(): Router {
     const id = `p_${uuid().slice(0, 8)}`;
     const urlsJson = JSON.stringify(cleanMedia);
     const firstMedia = cleanMedia[0] || null;
-    const normalizedMusicUrl =
-      musicUrl === '/uploads/seed/music_sunset_nile.wav' &&
-      /(تملي\s*معاك|عمرو\s*دياب|tamally|amr\s*diab)/i.test(`${musicTitle || ''} ${content || ''}`) &&
-      fs.existsSync(path.join(process.cwd(), 'uploads/seed/tamally_maak_preview.m4a'))
-        ? '/uploads/seed/tamally_maak_preview.m4a'
-        : musicUrl || null;
     const finalMusicTitle = normalizedMusicUrl ? formatLmAudioTitle(musicTitle, 'post', normalizedMusicUrl) : null;
     const cleanMusicTranscript = musicTranscript && String(musicTranscript).trim() ? String(musicTranscript).trim().slice(0, 1200) : null;
 
@@ -574,8 +587,8 @@ export function createSocialRouter(): Router {
     const explicitVerdict = cleanMedia.length > 0 ? await detectExplicitMediaContent(cleanMedia) : { isExplicit: false };
 
     db.prepare(`
-      INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, quoted_post_id, poll_json, auto_sensitive, score, likes_count, created_at)
-      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
+      INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, music_url, music_title, music_transcript, sticker_url, sticker_audio_url, quoted_post_id, poll_json, auto_sensitive, score, likes_count, created_at)
+      VALUES (?, ?, 'عام', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?)
     `).run(
       id,
       userId,
@@ -585,6 +598,8 @@ export function createSocialRouter(): Router {
       normalizedMusicUrl,
       finalMusicTitle,
       cleanMusicTranscript,
+      cleanStickerUrl,
+      cleanStickerAudioUrl,
       validQuotedId,
       pollJson,
       explicitVerdict.isExplicit ? 1 : 0,
@@ -940,15 +955,18 @@ export function createSocialRouter(): Router {
 
   router.get('/api/posts/:id/comments', (req, res) => {
     const viewerId = String(req.query.userId || '');
+    const postRow = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(req.params.id) as { user_id?: string } | undefined;
+    const postAuthorId = postRow?.user_id || '';
     const rows = db.prepare(`
       SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
       FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
-      WHERE c.post_id = ? ORDER BY c.rowid ASC
+      WHERE c.post_id = ? ORDER BY COALESCE(c.is_pinned, 0) DESC, c.rowid ASC
     `).all(req.params.id) as Array<Record<string, unknown>>;
 
     const commentIds = rows.map(r => String(r.id));
     const likeCountMap = new Map<string, number>();
     const likedByMeSet = new Set<string>();
+    const likedByAuthorSet = new Set<string>();
     if (commentIds.length > 0) {
       const ph = commentIds.map(() => '?').join(',');
       const lRows = db.prepare(`SELECT comment_id, user_id FROM post_comment_likes WHERE comment_id IN (${ph})`).all(...commentIds) as Array<{
@@ -958,6 +976,7 @@ export function createSocialRouter(): Router {
       for (const lr of lRows) {
         likeCountMap.set(lr.comment_id, (likeCountMap.get(lr.comment_id) || 0) + 1);
         if (viewerId && lr.user_id === viewerId) likedByMeSet.add(lr.comment_id);
+        if (postAuthorId && lr.user_id === postAuthorId) likedByAuthorSet.add(lr.comment_id);
       }
     }
 
@@ -986,6 +1005,11 @@ export function createSocialRouter(): Router {
           audioUrl: r.audio_url ? String(r.audio_url) : null,
           audioDurationSec: Number(r.audio_duration_sec || 6),
           transcript: r.transcript ? String(r.transcript) : null,
+          imageUrl: r.image_url ? String(r.image_url) : null,
+          stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+          stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
+          isPinned: Boolean(r.is_pinned),
+          isAuthorLiked: likedByAuthorSet.has(cid),
           likesCount: likeCountMap.get(cid) || 0,
           likedByMe: likedByMeSet.has(cid),
           isEdited: Boolean(r.is_edited),
@@ -998,18 +1022,41 @@ export function createSocialRouter(): Router {
     });
   });
 
+  router.post('/api/posts/:postId/comments/:commentId/pin', (req, res) => {
+    const { userId } = req.body as { userId?: string };
+    const post = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(req.params.postId) as { user_id?: string } | undefined;
+    if (!post) return res.status(404).json({ ok: false, error: 'المنشور غير موجود.' });
+    if (userId && post.user_id !== userId) {
+      return res.status(403).json({ ok: false, error: 'فقط صاحب المنشور يمكنه تثبيت التعليقات.' });
+    }
+    const target = db.prepare('SELECT id, COALESCE(is_pinned, 0) as is_pinned FROM post_comments WHERE id = ? AND post_id = ?').get(req.params.commentId, req.params.postId) as { id: string; is_pinned: number } | undefined;
+    if (!target) return res.status(404).json({ ok: false, error: 'التعليق غير موجود.' });
+    const nextPinned = target.is_pinned ? 0 : 1;
+    db.prepare('UPDATE post_comments SET is_pinned = 0 WHERE post_id = ?').run(req.params.postId);
+    if (nextPinned) {
+      db.prepare('UPDATE post_comments SET is_pinned = 1 WHERE id = ?').run(req.params.commentId);
+    }
+    res.json({ ok: true, pinned: Boolean(nextPinned) });
+  });
+
   router.post('/api/posts/:id/comments', async (req, res, next) => {
     try {
-    const { userId, content, parentId, audioUrl, audioDurationSec, transcript, invokeAi } = req.body as {
+    const { userId, content, parentId, audioUrl, audioDurationSec, transcript, imageUrl, stickerUrl, stickerAudioUrl, invokeAi } = req.body as {
       userId: string;
       content?: string;
       parentId?: string | null;
       audioUrl?: string | null;
       audioDurationSec?: number;
       transcript?: string | null;
+      imageUrl?: string | null;
+      stickerUrl?: string | null;
+      stickerAudioUrl?: string | null;
       invokeAi?: boolean;
     };
-    if (!content?.trim() && !audioUrl) return res.status(400).json({ ok: false, error: 'أضف ردًا.' });
+    const cleanImageUrl = imageUrl && isTrustedMediaUrl(imageUrl) ? imageUrl : null;
+    const cleanStickerUrl = stickerUrl && isTrustedMediaUrl(stickerUrl) ? stickerUrl : null;
+    const cleanStickerAudioUrl = stickerAudioUrl && isTrustedMediaUrl(stickerAudioUrl) ? stickerAudioUrl : null;
+    if (!content?.trim() && !audioUrl && !cleanImageUrl && !cleanStickerUrl) return res.status(400).json({ ok: false, error: 'أضف ردًا.' });
     if (content && countUniqueHashtags(content) > 5) {
       return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
     }
@@ -1056,8 +1103,8 @@ export function createSocialRouter(): Router {
       : null;
 
     db.prepare(`
-      INSERT INTO post_comments (id, post_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, ai_reaction, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO post_comments (id, post_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, image_url, sticker_url, sticker_audio_url, ai_summoned, ai_reaction, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.params.id,
@@ -1067,6 +1114,9 @@ export function createSocialRouter(): Router {
       audioUrl || null,
       Number(audioDurationSec || 5),
       cleanTranscript,
+      cleanImageUrl,
+      cleanStickerUrl,
+      cleanStickerAudioUrl,
       shouldCallAi ? 1 : 0,
       commentAiRx,
       commentNowIso
@@ -1216,6 +1266,11 @@ export function createSocialRouter(): Router {
       audioUrl: audioUrl || null,
       audioDurationSec: Number(audioDurationSec || 5),
       transcript: cleanTranscript,
+      imageUrl: cleanImageUrl,
+      stickerUrl: cleanStickerUrl,
+      stickerAudioUrl: cleanStickerAudioUrl,
+      isPinned: false,
+      isAuthorLiked: false,
       likesCount: 0,
       likedByMe: false,
       isEdited: false,

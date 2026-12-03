@@ -372,10 +372,12 @@ export function createVideosRouter(): Router {
 
   router.get('/api/videos/:id/comments', (req, res) => {
     const viewerId = String(req.query.userId || '');
+    const vidRow = db.prepare('SELECT user_id FROM short_videos WHERE id = ?').get(req.params.id) as { user_id?: string } | undefined;
+    const vidAuthorId = vidRow?.user_id || '';
     const rows = db.prepare(`
       SELECT c.*, u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
       FROM video_comments c LEFT JOIN users u ON c.user_id = u.id
-      WHERE c.video_id = ? ORDER BY c.rowid ASC
+      WHERE c.video_id = ? ORDER BY COALESCE(c.is_pinned, 0) DESC, c.rowid ASC
     `).all(req.params.id) as Array<Record<string, unknown>>;
 
     const vcReports = getReportCountsMap('video_comment');
@@ -402,6 +404,11 @@ export function createVideosRouter(): Router {
         audioUrl: r.audio_url ? String(r.audio_url) : null,
         audioDurationSec: Number(r.audio_duration_sec || 6),
         transcript: r.transcript ? String(r.transcript) : null,
+        imageUrl: r.image_url ? String(r.image_url) : null,
+        stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+        stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
+        isPinned: Boolean(r.is_pinned),
+        isAuthorLiked: Boolean(vidAuthorId && likedBy.includes(vidAuthorId)),
         likesCount: Number(r.likes_count || 0),
         likedByMe: viewerId ? likedBy.includes(viewerId) : false,
         isEdited: Boolean(r.is_edited),
@@ -414,18 +421,41 @@ export function createVideosRouter(): Router {
     res.json({ ok: true, comments });
   });
 
+  router.post('/api/videos/:videoId/comments/:commentId/pin', (req, res) => {
+    const { userId } = req.body as { userId?: string };
+    const vid = db.prepare('SELECT user_id FROM short_videos WHERE id = ?').get(req.params.videoId) as { user_id?: string } | undefined;
+    if (!vid) return res.status(404).json({ ok: false, error: 'الفيديو غير موجود.' });
+    if (userId && vid.user_id !== userId) {
+      return res.status(403).json({ ok: false, error: 'فقط صاحب الفيديو يمكنه تثبيت التعليقات.' });
+    }
+    const target = db.prepare('SELECT id, COALESCE(is_pinned, 0) as is_pinned FROM video_comments WHERE id = ? AND video_id = ?').get(req.params.commentId, req.params.videoId) as { id: string; is_pinned: number } | undefined;
+    if (!target) return res.status(404).json({ ok: false, error: 'التعليق غير موجود.' });
+    const nextPinned = target.is_pinned ? 0 : 1;
+    db.prepare('UPDATE video_comments SET is_pinned = 0 WHERE video_id = ?').run(req.params.videoId);
+    if (nextPinned) {
+      db.prepare('UPDATE video_comments SET is_pinned = 1 WHERE id = ?').run(req.params.commentId);
+    }
+    res.json({ ok: true, pinned: Boolean(nextPinned) });
+  });
+
   router.post('/api/videos/:id/comments', async (req, res, next) => {
     try {
-    const { userId, content, parentId, audioUrl, audioDurationSec, transcript, invokeAi } = req.body as {
+    const { userId, content, parentId, audioUrl, audioDurationSec, transcript, imageUrl, stickerUrl, stickerAudioUrl, invokeAi } = req.body as {
       userId: string;
       content?: string;
       parentId?: string | null;
       audioUrl?: string | null;
       audioDurationSec?: number;
       transcript?: string | null;
+      imageUrl?: string | null;
+      stickerUrl?: string | null;
+      stickerAudioUrl?: string | null;
       invokeAi?: boolean;
     };
-    if (!content?.trim() && !audioUrl) return res.status(400).json({ ok: false, error: 'أضف تعليقًا.' });
+    const cleanImageUrl = imageUrl && isTrustedMediaUrl(imageUrl) ? imageUrl : null;
+    const cleanStickerUrl = stickerUrl && isTrustedMediaUrl(stickerUrl) ? stickerUrl : null;
+    const cleanStickerAudioUrl = stickerAudioUrl && isTrustedMediaUrl(stickerAudioUrl) ? stickerAudioUrl : null;
+    if (!content?.trim() && !audioUrl && !cleanImageUrl && !cleanStickerUrl) return res.status(400).json({ ok: false, error: 'أضف تعليقًا.' });
     if (content && countUniqueHashtags(content) > 5) {
       return res.status(400).json({ ok: false, error: 'الحد الأقصى المسموح به هو 5 هاشتاجات فقط.' });
     }
@@ -465,8 +495,8 @@ export function createVideosRouter(): Router {
       : null;
 
     db.prepare(`
-      INSERT INTO video_comments (id, video_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, ai_summoned, ai_reaction, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO video_comments (id, video_id, user_id, parent_id, content, audio_url, audio_duration_sec, transcript, image_url, sticker_url, sticker_audio_url, ai_summoned, ai_reaction, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       req.params.id,
@@ -476,6 +506,9 @@ export function createVideosRouter(): Router {
       audioUrl || null,
       Number(audioDurationSec || 5),
       cleanTranscript,
+      cleanImageUrl,
+      cleanStickerUrl,
+      cleanStickerAudioUrl,
       shouldCallAi ? 1 : 0,
       commentAiRx,
       commentNowIso
@@ -685,6 +718,11 @@ export function createVideosRouter(): Router {
       audioUrl: audioUrl || null,
       audioDurationSec: Number(audioDurationSec || 5),
       transcript: cleanTranscript,
+      imageUrl: cleanImageUrl,
+      stickerUrl: cleanStickerUrl,
+      stickerAudioUrl: cleanStickerAudioUrl,
+      isPinned: false,
+      isAuthorLiked: false,
       likesCount: 0,
       likedByMe: false,
       isEdited: false,

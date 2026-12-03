@@ -134,6 +134,51 @@ export function ensureSeedMusicTracks(
   return { created, skipped };
 }
 
+export interface StickerSfxSpec {
+  id: string;
+  filename: string;
+  labelAr: string;
+  labelEn: string;
+  durationSec: number;
+  bpm: number;
+  notesHz: number[];
+  timbre: SeedMusicSpec['timbre'];
+}
+
+export const STICKER_SFX_SPECS: StickerSfxSpec[] = [
+  { id: 'pop', filename: 'sfx_pop.wav', labelAr: 'بوب مبهج', labelEn: 'Pop Chime', durationSec: 0.9, bpm: 210, notesHz: [523.25, 659.25, 783.99, 1046.5], timbre: 'piano' },
+  { id: 'cheer', filename: 'sfx_cheer.wav', labelAr: 'احتفال', labelEn: 'Celebration', durationSec: 1.4, bpm: 185, notesHz: [392.0, 493.88, 587.33, 783.99, 987.77], timbre: 'synth' },
+  { id: 'sparkle', filename: 'sfx_sparkle.wav', labelAr: 'سحر / واو', labelEn: 'Sparkle', durationSec: 1.3, bpm: 200, notesHz: [659.25, 783.99, 987.77, 1318.5, 1567.98], timbre: 'ambient' },
+  { id: 'heart', filename: 'sfx_heart.wav', labelAr: 'نبض حب', labelEn: 'Warm Heart', durationSec: 1.2, bpm: 130, notesHz: [261.63, 329.63, 392.0, 523.25], timbre: 'guitar' },
+  { id: 'laugh', filename: 'sfx_laugh.wav', labelAr: 'ضحكة لطيفة', labelEn: 'Giggle Pop', durationSec: 1.1, bpm: 240, notesHz: [440.0, 554.37, 659.25, 880.0, 659.25], timbre: 'piano' },
+];
+
+/**
+ * Generates lightweight real PCM WAV sound-effect clips for Sound Stickers.
+ */
+export function ensureStickerSfxClips(uploadsDir: string): string[] {
+  const musicDir = path.join(uploadsDir, 'music');
+  if (!fs.existsSync(musicDir)) fs.mkdirSync(musicDir, { recursive: true });
+  const created: string[] = [];
+  for (const spec of STICKER_SFX_SPECS) {
+    const dest = path.join(musicDir, spec.filename);
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 1024) continue;
+    const wav = synthesizeTrackWavBuffer(
+      {
+        filename: spec.filename,
+        durationSec: spec.durationSec,
+        bpm: spec.bpm,
+        notesHz: spec.notesHz,
+        timbre: spec.timbre,
+      },
+      22050
+    );
+    fs.writeFileSync(dest, wav);
+    created.push(spec.filename);
+  }
+  return created;
+}
+
 // Allow standalone execution via `npm run seed:music`
 const isDirectRun =
   typeof process !== 'undefined' &&

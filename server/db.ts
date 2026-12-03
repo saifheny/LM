@@ -363,6 +363,17 @@ export function initDatabase() {
       updated_at TEXT DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS user_stickers (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT DEFAULT '',
+      image_url TEXT NOT NULL,
+      audio_url TEXT,
+      audio_duration_sec INTEGER DEFAULT 0,
+      shape TEXT DEFAULT 'freeform',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS ai_sessions (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,

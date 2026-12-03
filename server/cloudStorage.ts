@@ -234,6 +234,7 @@ export async function storeVerifiedMedia(params: {
 export function isTrustedMediaUrl(mediaUrl: string | null | undefined): mediaUrl is string {
   if (!mediaUrl || typeof mediaUrl !== 'string') return false;
   if (mediaUrl.startsWith('/uploads/')) return true;
+  if (/^\/api\/stickers\/pack\/[a-z0-9_-]+\.svg$/i.test(mediaUrl)) return true;
   if (!mediaUrl.startsWith('https://')) return false;
   try {
     const parsed = new URL(mediaUrl);

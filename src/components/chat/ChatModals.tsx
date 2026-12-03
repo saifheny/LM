@@ -108,7 +108,7 @@ export const ChatNewChatModal = React.memo(function ChatNewChatModal({
 
             <div className="max-h-[260px] overflow-y-auto divide-y divide-white/[0.06] rounded-2xl border border-white/[0.07] bg-[#0B0B0F]">
               {allUsers
-                .filter(u => u.id !== currentUserId)
+                .filter(u => u.id !== currentUserId && !u.isAiAccount)
                 .filter(
                   u =>
                     !dmSearch.trim() ||
@@ -198,7 +198,7 @@ export const ChatNewChatModal = React.memo(function ChatNewChatModal({
               </div>
               <div className="max-h-[130px] overflow-y-auto divide-y divide-white/[0.05] rounded-2xl border border-white/[0.07] bg-[#0B0B0F]">
                 {allUsers
-                  .filter(u => u.id !== currentUserId)
+                  .filter(u => u.id !== currentUserId && !u.isAiAccount)
                   .filter(
                     u =>
                       !newChatMemberSearch.trim() ||

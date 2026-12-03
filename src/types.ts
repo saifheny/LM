@@ -97,6 +97,8 @@ export interface QuotedPostSummary {
   musicUrl?: string | null;
   musicTitle?: string | null;
   musicTranscript?: string | null;
+  stickerUrl?: string | null;
+  stickerAudioUrl?: string | null;
   quotedPost?: QuotedPostSummary | null;
   createdAt: string;
 }
@@ -120,6 +122,8 @@ export interface SocialPost {
   musicUrl?: string | null;
   musicTitle?: string | null;
   musicTranscript?: string | null;
+  stickerUrl?: string | null;
+  stickerAudioUrl?: string | null;
   location: string;
   poll: PostPoll | null;
   score: number;
@@ -163,6 +167,11 @@ export interface PostCommentItem {
   audioUrl: string | null;
   audioDurationSec: number;
   transcript: string | null;
+  imageUrl?: string | null;
+  stickerUrl?: string | null;
+  stickerAudioUrl?: string | null;
+  isPinned?: boolean;
+  isAuthorLiked?: boolean;
   likesCount?: number;
   likedByMe?: boolean;
   isEdited?: boolean;
@@ -283,8 +292,9 @@ export interface ChatMessageItem {
   isAi?: boolean;
   aiSummoned?: boolean;
   content: string;
-  msgType: 'text' | 'image' | 'audio' | 'video' | 'video_note' | 'file' | 'ai_reply';
+  msgType: 'text' | 'image' | 'audio' | 'video' | 'video_note' | 'file' | 'sticker' | 'ai_reply';
   mediaUrl: string | null;
+  stickerAudioUrl?: string | null;
   audioDurationSec?: number;
   transcript: string | null;
   isSpoiler: boolean;
@@ -316,6 +326,11 @@ export interface VideoCommentItem {
   audioUrl: string | null;
   audioDurationSec: number;
   transcript: string | null;
+  imageUrl?: string | null;
+  stickerUrl?: string | null;
+  stickerAudioUrl?: string | null;
+  isPinned?: boolean;
+  isAuthorLiked?: boolean;
   likesCount: number;
   likedByMe: boolean;
   isEdited?: boolean;

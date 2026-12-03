@@ -19,7 +19,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { Lang, ShortVideoItem, SocialPost, UserProfile } from '../../types';
+import { Lang, PostPoll, ShortVideoItem, SocialPost, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import type { SharePayload } from '../shared/ShareSheetModal';
 const ProfileQrModal = React.lazy(() =>
@@ -33,15 +33,14 @@ import {
   PortraitStudioIcon,
   StylusEditIcon,
 } from '../shared/Icons2026Pro';
-import { ActionMenuOrb } from '../shared/ActionOrb2026';
+import { type ActionMenuExtraItem, ActionMenuOrb } from '../shared/ActionOrb2026';
 import { CloseOrbButton, PublishActionButton } from '../shared/ModalChrome2026';
-import { FacebookReactionButton } from '../shared/TelegramReactions';
-import { MediaCollageGrid } from '../shared/MediaCollageGrid';
-import { SensitiveMediaShield } from '../shared/SensitiveShield';
-import { SmartVoicePill } from '../shared/VoiceStudio2026';
+import { buildPostSharePayload, SocialPostCard } from '../social/SocialPostCard';
+import { SocialLightboxModal, SocialQuoteComposerModal, SocialReactorsSheet } from '../social/SocialModals';
+import { SocialAudioHubPortal } from '../social/SocialAudioLibraryModal';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { t } from '../../lib/i18n';
-import { formatRelativeTime, useRelativeTimeTick } from '../../lib/time';
+import { useRelativeTimeTick } from '../../lib/time';
 import { useBackLayer } from '../../context/LayoutContext';
 
 interface ProfileViewProps {
@@ -118,9 +117,14 @@ export function ProfileView({
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Inline Edit Own Post
-  const [editingPostId, setEditingPostId] = useState<string | null>(null);
-  const [editingPostText, setEditingPostText] = useState('');
+  // Unified Post Card interactive state (music, lightbox, quote, reactors, following map)
+  const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
+  const [followingAuthorMap, setFollowingAuthorMap] = useState<Record<string, boolean>>({});
+  const [lightbox, setLightbox] = useState<{ urls: string[]; index: number; caption: string; author: string } | null>(null);
+  const [quotePost, setQuotePost] = useState<SocialPost | null>(null);
+  const [reactorsPost, setReactorsPost] = useState<SocialPost | null>(null);
+  const [audioHubPost, setAudioHubPost] = useState<SocialPost | null>(null);
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Edit Own Pulse Video Modal
   const [editingVideo, setEditingVideo] = useState<ShortVideoItem | null>(null);
@@ -242,34 +246,45 @@ export function ProfileView({
     setEditOpen(true);
   }
 
-  async function handleProfilePostReact(postId: string, reactionId: string) {
-    // 0ms optimistic live reaction/like update inside Profile!
-    setPosts(prev =>
-      prev.map(p => {
-        if (p.id !== postId) return p;
-        const curRx = { ...(p.reactions || {}) };
-        const prevMine = p.myReaction || null;
-        let nextMine: string | null = reactionId;
-        let delta = 0;
-        if (prevMine === reactionId) {
-          if (curRx[reactionId]) curRx[reactionId] = Math.max(0, curRx[reactionId] - 1);
-          nextMine = null;
-          delta = -1;
-        } else {
-          if (prevMine && curRx[prevMine]) curRx[prevMine] = Math.max(0, curRx[prevMine] - 1);
-          else delta = 1;
-          curRx[reactionId] = (curRx[reactionId] || 0) + 1;
-        }
-        return {
-          ...p,
-          reactions: curRx,
-          myReaction: nextMine,
-          score: Math.max(0, (p.score || 0) + delta),
-          likesCount: Math.max(0, (p.likesCount || 0) + delta),
-          likedByMe: Boolean(nextMine),
-        };
-      })
-    );
+  const patchAllPostLists = useCallback((postId: string, updater: (p: SocialPost) => SocialPost) => {
+    setPosts(prev => prev.map(p => (p.id === postId ? updater(p) : p)));
+    setLikedPosts(prev => prev.map(p => (p.id === postId ? updater(p) : p)));
+    setSavedPosts(prev => prev.map(p => (p.id === postId ? updater(p) : p)));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      musicAudioRef.current?.pause();
+      musicAudioRef.current = null;
+    };
+  }, []);
+
+  async function handleProfilePostReact(postId: string, reactionId: string, forceSet = false) {
+    // 0ms optimistic live reaction/like update inside Profile across Posts, Likes, and Saved!
+    patchAllPostLists(postId, p => {
+      const curRx = { ...(p.reactions || {}) };
+      const prevMine = p.myReaction || null;
+      if (forceSet && prevMine === reactionId) return p;
+      let nextMine: string | null = reactionId;
+      let delta = 0;
+      if (prevMine === reactionId && !forceSet) {
+        if (curRx[reactionId]) curRx[reactionId] = Math.max(0, curRx[reactionId] - 1);
+        nextMine = null;
+        delta = -1;
+      } else {
+        if (prevMine && curRx[prevMine]) curRx[prevMine] = Math.max(0, curRx[prevMine] - 1);
+        else delta = 1;
+        curRx[reactionId] = (curRx[reactionId] || 0) + 1;
+      }
+      return {
+        ...p,
+        reactions: curRx,
+        myReaction: nextMine,
+        score: Math.max(0, (p.score || 0) + delta),
+        likesCount: Math.max(0, (p.likesCount || 0) + delta),
+        likedByMe: Boolean(nextMine),
+      };
+    });
     try {
       const res = await apiPost<{
         ok: boolean;
@@ -279,21 +294,16 @@ export function ProfileView({
       }>(`/api/posts/${postId}/react`, {
         userId: currentUser.id,
         reaction: reactionId,
+        forceSet,
       });
-      setPosts(prev =>
-        prev.map(p =>
-          p.id === postId
-            ? {
-                ...p,
-                score: res.score,
-                likesCount: res.score,
-                reactions: res.reactions,
-                myReaction: res.myReaction,
-                likedByMe: Boolean(res.myReaction),
-              }
-            : p
-        )
-      );
+      patchAllPostLists(postId, p => ({
+        ...p,
+        score: res.score,
+        likesCount: res.score,
+        reactions: res.reactions,
+        myReaction: res.myReaction,
+        likedByMe: Boolean(res.myReaction),
+      }));
     } catch {
       loadProfile();
     }
@@ -363,30 +373,157 @@ export function ProfileView({
     }
   }
 
-  async function saveEditedPost(postId: string) {
-    if (!editingPostText.trim()) return;
+  async function handleSavePostEdit(postId: string, content: string) {
+    const clean = content.trim();
+    if (!clean) return;
     await api(`/api/posts/${postId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ userId: currentUser.id, content: editingPostText.trim() }),
+      body: JSON.stringify({ userId: currentUser.id, content: clean }),
     });
-    setEditingPostId(null);
-    setEditingPostText('');
-    await loadProfile();
+    patchAllPostLists(postId, p => ({ ...p, content: clean, isEdited: true }));
   }
 
   async function deletePost(postId: string) {
-    await api(`/api/posts/${postId}?userId=${currentUser.id}`, { method: 'DELETE' });
+    await api(`/api/posts/${postId}?userId=${encodeURIComponent(currentUser.id)}`, { method: 'DELETE' });
     setPosts(prev => prev.filter(p => p.id !== postId));
+    setLikedPosts(prev => prev.filter(p => p.id !== postId));
+    setSavedPosts(prev => prev.filter(p => p.id !== postId));
   }
 
   async function undoRepost(postId: string) {
     await apiPost(`/api/posts/${postId}/repost`, { userId: currentUser.id });
     setPosts(prev => prev.filter(p => !(p.id === postId && p.repostedBy?.userId === currentUser.id)));
+    await loadProfile();
   }
 
-  async function unsavePost(postId: string) {
-    await apiPost(`/api/posts/${postId}/save`, { userId: currentUser.id });
-    setSavedPosts(prev => prev.filter(p => p.id !== postId));
+  async function handleRepost(postId: string) {
+    try {
+      const res = await apiPost<{ ok: boolean; reposted: boolean; sharesCount: number }>(
+        `/api/posts/${postId}/repost`,
+        { userId: currentUser.id }
+      );
+      patchAllPostLists(postId, p => ({ ...p, repostedByMe: res.reposted, sharesCount: res.sharesCount }));
+      await loadProfile();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleToggleSavePost(postId: string) {
+    patchAllPostLists(postId, p => ({ ...p, savedByMe: !p.savedByMe }));
+    try {
+      const res = await apiPost<{ ok: boolean; saved: boolean }>(`/api/posts/${postId}/save`, { userId: currentUser.id });
+      patchAllPostLists(postId, p => ({ ...p, savedByMe: res.saved }));
+      if (!res.saved) {
+        setSavedPosts(prev => prev.filter(p => p.id !== postId));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handlePollVote(postId: string, optionId: string) {
+    try {
+      const res = await apiPost<{ ok: boolean; poll: PostPoll }>(`/api/posts/${postId}/poll-vote`, {
+        userId: currentUser.id,
+        optionId,
+      });
+      patchAllPostLists(postId, p => ({ ...p, poll: res.poll }));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleToggleFollowAuthor(authorId: string) {
+    if (profileUser && authorId === profileUser.id) {
+      await toggleFollow();
+      return;
+    }
+    const prevState = Boolean(followingAuthorMap[authorId]);
+    setFollowingAuthorMap(prev => ({ ...prev, [authorId]: !prevState }));
+    try {
+      const res = await apiPost<{ ok: boolean; following: boolean }>(
+        `/api/users/${encodeURIComponent(authorId)}/follow`,
+        { followerId: currentUser.id }
+      );
+      setFollowingAuthorMap(prev => ({ ...prev, [authorId]: Boolean(res.following) }));
+    } catch {
+      setFollowingAuthorMap(prev => ({ ...prev, [authorId]: prevState }));
+    }
+  }
+
+  function handleTogglePostMusic(postId: string, musicUrl: string) {
+    if (playingPostMusicId === postId) {
+      musicAudioRef.current?.pause();
+      musicAudioRef.current = null;
+      setPlayingPostMusicId(null);
+      return;
+    }
+    musicAudioRef.current?.pause();
+    const audio = new Audio(musicUrl);
+    audio.loop = true;
+    audio.onended = () => setPlayingPostMusicId(null);
+    audio.onerror = () => setPlayingPostMusicId(null);
+    musicAudioRef.current = audio;
+    setPlayingPostMusicId(postId);
+    void audio.play().catch(() => setPlayingPostMusicId(null));
+  }
+
+  function handleSharePost(post: SocialPost) {
+    if (!onShare) return;
+    onShare(
+      buildPostSharePayload(post, nextCount => {
+        patchAllPostLists(post.id, p => ({ ...p, sharesCount: nextCount }));
+      })
+    );
+  }
+
+  function renderUnifiedPostCard(
+    post: SocialPost,
+    opts?: { keyPrefix?: string; pinnedLabel?: string | null; extraMenuItems?: ActionMenuExtraItem[] }
+  ) {
+    const key = `${opts?.keyPrefix || 'post'}_${post.id}`;
+    const followingAuthor =
+      profileUser && post.userId === profileUser.id
+        ? isFollowing
+        : Boolean(followingAuthorMap[post.userId]);
+    return (
+      <div
+        key={key}
+        onClick={() => onOpenPostComments?.(post.id)}
+        className="cursor-pointer hover:bg-white/[0.015] transition-colors"
+      >
+        <SocialPostCard
+          post={post}
+          currentUserId={currentUser.id}
+          lang={lang}
+          isFollowingAuthor={followingAuthor}
+          isMusicPlaying={playingPostMusicId === post.id}
+          isSensitiveRevealed={Boolean(revealedSensitivePosts[post.id])}
+          pinnedLabel={opts?.pinnedLabel || null}
+          extraMenuItems={opts?.extraMenuItems}
+          onRevealSensitive={pid => setRevealedSensitivePosts(prev => ({ ...prev, [pid]: true }))}
+          onToggleFollow={aid => void handleToggleFollowAuthor(aid)}
+          onToggleSave={pid => void handleToggleSavePost(pid)}
+          onReact={(pid, rxId, forceSet) => void handleProfilePostReact(pid, rxId, forceSet)}
+          onPollVote={(pid, oid) => void handlePollVote(pid, oid)}
+          onSaveEdit={(pid, txt) => handleSavePostEdit(pid, txt)}
+          onDelete={pid => void deletePost(pid)}
+          onOpenDetail={pid => onOpenPostComments?.(pid)}
+          onOpenQuote={p => setQuotePost(p)}
+          onOpenReactors={p => setReactorsPost(p)}
+          onOpenAudioHub={p => setAudioHubPost(p)}
+          onToggleMusic={handleTogglePostMusic}
+          onOpenLightbox={setLightbox}
+          onSharePost={handleSharePost}
+          onOpenProfile={onOpenProfile}
+          onOpenProfileByUsername={onOpenProfileByUsername}
+          onSelectHashtag={tag => {
+            if (tag) onOpenHashtag?.(tag);
+          }}
+        />
+      </div>
+    );
   }
 
   function openVideoEditor(v: ShortVideoItem) {
@@ -642,14 +779,16 @@ export function ProfileView({
                     <span>{isFollowing ? (lang === 'ar' ? 'متابَع' : 'Following') : lang === 'ar' ? 'متابعة' : 'Follow'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onMessageUser(profileUser.id)}
-                    className="h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>{lang === 'ar' ? 'مراسلة' : 'Message'}</span>
-                  </button>
+                  {!profileUser.isAiAccount && (
+                    <button
+                      type="button"
+                      onClick={() => onMessageUser(profileUser.id)}
+                      className="h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-[#25F4EE] flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>{lang === 'ar' ? 'مراسلة' : 'Message'}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -852,261 +991,37 @@ export function ProfileView({
               posts.map(post => {
                 const isRepostItem = Boolean(post.repostedBy);
                 const isOwnOriginal = post.userId === currentUser.id;
-                const isPinnedPost = Boolean(profileUser.pinnedPostId && profileUser.pinnedPostId === post.id && !isRepostItem);
-                return (
-                <article
-                  key={`${post.id}_${isRepostItem ? 'rp' : 'orig'}`}
-                  className="py-5 space-y-3"
-                >
-                  {/* Pinned Post Attribution */}
-                  {isPinnedPost && (
-                    <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#25F4EE]">
-                      <Pin className="w-3.5 h-3.5" />
-                      <span>{lang === 'en' ? 'Pinned Post' : 'منشور مثبّت'}</span>
-                    </div>
-                  )}
-
-                  {/* X-Style Repost Header */}
-                  {isRepostItem && post.repostedBy && (
-                    <div className="flex items-center justify-between gap-2 text-[11.5px] font-medium text-[#8E8E93]">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Repeat2 className="w-3.5 h-3.5 text-[#34D399]" />
-                        <span>
-                          {post.repostedBy.userId === currentUser.id
-                            ? lang === 'en'
-                              ? 'You reposted'
-                              : 'أعدت النشر'
-                            : lang === 'en'
-                              ? `${post.repostedBy.displayName} reposted`
-                              : `أعاد ${post.repostedBy.displayName} النشر`}
-                        </span>
-                      </div>
-                      {isMe && post.repostedBy.userId === currentUser.id && (
-                        <button
-                          type="button"
-                          onClick={() => undoRepost(post.id)}
-                          className="text-[11px] text-[#8E8E93] hover:text-[#FB7185] cursor-pointer transition-colors"
-                        >
-                          {lang === 'en' ? 'Undo repost' : 'إلغاء إعادة النشر'}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenProfile(post.userId)}
-                      className="flex items-center gap-2 text-xs text-[#7A7A85] cursor-pointer group"
-                    >
-                      {post.userId !== profileUser.id && (
-                        <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={24} />
-                      )}
-                      <span className="font-semibold text-white group-hover:underline">{post.displayName}</span>
-                      {post.verified && <VerifiedIcon />}
-                      <span>· {formatRelativeTime(post.createdAt, lang)}</span>
-                      {post.isEdited && (
-                        <span className="text-[10.5px] text-[#FBBF24]/80">
-                          {lang === 'en' ? '(edited)' : '(معدّل)'}
-                        </span>
-                      )}
-                    </button>
-
-                    {isMe && isOwnOriginal && !isRepostItem && (
-                      <ActionMenuOrb
-                        editLabel={lang === 'en' ? 'Edit post' : 'تعديل المنشور'}
-                        removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
-                        extraItems={[
-                          {
-                            id: 'pin_post',
-                            label: isPinnedPost
-                              ? lang === 'en'
-                                ? 'Unpin from profile'
-                                : 'إلغاء التثبيت'
-                              : lang === 'en'
-                                ? 'Pin to top of profile'
-                                : 'تثبيت في أعلى الملف',
-                            icon: <Pin className="w-4 h-4 text-[#25F4EE]" />,
-                            onClick: () => togglePinPost(post.id),
-                          },
-                        ]}
-                        onEdit={() => {
-                          setEditingPostId(post.id);
-                          setEditingPostText(post.content);
-                        }}
-                        onRemove={() => deletePost(post.id)}
-                      />
-                    )}
-                  </div>
-
-                  {editingPostId === post.id ? (
-                    <div className="space-y-2">
-                      <textarea
-                        rows={3}
-                        value={editingPostText}
-                        onChange={e => setEditingPostText(e.target.value)}
-                        className="w-full rounded-2xl bg-[#131318] border border-white/[0.14] p-3 text-sm text-white outline-none resize-none"
-                      />
-                      <div className="flex items-center gap-2 justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setEditingPostId(null)}
-                          className="px-3 py-1.5 rounded-full bg-white/[0.07] text-xs text-[#A1A1AA] hover:text-white cursor-pointer"
-                        >
-                          {t(lang, 'cancel')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => saveEditedPost(post.id)}
-                          className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{t(lang, 'save')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    post.content && (
-                      <div className="text-[14.5px] text-[#F2F2F5] leading-relaxed">
-                        <RichMessageText
-                          text={post.content}
-                          maxChars={240}
-                          lang={lang}
-                          onMentionClick={onOpenProfileByUsername}
-                          onHashtagClick={onOpenHashtag}
-                        />
-                      </div>
-                    )
-                  )}
-
-                  {post.musicUrl && post.mediaUrls.length === 0 && (
-                    <div className="mt-2 max-w-[340px]">
-                      <SmartVoicePill
-                        url={post.musicUrl}
-                        transcript={post.musicTranscript}
-                        title={post.musicTitle || (lang === 'en' ? 'Attached Audio' : 'مقطع صوتي')}
-                      />
-                    </div>
-                  )}
-
-                  {post.mediaUrls.length > 0 && (
-                    <div className="relative rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
-                      <MediaCollageGrid
-                        urls={post.mediaUrls}
-                        onSelect={() => onOpenPostComments?.(post.id)}
-                      />
-                      {post.isSensitive && !revealedSensitivePosts[post.id] && (
-                        <SensitiveMediaShield
-                          revealed={false}
-                          onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  {/* Embedded Recursive Multi-Level Quoted Post Card */}
-                  {post.quotedPost && (() => {
-                    const renderProfileQuoted = (qp: NonNullable<typeof post.quotedPost>, depth = 0): React.ReactNode => {
-                      if (!qp || depth > 2) return null;
-                      const qMedia = qp.mediaUrls && qp.mediaUrls.length > 0 ? qp.mediaUrls : qp.mediaUrl ? [qp.mediaUrl] : [];
-                      return (
-                        <div
-                          onClick={e => {
-                            e.stopPropagation();
-                            onOpenProfile(qp.userId);
-                          }}
-                          className={`rounded-2xl border border-[#94B3D6]/[0.14] hover:border-[#94B3D6]/[0.28] p-3 space-y-2 cursor-pointer transition-colors ${
-                            depth === 0 ? 'mt-2 bg-[#101925]' : 'mt-1.5 bg-[#0C121B]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 text-xs min-w-0">
-                            <UserAvatar initials={qp.avatarInitials} avatarUrl={qp.avatarUrl} size={20} />
-                            <span className="font-semibold text-white truncate">{qp.displayName}</span>
-                            {qp.verified && <VerifiedIcon />}
-                            <span className="text-[#697C93]">·</span>
-                            <span className="text-[10.5px] text-[#8DA2BC] shrink-0">{formatRelativeTime(qp.createdAt, lang)}</span>
-                          </div>
-                          {qp.content && (
-                            <p className="text-xs text-[#D7E3F0] leading-relaxed line-clamp-3">{qp.content}</p>
-                          )}
-                          {qp.musicUrl && qMedia.length === 0 && (
-                            <div onClick={e => e.stopPropagation()} className="max-w-[300px]">
-                              <SmartVoicePill url={qp.musicUrl} title={qp.musicTitle || 'مقطع صوتي'} compact />
-                            </div>
-                          )}
-                          {qMedia.length > 0 && (
-                            <div className="rounded-xl overflow-hidden border border-white/[0.08]">
-                              <MediaCollageGrid urls={qMedia} onSelect={() => {}} />
-                            </div>
-                          )}
-                          {qp.quotedPost && renderProfileQuoted(qp.quotedPost, depth + 1)}
-                        </div>
-                      );
-                    };
-                    return renderProfileQuoted(post.quotedPost, 0);
-                  })()}
-
-                  {/* Live Profile Post Engagement Bar — Open Borderless, Enlarged Crisp Icons! */}
-                  <div className="pt-1 flex items-center justify-between gap-3 text-[#A6A7B2]">
-                    <div className="flex items-center gap-5 sm:gap-6 flex-wrap">
-                      <FacebookReactionButton
-                        reactions={post.reactions}
-                        myReaction={post.myReaction}
-                        totalCount={post.score || post.likesCount || 0}
-                        onReact={rxId => handleProfilePostReact(post.id, rxId)}
-                        lang={lang}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenPostComments?.(post.id)}
-                        className="flex items-center gap-2 text-[13px] font-medium text-[#A6A7B2] hover:text-white transition-colors cursor-pointer py-1"
-                      >
-                        <MessageCircle className="w-5 h-5" strokeWidth={1.85} />
-                        <span className="font-mono-num">{compactNum(post.commentsCount || 0)}</span>
-                      </button>
-
-                      <span className="flex items-center gap-1.5 text-[13px] text-[#A6A7B2]">
-                        <Repeat2 className="w-5 h-5" strokeWidth={1.8} />
-                        <span className="font-mono-num">{compactNum(post.sharesCount || 0)}</span>
-                      </span>
-                    </div>
-
-                    {onShare && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const rawTxt = (post.content || '').replace(/\s+/g, ' ').trim();
-                          const headline = rawTxt
-                            ? rawTxt.length > 64
-                              ? `${rawTxt.slice(0, 61)}...`
-                              : rawTxt
-                            : post.musicTitle
-                              ? `مقطع صوتي: ${post.musicTitle}`
-                              : `منشور بقلم ${post.displayName}`;
-                          const firstPhoto =
-                            post.mediaUrls.find(u => !/\.(mp4|webm|mov|m4v)(\?|$)/i.test(u)) || null;
-                          onShare({
-                            kind: 'post',
-                            targetId: post.id,
-                            title: headline,
-                            subtitle: post.displayName,
-                            snippet: `${rawTxt || 'منشور مشارَك على منصة LM'}\n👍 ${post.score} · 💬 ${post.commentsCount}`,
-                            imageUrl: firstPhoto,
-                            avatarUrl: post.avatarUrl,
-                            avatarInitials: post.avatarInitials,
-                            path: `/post/${post.id}`,
-                          });
-                        }}
-                        title={lang === 'en' ? 'Share' : 'مشاركة'}
-                        className="w-9 h-9 rounded-full text-[#A6A7B2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                      >
-                        <Share2 className="w-5 h-5" strokeWidth={1.85} />
-                      </button>
-                    )}
-                  </div>
-                </article>
+                const isPinnedPost = Boolean(
+                  profileUser.pinnedPostId && profileUser.pinnedPostId === post.id && !isRepostItem
                 );
+                const extraMenuItems: ActionMenuExtraItem[] = [];
+                if (isMe && isOwnOriginal && !isRepostItem) {
+                  extraMenuItems.push({
+                    id: 'pin_post',
+                    label: isPinnedPost
+                      ? lang === 'en'
+                        ? 'Unpin from profile'
+                        : 'إلغاء التثبيت'
+                      : lang === 'en'
+                        ? 'Pin to top of profile'
+                        : 'تثبيت في أعلى الملف',
+                    icon: <Pin className="w-4 h-4 text-[#25F4EE]" />,
+                    onClick: () => void togglePinPost(post.id),
+                  });
+                }
+                if (isMe && isRepostItem && post.repostedBy?.userId === currentUser.id) {
+                  extraMenuItems.push({
+                    id: 'undo_repost',
+                    label: lang === 'en' ? 'Undo repost' : 'إلغاء إعادة النشر',
+                    icon: <Repeat2 className="w-4 h-4 text-[#34D399]" />,
+                    onClick: () => void undoRepost(post.id),
+                  });
+                }
+                return renderUnifiedPostCard(post, {
+                  keyPrefix: isRepostItem ? 'rp' : 'orig',
+                  pinnedLabel: isPinnedPost ? (lang === 'en' ? 'Pinned Post' : 'منشور مثبّت') : null,
+                  extraMenuItems: extraMenuItems.length > 0 ? extraMenuItems : undefined,
+                });
               })
             )}
           </div>
@@ -1192,36 +1107,7 @@ export function ProfileView({
                 {lang === 'en' ? 'No liked posts yet' : 'لا توجد منشورات معجَب بها بعد'}
               </div>
             ) : (
-              likedPosts.map(post => (
-                <article
-                  key={`liked_${post.id}`}
-                  onClick={() => onOpenPostComments?.(post.id)}
-                  className="py-4 space-y-2.5 cursor-pointer hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="flex items-center gap-2 text-xs">
-                    <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={28} />
-                    <span className="font-semibold text-white">{post.displayName}</span>
-                    {post.verified && <VerifiedIcon />}
-                    <span className="text-[#8E8E93] font-mono-num">{formatRelativeTime(post.createdAt, lang)}</span>
-                  </div>
-                  {post.content && (
-                    <div className="text-[14px] text-[#E4E4E7] leading-relaxed line-clamp-4">
-                      <RichMessageText text={post.content} lang={lang} />
-                    </div>
-                  )}
-                  {post.mediaUrls.length > 0 && (
-                    <div className="relative rounded-2xl overflow-hidden">
-                      <MediaCollageGrid urls={post.mediaUrls} onSelect={() => onOpenPostComments?.(post.id)} />
-                      {post.isSensitive && !revealedSensitivePosts[post.id] && (
-                        <SensitiveMediaShield
-                          revealed={false}
-                          onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
-                        />
-                      )}
-                    </div>
-                  )}
-                </article>
-              ))
+              likedPosts.map(post => renderUnifiedPostCard(post, { keyPrefix: 'liked' }))
             )}
           </div>
         ) : (
@@ -1256,71 +1142,7 @@ export function ProfileView({
                   <div className="space-y-1">
                     <div className="text-[11px] font-semibold text-[#A1A1AA]">المنشورات المحفوظة</div>
                     <div className="divide-y divide-white/[0.07]">
-                      {savedPosts.map(post => (
-                        <article key={post.id} className="py-4 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenProfile(post.userId)}
-                              className="flex items-center gap-2 text-start cursor-pointer group"
-                            >
-                              <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={30} />
-                              <div>
-                                <div className="text-xs font-semibold text-white group-hover:underline flex items-center gap-1">
-                                  <span>{post.displayName}</span>
-                                  {post.verified && <VerifiedIcon />}
-                                </div>
-                                <div className="text-[10.5px] text-[#7A7A85]">{formatRelativeTime(post.createdAt, lang)}</div>
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => unsavePost(post.id)}
-                              title="إزالة من المحفوظات"
-                              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[#FACC15] flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Bookmark className="w-4 h-4 fill-current" />
-                            </button>
-                          </div>
-
-                          {post.content && (
-                            <div className="text-[14px] text-[#F2F2F5] leading-relaxed">
-                              <RichMessageText
-                                text={post.content}
-                                onMentionClick={onOpenProfileByUsername}
-                                onHashtagClick={onOpenHashtag}
-                              />
-                            </div>
-                          )}
-
-                          {post.mediaUrls.length > 0 && (
-                            <div className="relative rounded-[16px] overflow-hidden border border-[#94B3D6]/[0.12]">
-                              <MediaCollageGrid
-                                urls={post.mediaUrls}
-                                onSelect={() => onOpenPostComments?.(post.id)}
-                              />
-                              {post.isSensitive && !revealedSensitivePosts[post.id] && (
-                                <SensitiveMediaShield
-                                  revealed={false}
-                                  onReveal={() => setRevealedSensitivePosts(prev => ({ ...prev, [post.id]: true }))}
-                                />
-                              )}
-                            </div>
-                          )}
-
-                          <div className="pt-2 border-t border-[#94B3D6]/[0.1] flex items-center gap-4 text-xs text-[#96A7BC]">
-                            <button
-                              type="button"
-                              onClick={() => onOpenPostComments?.(post.id)}
-                              className="flex items-center gap-1.5 hover:text-white cursor-pointer transition-colors"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span className="font-mono-num">{compactNum(post.commentsCount || 0)}</span>
-                              <span>{lang === 'en' ? 'Open post & comments' : 'عرض المنشور والتعليقات'}</span>
-                            </button>
-                          </div>
-                        </article>
-                      ))}
+                      {savedPosts.map(post => renderUnifiedPostCard(post, { keyPrefix: 'saved' }))}
                     </div>
                   </div>
                 )}
@@ -1636,6 +1458,46 @@ export function ProfileView({
           </motion.div>
         )}
       </AnimatePresence>
+      <SocialAudioHubPortal
+        audioHubPost={audioHubPost}
+        posts={posts}
+        lang={lang}
+        onClose={() => setAudioHubPost(null)}
+        onOpenProfile={onOpenProfile}
+        onOpenVideosWithAudio={onOpenVideos}
+        onUseAudioInPost={() => {
+          if (audioHubPost) onOpenPostComments?.(audioHubPost.id);
+        }}
+        onOpenPostDetail={pid => onOpenPostComments?.(pid)}
+      />
+
+      <SocialLightboxModal
+        lightbox={lightbox}
+        lang={lang}
+        onClose={() => setLightbox(null)}
+        onIndexChange={idx => setLightbox(cur => (cur ? { ...cur, index: idx } : null))}
+        onUsePhoto={() => {
+          setLightbox(null);
+        }}
+      />
+
+      <SocialQuoteComposerModal
+        post={quotePost}
+        user={currentUser}
+        lang={lang}
+        onClose={() => setQuotePost(null)}
+        onRepost={handleRepost}
+        onUploadError={() => {}}
+        onQuotePublished={loadProfile}
+      />
+
+      <SocialReactorsSheet
+        post={reactorsPost}
+        lang={lang}
+        onClose={() => setReactorsPost(null)}
+        onOpenProfile={onOpenProfile}
+      />
+
       {qrOpen && (
         <React.Suspense fallback={null}>
           <ProfileQrModal open={qrOpen} user={profileUser} lang={lang} onClose={() => setQrOpen(false)} />

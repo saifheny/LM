@@ -33,6 +33,7 @@ import {
   getReportCountsMap,
   getUserOrNull,
   isUserBlockedBy,
+  loadFeedPreviewCommentsMap,
   loadQuotedPostMap,
 } from '../services/common.ts';
 
@@ -521,8 +522,9 @@ export function createAuthUsersRouter(): Router {
 
     const profileQuotedMap = loadQuotedPostMap(postRows.map(r => String(r.quoted_post_id || '')));
 
-    // Load real live reactions, viewer's reaction, saves & poll votes for profile posts!
+    // Load real live reactions, viewer's reaction, saves, poll votes & preview comments for profile posts!
     const profilePostIds = Array.from(new Set(postRows.map(r => String(r.id))));
+    const profilePreviewMap = loadFeedPreviewCommentsMap(profilePostIds, viewerId);
     const profileReactionsMap = new Map<string, Record<string, number>>();
     const profileMyReactionMap = new Map<string, string>();
     const profileSavedSet = new Set<string>();
@@ -590,6 +592,8 @@ export function createAuthUsersRouter(): Router {
         musicUrl: r.music_url ? String(r.music_url) : null,
         musicTitle: r.music_title ? String(r.music_title) : null,
         musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+        stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+        stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
         location: r.location || 'القاهرة',
         poll,
         score: Math.max(baseScore, rxTotal),
@@ -606,6 +610,7 @@ export function createAuthUsersRouter(): Router {
           ? { userId: user.id, displayName: user.displayName, username: user.username }
           : null,
         quotedPost: quotedId ? profileQuotedMap.get(quotedId) || null : null,
+        previewComments: profilePreviewMap.get(pid) || [],
         isEdited: Boolean(r.is_edited),
         isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
         createdAt: r.created_at,
@@ -758,6 +763,8 @@ export function createAuthUsersRouter(): Router {
         musicUrl: r.music_url ? String(r.music_url) : null,
         musicTitle: r.music_title ? String(r.music_title) : null,
         musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+        stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+        stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
         location: r.location || 'القاهرة',
         poll: null,
         score: Number(r.score ?? r.likes_count ?? 0),
@@ -769,6 +776,7 @@ export function createAuthUsersRouter(): Router {
         sharesCount: Number(r.shares_count || 0),
         likedByMe: true,
         savedByMe: false,
+        previewComments: [],
         isEdited: Boolean(r.is_edited),
         isSensitive: Boolean(Number(r.auto_sensitive || 0) === 1),
         createdAt: r.created_at,

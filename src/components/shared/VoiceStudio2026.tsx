@@ -811,3 +811,100 @@ export function LiveVoiceRecorder({
     </div>
   );
 }
+
+/**
+ * Compact inline voice-comment player for Feed preview comments (shows playable audio + waveform directly, never transcript text).
+ */
+export function PreviewCommentVoiceButton({
+  url,
+  durationSec = 6,
+  isAi = false,
+}: {
+  url: string;
+  durationSec?: number;
+  isAi?: boolean;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const [curSec, setCurSec] = useState(0);
+  const [durSec, setDurSec] = useState(durationSec > 0 ? durationSec : 6);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    setPlaying(false);
+    setCurSec(0);
+    setDurSec(durationSec > 0 ? durationSec : 6);
+  }, [url, durationSec]);
+
+  function togglePlay(e: React.MouseEvent) {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      if (audio.error) audio.load();
+      void audio.play().catch(() => setPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }
+
+  const ratio = durSec > 0 ? Math.min(1, curSec / durSec) : 0;
+  const miniBars = [38, 65, 50, 88, 72, 42, 92, 60, 48, 78, 56, 36];
+
+  return (
+    <div
+      dir="ltr"
+      onClick={e => e.stopPropagation()}
+      className={`mt-1 inline-flex items-center gap-2 rounded-full px-2.5 py-1 border max-w-[235px] ${
+        isAi ? 'bg-[#7C5CFF]/12 border-[#7C5CFF]/30' : 'bg-white/[0.06] border-white/[0.09]'
+      }`}
+    >
+      <audio
+        ref={audioRef}
+        src={url}
+        preload="metadata"
+        onPlaying={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setCurSec(0);
+        }}
+        onError={() => setPlaying(false)}
+        onLoadedMetadata={e => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setDurSec(d);
+        }}
+        onTimeUpdate={e => {
+          setCurSec(e.currentTarget.currentTime);
+        }}
+        className="hidden"
+      />
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={playing ? 'إيقاف الصوت' : 'تشغيل الصوت'}
+        className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+          playing ? 'bg-[#25F4EE] text-black' : 'bg-white text-black hover:scale-105'
+        }`}
+      >
+        {playing ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ms-0.5" />}
+      </button>
+      <div className="flex items-center gap-[2px] h-4 flex-1 min-w-[68px]">
+        {miniBars.map((h, i) => {
+          const active = (i + 1) / miniBars.length <= ratio;
+          return (
+            <span
+              key={i}
+              style={{ height: `${h}%` }}
+              className={`w-[2.5px] rounded-full transition-colors ${
+                active || playing ? 'bg-[#25F4EE]' : 'bg-white/30'
+              }`}
+            />
+          );
+        })}
+      </div>
+      <span className="text-[10px] font-mono-num text-[#D4D4D8] shrink-0">
+        {fmtAudioSec(playing || curSec > 0 ? curSec : durSec)}
+      </span>
+    </div>
+  );
+}

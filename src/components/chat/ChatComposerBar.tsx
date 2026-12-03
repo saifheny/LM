@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CornerUpLeft, Eye, Lock, Mic, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
+import { Check, CornerUpLeft, Eye, Lock, Mic, Pencil, Sparkles, Sticker, UserPlus, X } from 'lucide-react';
 import type { ChatMessageItem, ConversationItem, Lang } from '../../types';
 import { ChromeArrowButton, ObsidianComposerPill } from '../shared/HardwareUI';
 import { LiveVoiceRecorder } from '../shared/VoiceStudio2026';
 import { NavAiIcon, TelegramVideoNoteIcon } from '../shared/Icons2026Pro';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
+import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { apiPost, apiUploadFile } from '../../lib/api';
 
@@ -28,6 +29,7 @@ interface ChatComposerBarProps {
   onClearContextBar: () => void;
   onSendText: (content: string) => Promise<void>;
   onSendVoice: (file: File, durationSec: number, liveTranscript?: string | null) => Promise<void>;
+  onSendSticker: (sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) => Promise<void>;
   onAttachFiles: (files: File[], caption: string, clearDraft: () => void) => Promise<void>;
   onJoinOrSubscribe: (convId: string, isChannel: boolean) => void;
   onReloadMessages: (convId: string) => Promise<void>;
@@ -58,6 +60,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
   onClearContextBar,
   onSendText,
   onSendVoice,
+  onSendSticker,
   onAttachFiles,
   onJoinOrSubscribe,
   onReloadMessages,
@@ -77,6 +80,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
   const [mediaBtnMode, setMediaBtnMode] = useState<'voice' | 'video'>('voice');
   const [showQuickRecordHint, setShowQuickRecordHint] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
+  const [stickerOpen, setStickerOpen] = useState(false);
   const [recordingVideoNote, setRecordingVideoNote] = useState(false);
   const [videoNoteError, setVideoNoteError] = useState<string | null>(null);
   const [videoNoteSec, setVideoNoteSec] = useState(0);
@@ -596,18 +600,28 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
                         }
                         extraEnd={
                           !editingMsg ? (
-                            <button
-                              type="button"
-                              onClick={onToggleInvokeAiMode}
-                              title={invokeAiMode ? 'إيقاف استدعاء AI' : 'تفعيل استدعاء الذكاء الاصطناعي'}
-                              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                                invokeAiMode
-                                  ? 'bg-white/[0.15] text-white border border-white/25'
-                                  : 'text-[#7A7A85] hover:text-white'
-                              }`}
-                            >
-                              <NavAiIcon active={invokeAiMode} className="w-[18px] h-[18px]" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setStickerOpen(true)}
+                                title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
+                                className="w-8 h-8 rounded-full flex items-center justify-center text-[#7A7A85] hover:text-[#25F4EE] transition-colors cursor-pointer shrink-0"
+                              >
+                                <Sticker className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={onToggleInvokeAiMode}
+                                title={invokeAiMode ? 'إيقاف استدعاء AI' : 'تفعيل استدعاء الذكاء الاصطناعي'}
+                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                                  invokeAiMode
+                                    ? 'bg-white/[0.15] text-white border border-white/25'
+                                    : 'text-[#7A7A85] hover:text-white'
+                                }`}
+                              >
+                                <NavAiIcon active={invokeAiMode} className="w-[18px] h-[18px]" />
+                              </button>
+                            </div>
                           ) : undefined
                         }
                         customAction={
@@ -665,6 +679,15 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
           </div>
         </div>
       )}
+      <StickerPickerSheet
+        open={stickerOpen}
+        userId={currentUserId}
+        lang={lang}
+        onClose={() => setStickerOpen(false)}
+        onSelectSticker={sticker => {
+          void onSendSticker(sticker);
+        }}
+      />
     </>
   );
 });

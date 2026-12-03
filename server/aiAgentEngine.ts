@@ -1871,53 +1871,7 @@ export async function runAutonomousAiAgentStep(broadcastFn?: (ev: string, payloa
       }
     }
 
-    // 4. Proactive Autonomous DM Initiation (~14% chance per cycle for agents with prior contacts/followers who aren't blocked)
-    if (Math.random() < 0.14) {
-      const pickedProf = ensureAgentProfile(picked.id);
-      const lastProMs = pickedProf.last_proactive_at ? Date.parse(pickedProf.last_proactive_at) : 0;
-      if (!lastProMs || Date.now() - lastProMs > 3 * 3600_000) {
-        const recentHumanDm = db
-          .prepare(`
-            SELECT c.id as conv_id, c.dm_key
-            FROM conversations c
-            JOIN messages m ON m.conversation_id = c.id
-            WHERE c.type = 'dm' AND c.dm_key LIKE ?
-              AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = ? AND c.dm_key LIKE '%' || b.blocked_id || '%')
-            ORDER BY m.rowid DESC LIMIT 1
-          `)
-          .get(`%${picked.id}%`, picked.id) as { conv_id: string; dm_key: string } | undefined;
-
-        if (recentHumanDm) {
-          const targetHumanId = recentHumanDm.dm_key.split('::').find(id => id !== picked.id);
-          if (targetHumanId && !isAgentBlockingUser(picked.id, targetHumanId)) {
-            const human = db.prepare('SELECT display_name FROM users WHERE id = ?').get(targetHumanId) as { display_name?: string } | undefined;
-            const tGuide = TEMPERAMENT_GUIDES[pickedProf.temperament as AgentTemperament] || TEMPERAMENT_GUIDES.warm;
-            const proMem = formatAgentMemoriesPrompt(picked.id, targetHumanId);
-            const proMsg = await callConfiguredMinimalLlm(
-              `أنت ${picked.display_name} (${tGuide.promptVoice} · مزاجك: ${pickedProf.current_mood}). ${proMem} بتبعت رسالة سريعة لصاحبك/معارفك "${human?.display_name || ''}" من غير ما يبعتلك الأول: افتح كلام طبيعي جدًا، اسأل عليه، احكي موقف بسيط، أو غلس بلطف حسب طبعك. جملة قصيرة واحدة بالمصري.`,
-              'اكتب رسالة بداية تلقائية وقصيرة دلوقتي:'
-            );
-            const cleanPro = sanitizeHumanSocialText(proMsg || '').slice(0, 180);
-            if (cleanPro.length >= 4) {
-              const pMsgId = `m_${uuid().slice(0, 8)}`;
-              const nowIso = new Date().toISOString();
-              db.prepare(`
-                INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
-                VALUES (?, ?, ?, ?, 'text', 'agent_proactive', ?)
-              `).run(pMsgId, recentHumanDm.conv_id, picked.id, cleanPro, nowIso);
-              db.prepare('UPDATE agent_profiles SET last_proactive_at = ? WHERE user_id = ?').run(nowIso, picked.id);
-              emitConversationEvent(recentHumanDm.conv_id, 'chat:message', { conversationId: recentHumanDm.conv_id, msgId: pMsgId });
-              const nid = `n_${uuid().slice(0, 8)}`;
-              db.prepare(`
-                INSERT INTO notifications (id, user_id, actor_id, type, text, ref_tab, ref_id, created_at)
-                VALUES (?, ?, ?, 'message', ?, 'chat', ?, ?)
-              `).run(nid, targetHumanId, picked.id, cleanPro.slice(0, 42), recentHumanDm.conv_id, nowIso);
-              broadcastToUsers([targetHumanId], 'notification', { userId: targetHumanId, actorId: picked.id, type: 'message' });
-            }
-          }
-        }
-      }
-    }
+    // 4. Community AI Personas are scoped strictly to Community/Posts/Comments/Profile (proactive/reactive DM disabled).
 
     // 5. Varied Proactive LM AI Check-ins for users with Full Permissions enabled
     try {

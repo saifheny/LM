@@ -10,14 +10,17 @@ import {
   ExternalLink,
   Flag,
   Heart,
+  Image as ImageIcon,
   Languages,
   MessageCircle,
   Mic,
   Music,
+  Pin,
   Plus,
   Repeat2,
   Share2,
   Sparkles,
+  Sticker,
   Volume2,
   VolumeX,
   X,
@@ -32,6 +35,14 @@ import { NavAiIcon, StylusEditIcon } from '../shared/Icons2026Pro';
 import { ActionMenuOrb, QuickRemovePill } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveCommentShield, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal } from '../shared/TranslateSheetModal';
+import { StickerAttachment } from '../shared/StickerAttachment';
+import { StickerPickerSheet } from '../shared/StickerPickerSheet';
+import {
+  CommentCreatorMetaBadges,
+  CommentImagePreviewChip,
+  CommentMediaAttachmentView,
+  uploadCommentImageFile,
+} from '../shared/RichCommentExtras';
 import {
   PostTranslateIconButton,
   PostTranslateSpoilerVeil,
@@ -156,6 +167,10 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   const [translateTargetComment, setTranslateTargetComment] = useState<{ id: string; content: string } | null>(null);
   const [revealedComments, setRevealedComments] = useState<Record<string, boolean>>({});
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
+  const [commentImageUrl, setCommentImageUrl] = useState<string | null>(null);
+  const [uploadingCommentImg, setUploadingCommentImg] = useState(false);
+  const [commentStickerOpen, setCommentStickerOpen] = useState(false);
+  const commentImgInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleClose = useCallback(() => {
     setRecordingPostId(null);
@@ -290,10 +305,11 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   async function sendTextComment(e: React.FormEvent, targetPostId: string) {
     e.preventDefault();
     const raw = (replyDrafts[targetPostId] || '').trim();
-    if (!raw || submittingCommentPost === targetPostId) return;
+    const pendingImg = commentImageUrl;
+    if ((!raw && !pendingImg) || submittingCommentPost === targetPostId) return;
 
     const cleaned = raw.replace(/^(\/ai|-ai|\/)\s*/i, '').trim() || raw;
-    if (countTags(cleaned) > 5) return;
+    if (cleaned && countTags(cleaned) > 5) return;
 
     const activeReply = replyParentByPost[targetPostId] || null;
     const existingList = commentsByPost[targetPostId] || [];
@@ -310,6 +326,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
     const typingSlotId = shouldInvokeAi ? rootParentId || tempId : null;
 
     setReplyDraft(targetPostId, '');
+    setCommentImageUrl(null);
     setReplyParentByPost(prev => ({ ...prev, [targetPostId]: null }));
     setReplyAiModeByPost(prev => ({ ...prev, [targetPostId]: false }));
     setSubmittingCommentPost(targetPostId);
@@ -335,6 +352,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
       audioUrl: null,
       audioDurationSec: 0,
       transcript: null,
+      imageUrl: pendingImg || null,
       likesCount: 0,
       likedByMe: false,
       createdAt: new Date().toISOString(),
@@ -364,6 +382,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
         userId: user.id,
         content: cleaned,
         parentId: activeReply?.id || null,
+        imageUrl: pendingImg || null,
         invokeAi: shouldInvokeAi,
       });
 
@@ -593,6 +612,112 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
     }
   }
 
+  async function handleCommentImagePick(file: File) {
+    if (!file.type.startsWith('image/')) return;
+    setUploadingCommentImg(true);
+    try {
+      const url = await uploadCommentImageFile(file);
+      setCommentImageUrl(url);
+    } catch (err) {
+      onUploadError(err);
+    } finally {
+      setUploadingCommentImg(false);
+    }
+  }
+
+  async function sendStickerComment(
+    targetPostId: string,
+    sticker: { imageUrl: string; audioUrl?: string | null; title?: string }
+  ) {
+    if (submittingCommentPost === targetPostId) return;
+    const activeReply = replyParentByPost[targetPostId] || null;
+    const existingList = commentsByPost[targetPostId] || [];
+    const existingReplyRow = activeReply ? existingList.find(x => x.id === activeReply.id) : null;
+    const rootParentId = existingReplyRow?.parentId || activeReply?.id || null;
+    const tempId = `tmp_stk_${Date.now()}`;
+
+    setReplyParentByPost(prev => ({ ...prev, [targetPostId]: null }));
+    const tempComment: PostCommentItem = {
+      id: tempId,
+      postId: targetPostId,
+      userId: user.id,
+      parentId: rootParentId,
+      displayName: user.displayName,
+      username: user.username,
+      avatarColor: user.avatarColor,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl,
+      verified: user.verified,
+      content: '',
+      audioUrl: null,
+      audioDurationSec: 0,
+      transcript: null,
+      stickerUrl: sticker.imageUrl,
+      stickerAudioUrl: sticker.audioUrl || null,
+      likesCount: 0,
+      likedByMe: false,
+      createdAt: new Date().toISOString(),
+    };
+    setCommentsByPost(prev => ({
+      ...prev,
+      [targetPostId]: [...(prev[targetPostId] || []), tempComment],
+    }));
+
+    try {
+      const postRes = await apiPost<{
+        ok: boolean;
+        userComment?: PostCommentItem | null;
+        aiComment?: PostCommentItem | null;
+      }>(`/api/posts/${targetPostId}/comments`, {
+        userId: user.id,
+        content: '',
+        parentId: activeReply?.id || null,
+        stickerUrl: sticker.imageUrl,
+        stickerAudioUrl: sticker.audioUrl || null,
+      });
+      setCommentsByPost(prev => ({
+        ...prev,
+        [targetPostId]: reconcileSubmittedComments(
+          prev[targetPostId] || [],
+          tempId,
+          postRes.userComment,
+          postRes.aiComment
+        ),
+      }));
+      if (rootParentId) {
+        setExpandedReplyCounts(prev => ({
+          ...prev,
+          [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24),
+        }));
+      }
+      if (!postRes.userComment) await loadComments(targetPostId, true);
+    } catch (err) {
+      setCommentsByPost(prev => ({
+        ...prev,
+        [targetPostId]: (prev[targetPostId] || []).filter(c => c.id !== tempId),
+      }));
+      onUploadError(err);
+    }
+  }
+
+  async function togglePinComment(targetPostId: string, commentId: string) {
+    try {
+      const res = await apiPost<{ ok: boolean; pinned: boolean }>(
+        `/api/posts/${targetPostId}/comments/${commentId}/pin`,
+        { userId: user.id }
+      );
+      setCommentsByPost(prev => ({
+        ...prev,
+        [targetPostId]: (prev[targetPostId] || []).map(c => ({
+          ...c,
+          isPinned: c.id === commentId ? res.pinned : false,
+        })),
+      }));
+    } catch (err) {
+      onUploadError(err);
+    }
+  }
+
   async function deleteComment(targetPostId: string, commentId: string) {
     try {
       await api(`/api/post-comments/${commentId}?userId=${encodeURIComponent(user.id)}`, {
@@ -614,10 +739,15 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
   const list = commentsByPost[activePostId] || [];
   const isLoading = Boolean(loadingCommentsByPost[activePostId]);
   const rootComments = list.filter(c => !c.parentId);
-  const sortedRootComments =
+  const byPinnedFirst = (arr: PostCommentItem[]) => [
+    ...arr.filter(c => c.isPinned),
+    ...arr.filter(c => !c.isPinned),
+  ];
+  const sortedRootComments = byPinnedFirst(
     commentSort === 'top'
       ? [...rootComments].sort((a, b) => (b.likesCount || 0) - (a.likesCount || 0))
-      : [...rootComments].reverse();
+      : [...rootComments].reverse()
+  );
   const repliesOf = (id: string) => list.filter(c => c.parentId === id);
 
   const activeReply = replyParentByPost[activePostId] || null;
@@ -724,29 +854,52 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   </button>
                 </div>
               </div>
-            ) : c.isAi ? (
-              <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>
-                  {displayContent}
-                </ReactMarkdown>
-              </div>
             ) : (
-              <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed whitespace-pre-wrap select-text">
-                <RichMessageText
-                  text={displayContent}
-                  maxChars={420}
-                  lang={lang}
-                  onMentionClick={username => {
-                    handleClose();
-                    onOpenProfileByUsername?.(username);
-                  }}
-                  onHashtagClick={tag => {
-                    handleClose();
-                    onSelectHashtag?.(tag);
-                  }}
+              <>
+                {displayContent.trim() &&
+                  (c.isAi ? (
+                    <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_LINK_COMPONENTS}>
+                        {displayContent}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed whitespace-pre-wrap select-text">
+                      <RichMessageText
+                        text={displayContent}
+                        maxChars={420}
+                        lang={lang}
+                        onMentionClick={username => {
+                          handleClose();
+                          onOpenProfileByUsername?.(username);
+                        }}
+                        onHashtagClick={tag => {
+                          handleClose();
+                          onSelectHashtag?.(tag);
+                        }}
+                      />
+                    </div>
+                  ))}
+                <CommentMediaAttachmentView
+                  imageUrl={c.imageUrl}
+                  stickerUrl={c.stickerUrl}
+                  stickerAudioUrl={c.stickerAudioUrl}
+                  onOpenImage={img =>
+                    onOpenLightbox({
+                      urls: [img],
+                      index: 0,
+                      caption: c.content || '',
+                      author: c.displayName,
+                    })
+                  }
                 />
-              </div>
+              </>
             )}
+            <CommentCreatorMetaBadges
+              isPinned={c.isPinned}
+              isAuthorLiked={c.isAuthorLiked}
+              lang={lang}
+            />
 
             {tr && !c.audioUrl && (
               <div className="mt-1 inline-flex items-center gap-1.5 text-[10px] text-[#9E9EA8]">
@@ -838,6 +991,20 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
               >
                 <Languages className="w-3.5 h-3.5" />
                 <span>{translatingCommentId === c.id ? '...' : t(lang, 'translate')}</span>
+              </button>
+            )}
+
+            {!isReply && post?.userId === user.id && !c.isAi && (
+              <button
+                type="button"
+                onClick={() => togglePinComment(activePostId, c.id)}
+                title={c.isPinned ? (lang === 'en' ? 'Unpin comment' : 'إلغاء تثبيت التعليق') : lang === 'en' ? 'Pin comment' : 'تثبيت التعليق'}
+                className={`inline-flex items-center gap-1 text-[12px] font-medium cursor-pointer py-0.5 transition-colors ${
+                  c.isPinned ? 'text-[#25F4EE]' : 'text-[#A6A7B2] hover:text-[#25F4EE]'
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                <span>{c.isPinned ? (lang === 'en' ? 'Pinned' : 'مثبّت') : lang === 'en' ? 'Pin' : 'تثبيت'}</span>
               </button>
             )}
 
@@ -1031,6 +1198,12 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                         />
                       </div>
                     ))}
+
+                  {post.stickerUrl && (
+                    <div className="pt-1">
+                      <StickerAttachment imageUrl={post.stickerUrl} audioUrl={post.stickerAudioUrl} size="post" alt="ملصق" />
+                    </div>
+                  )}
 
                   {post.musicUrl && post.mediaUrls.length === 0 && (
                     <div className="max-w-[340px]">
@@ -1392,6 +1565,24 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                 </div>
               )}
 
+              <CommentImagePreviewChip
+                imageUrl={commentImageUrl}
+                uploading={uploadingCommentImg}
+                onRemove={() => setCommentImageUrl(null)}
+              />
+
+              <input
+                ref={commentImgInputRef}
+                type="file"
+                accept="image/*"
+                onChange={e => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void handleCommentImagePick(f);
+                }}
+                className="hidden"
+              />
+
               {recordingPostId === activePostId ? (
                 <LiveVoiceRecorder
                   onCancel={() => setRecordingPostId(null)}
@@ -1402,27 +1593,60 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   value={draftValue}
                   onChange={v => setReplyDraft(activePostId, v)}
                   onSubmit={e => sendTextComment(e, activePostId)}
+                  onPaste={e => {
+                    const items = Array.from(e.clipboardData?.items || []);
+                    for (const item of items) {
+                      if (item.type.startsWith('image/')) {
+                        const f = item.getAsFile();
+                        if (f) {
+                          e.preventDefault();
+                          void handleCommentImagePick(f);
+                        }
+                        break;
+                      }
+                    }
+                  }}
                   placeholder={aiModeActive ? 'اسأل LM AI عن هذا المنشور...' : 'اكتب تعليقًا...'}
                   extraEnd={
-                    <button
-                      type="button"
-                      onClick={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: !prev[activePostId] }))}
-                      title="تفعيل أو إيقاف رد الذكاء الاصطناعي"
-                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
-                        aiModeActive
-                          ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
-                          : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
-                      }`}
-                    >
-                      <NavAiIcon active={aiModeActive} className="w-3.5 h-3.5" />
-                      <span>AI</span>
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => commentImgInputRef.current?.click()}
+                        title={lang === 'en' ? 'Attach image reply' : 'إرفاق صورة للتعليق'}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                          commentImageUrl ? 'text-[#25F4EE]' : 'text-[#A1A1AA] hover:text-white'
+                        }`}
+                      >
+                        <ImageIcon className="w-[15px] h-[15px]" strokeWidth={1.9} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCommentStickerOpen(true)}
+                        title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-[#25F4EE] cursor-pointer transition-colors shrink-0"
+                      >
+                        <Sticker className="w-[15px] h-[15px]" strokeWidth={1.9} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReplyAiModeByPost(prev => ({ ...prev, [activePostId]: !prev[activePostId] }))}
+                        title="تفعيل أو إيقاف رد الذكاء الاصطناعي"
+                        className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
+                          aiModeActive
+                            ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
+                            : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
+                        }`}
+                      >
+                        <NavAiIcon active={aiModeActive} className="w-3.5 h-3.5" />
+                        <span>AI</span>
+                      </button>
+                    </div>
                   }
                   customAction={
-                    draftValue.trim() ? (
+                    draftValue.trim() || commentImageUrl ? (
                       <ChromeArrowButton
                         type="submit"
-                        disabled={submittingCommentPost === activePostId || countTags(draftValue) > 5}
+                        disabled={submittingCommentPost === activePostId || countTags(draftValue) > 5 || uploadingCommentImg}
                         size={36}
                       />
                     ) : (
@@ -1444,6 +1668,16 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
           </div>
         )}
       </div>
+
+      <StickerPickerSheet
+        open={commentStickerOpen}
+        userId={user.id}
+        lang={lang}
+        onClose={() => setCommentStickerOpen(false)}
+        onSelectSticker={s => {
+          void sendStickerComment(activePostId, s);
+        }}
+      />
 
       <TranslateSheetModal
         open={Boolean(translateTargetComment)}

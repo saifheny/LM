@@ -8,6 +8,7 @@ export type UploadContext =
   | 'pulse_poster'
   | 'voice'
   | 'music'
+  | 'sticker'
   | 'chat_media'
   | 'general';
 
@@ -23,6 +24,7 @@ const CLIENT_LIMITS: Record<UploadContext, { maxBytes: number; imageOnly?: boole
   pulse_video: { maxBytes: 60 * MB, videoOnly: true, labelAr: 'فيديو (MP4/WebM) بحد أقصى 60MB' },
   voice: { maxBytes: 15 * MB, audioOnly: true, labelAr: 'رسالة صوتية بحد أقصى 15MB' },
   music: { maxBytes: 15 * MB, audioOnly: true, labelAr: 'ملف صوتي (MP3/WAV/M4A/OGG) بحد أقصى 15MB' },
+  sticker: { maxBytes: 5 * MB, imageOnly: true, labelAr: 'ملصق (WebP/PNG/JPG) بحد أقصى 5MB' },
   chat_media: { maxBytes: 40 * MB, labelAr: 'صورة أو فيديو أو صوت أو PDF' },
   general: { maxBytes: 40 * MB, labelAr: 'ملف وسائط آمن' },
 };

@@ -35,6 +35,7 @@ import {
   pickAiReactionForMessage,
 } from '../services/chatHelpers.ts';
 import { extractRequestToken, verifySessionToken } from '../authSecurity.ts';
+import { isTrustedMediaUrl } from '../cloudStorage.ts';
 import { createNotification, getUserOrNull, transcribeAudioFile } from '../services/common.ts';
 import type { AuthenticatedRequest } from '../services/requestSecurity.ts';
 
@@ -53,12 +54,18 @@ export function createChatRouter(): Router {
     const viewerId = verified?.userId || reqViewerId;
     const allConvs = db.prepare('SELECT * FROM conversations ORDER BY is_pinned DESC, created_at DESC LIMIT 200').all() as Array<Record<string, unknown>>;
 
-    // Strict DM scoping: never leak DMs belonging to other pairs!
+    // Strict DM scoping: never leak DMs belonging to other pairs OR hide disabled AI persona DMs!
+    const aiAccountIds = new Set(
+      (db.prepare('SELECT id FROM users WHERE is_ai_account = 1').all() as Array<{ id: string }>).map(r => r.id)
+    );
     const convs = allConvs.filter(c => {
       if (c.type !== 'dm') return true;
       if (!viewerId) return false;
       const pair = String(c.dm_key || '').split('::').filter(Boolean);
-      return pair.includes(viewerId);
+      if (!pair.includes(viewerId)) return false;
+      const otherId = pair.find(uid => uid !== viewerId);
+      if (otherId && aiAccountIds.has(otherId)) return false;
+      return true;
     });
 
     const followingSet = new Set(
@@ -217,6 +224,12 @@ export function createChatRouter(): Router {
     }
     const target = getUserOrNull(targetUserId);
     if (!target) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
+    if (target.isAiAccount) {
+      return res.status(403).json({
+        ok: false,
+        error: 'تم تعطيل الدردشة مع الشخصيات الآلية — يمكنك التفاعل معهم في المجتمع والتعليقات فقط.',
+      });
+    }
 
     const dmKey = [userId, targetUserId].sort().join('::');
     const existing = db.prepare("SELECT id FROM conversations WHERE type = 'dm' AND dm_key = ?").get(dmKey) as { id: string } | undefined;
@@ -720,6 +733,7 @@ export function createChatRouter(): Router {
           content: r.content,
           msgType: r.msg_type,
           mediaUrl: r.media_url,
+          stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
           audioDurationSec: Number(r.audio_duration_sec || 0),
           transcript: r.transcript ? String(r.transcript) : null,
           isSpoiler: Boolean(r.is_spoiler),
@@ -769,13 +783,14 @@ export function createChatRouter(): Router {
   router.post('/api/conversations/:id/messages', async (req, res, next) => {
     try {
     const {
-      senderId, content, msgType, mediaUrl, audioDurationSec, transcript,
+      senderId, content, msgType, mediaUrl, stickerAudioUrl, audioDurationSec, transcript,
       isSpoiler, replyToId, replySender, replyText, invokeAi, sharedSnippet, aiVisibility,
     } = req.body as {
       senderId: string;
       content: string;
       msgType?: string;
       mediaUrl?: string;
+      stickerAudioUrl?: string | null;
       audioDurationSec?: number;
       transcript?: string;
       isSpoiler?: boolean;
@@ -786,6 +801,7 @@ export function createChatRouter(): Router {
       sharedSnippet?: string;
       aiVisibility?: 'public' | 'private';
     };
+    const cleanStickerAudioUrl = stickerAudioUrl && isTrustedMediaUrl(stickerAudioUrl) ? stickerAudioUrl : null;
     if (!senderId || (!content?.trim() && !mediaUrl)) {
       return res.status(400).json({ ok: false, error: 'الرسالة فارغة.' });
     }
@@ -804,12 +820,15 @@ export function createChatRouter(): Router {
       return /^\/uploads\/[^/]+\.(jpg|jpeg|png|webp|gif)$/i.test(t) ? t : null;
     };
 
-    const dmPrecheck = db.prepare('SELECT type, dm_key, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
-      | { type?: string; dm_key?: string | null; ai_enabled?: number }
+    const dmPrecheck = db.prepare('SELECT type, dm_key, peer_user_id, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
+      | { type?: string; dm_key?: string | null; peer_user_id?: string | null; ai_enabled?: number }
       | undefined;
     let dmAiPersonaIdEarly: string | null = null;
-    if (dmPrecheck?.type === 'dm' && dmPrecheck.dm_key) {
-      const peerId = dmPrecheck.dm_key.split('::').find(uid => uid !== senderId);
+    if (dmPrecheck?.type === 'dm') {
+      const dmParts = dmPrecheck.dm_key ? dmPrecheck.dm_key.split('::') : [];
+      const peerId =
+        (dmParts.length >= 2 ? dmParts.find(uid => uid !== senderId) : null) ||
+        (dmPrecheck.peer_user_id && dmPrecheck.peer_user_id !== senderId ? dmPrecheck.peer_user_id : null);
       if (peerId) {
         const blkRow = db
           .prepare('SELECT 1 FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?')
@@ -825,8 +844,25 @@ export function createChatRouter(): Router {
           .prepare('SELECT id, is_ai_account FROM users WHERE id = ?')
           .get(peerId) as { id: string; is_ai_account?: number } | undefined;
         if (peerRow && Number(peerRow.is_ai_account || 0) === 1) {
-          dmAiPersonaIdEarly = peerRow.id;
+          return res.status(403).json({
+            ok: false,
+            error: 'تم تعطيل المراسلة المباشرة مع الشخصيات الآلية — التفاعل معهم متاح في المجتمع والتعليقات فقط.',
+          });
         }
+      }
+      const aiMember = db
+        .prepare(`
+          SELECT u.id FROM conversation_members cm
+          JOIN users u ON u.id = cm.user_id
+          WHERE cm.conversation_id = ? AND cm.user_id != ? AND COALESCE(u.is_ai_account, 0) = 1
+          LIMIT 1
+        `)
+        .get(req.params.id, senderId) as { id?: string } | undefined;
+      if (aiMember?.id) {
+        return res.status(403).json({
+          ok: false,
+          error: 'تم تعطيل المراسلة المباشرة مع الشخصيات الآلية — التفاعل معهم متاح في المجتمع والتعليقات فقط.',
+        });
       }
     }
 
@@ -880,9 +916,9 @@ export function createChatRouter(): Router {
 
     db.prepare(`
       INSERT INTO messages (
-        id, conversation_id, sender_id, content, msg_type, media_url, audio_duration_sec, transcript,
+        id, conversation_id, sender_id, content, msg_type, media_url, sticker_audio_url, audio_duration_sec, transcript,
         is_spoiler, auto_sensitive, ai_summoned, ai_private_for_user_id, reply_to_id, reply_sender, reply_text, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       msgId,
       req.params.id,
@@ -890,6 +926,7 @@ export function createChatRouter(): Router {
       (content || '').trim(),
       msgType || 'text',
       mediaUrl || null,
+      cleanStickerAudioUrl,
       cleanAudioDur,
       cleanTranscript,
       isSpoiler ? 1 : 0,
@@ -923,6 +960,12 @@ export function createChatRouter(): Router {
           text:
             msgType === 'audio'
               ? 'أرسل لك رسالة صوتية في الدردشة'
+              : msgType === 'sticker'
+              ? cleanStickerAudioUrl
+                ? 'أرسل لك ملصقًا صوتيًا في الدردشة'
+                : 'أرسل لك ملصقًا في الدردشة'
+              : msgType === 'image'
+              ? 'أرسل لك صورة في الدردشة'
               : msgType === 'video_note'
               ? 'أرسل لك رسالة فيديو دائرية'
               : `أرسل لك رسالة: ${(content || '').trim().slice(0, 42)}`,
@@ -1037,127 +1080,7 @@ export function createChatRouter(): Router {
       if (directRx) applyAiReactionToMessage(msgId, req.params.id, directRx);
       aiReply = aiResult;
     } else if (senderId !== 'lm_ai') {
-      const convMeta = db.prepare('SELECT type, dm_key, ai_enabled FROM conversations WHERE id = ?').get(req.params.id) as
-        | { type?: string; dm_key?: string | null; ai_enabled?: number }
-        | undefined;
-
-      // Case A: User messaged an autonomous AI character directly in a 1-on-1 DM -> THAT character reacts autonomously!
-      let dmAiPersonaId: string | null = dmAiPersonaIdEarly;
-      if (!dmAiPersonaId && convMeta?.type === 'dm' && convMeta.dm_key) {
-        const peerId = convMeta.dm_key.split('::').find(uid => uid !== senderId);
-        if (peerId) {
-          const peerRow = db.prepare('SELECT id, is_ai_account FROM users WHERE id = ?').get(peerId) as
-            | { id: string; is_ai_account?: number }
-            | undefined;
-          if (peerRow && Number(peerRow.is_ai_account || 0) === 1) {
-            dmAiPersonaId = peerRow.id;
-          }
-        }
-      }
-
-      const bodyText = cleanTranscript || (content || '').trim();
-      const dmImgUrl = msgType === 'image' ? extractFirstImageUrl(mediaUrl) : null;
-
-      if (dmAiPersonaId && (bodyText || dmImgUrl || msgType === 'audio')) {
-        const senderRow = getUserOrNull(senderId);
-        const charUser = getUserOrNull(dmAiPersonaId);
-        const activeCharId = dmAiPersonaId;
-        void (async () => {
-          try {
-            let effectiveBody = bodyText;
-            if (msgType === 'audio' && mediaUrl && !effectiveBody) {
-              const tr = await transcribeAudioFile(mediaUrl).catch(() => null);
-              if (tr?.transcript) {
-                effectiveBody = tr.transcript;
-                try {
-                  db.prepare('UPDATE messages SET transcript = ? WHERE id = ?').run(tr.transcript, msgId);
-                  emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId });
-                } catch {
-                  // ignore non-fatal transcript save error
-                }
-              }
-            }
-
-            let imageSummary: string | null = null;
-            if (msgType === 'image' && dmImgUrl) {
-              const vision = await analyzeImageWithOpenSource(dmImgUrl).catch(() => null);
-              if (vision?.summaryText) {
-                imageSummary = vision.summaryText;
-              }
-            }
-
-            if (!effectiveBody && !imageSummary) return;
-
-            const profile = ensureAgentProfile(activeCharId);
-            const abuseSeverity = detectAbuseSeverity(effectiveBody);
-            const outcome = recordAgentInteractionOutcome({
-              agentId: activeCharId,
-              targetUserId: senderId,
-              abuse: abuseSeverity,
-              temperament: profile.temperament,
-            });
-
-            if (abuseSeverity === 'none') {
-              const rx = pickAiReactionForMessage(effectiveBody || 'صورة جميلة', false, msgType);
-              if (rx) {
-                await new Promise(r => setTimeout(r, 850));
-                applyAiReactionToMessage(msgId, req.params.id, rx);
-              }
-              // Occasionally react-only on tiny trivial pings (~12% chance) or answer later naturally (~20% chance)
-              if (!imageSummary && msgType === 'text' && effectiveBody.length <= 4 && Math.random() < 0.12) {
-                return;
-              }
-              if (!imageSummary && effectiveBody.length > 6 && Math.random() < 0.2) {
-                const laterMs = 45_000 + Math.floor(Math.random() * 135_000);
-                scheduleAutonomousAgentDmReply({
-                  aiUserId: activeCharId,
-                  convId: req.params.id,
-                  triggerMsgId: msgId,
-                  senderUserId: senderId,
-                  senderName: senderRow?.displayName || 'صديق',
-                  latestMessage: effectiveBody,
-                  imageSummary,
-                  delayMs: laterMs,
-                });
-                return;
-              }
-            }
-
-            const delayMs =
-              abuseSeverity !== 'none' || imageSummary
-                ? 900
-                : 2000 + Math.floor(Math.random() * 4200);
-            await new Promise(r => setTimeout(r, delayMs));
-            emitConversationEvent(req.params.id, 'chat:typing', {
-              conversationId: req.params.id,
-              userId: activeCharId,
-              displayName: charUser?.displayName || 'متصل',
-            });
-            const replyText = await generateHumanPersonaReplyForDmOrGroup({
-              aiUserId: activeCharId,
-              convId: req.params.id,
-              convType: 'dm',
-              latestMessage: effectiveBody,
-              senderName: senderRow?.displayName || 'صديق',
-              senderUserId: senderId,
-              imageSummary,
-              abuseSeverity,
-              shouldBlockNow: outcome.shouldBlockNow,
-            });
-            if (replyText) {
-              const pMsgId = `m_${uuid().slice(0, 8)}`;
-              const pNow = new Date().toISOString();
-              db.prepare(`
-                INSERT INTO messages (id, conversation_id, sender_id, content, msg_type, ai_consent_ref, created_at)
-                VALUES (?, ?, ?, ?, 'text', 'persona_dm', ?)
-              `).run(pMsgId, req.params.id, activeCharId, replyText, pNow);
-              emitConversationEvent(req.params.id, 'chat:message', { conversationId: req.params.id, msgId: pMsgId });
-            }
-          } catch {
-            // non-fatal
-          }
-        })();
-      }
+      // AI community character 1-on-1 DM auto-replies are permanently disabled.
     }
 
     res.json({ ok: true, id: msgId, aiReply });

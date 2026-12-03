@@ -5,6 +5,7 @@ import {
   ExternalLink,
   MessageCircle,
   Music,
+  Pin,
   Plus,
   Repeat2,
   Share2,
@@ -15,9 +16,10 @@ import type { Lang, SocialPost } from '../../types';
 import { AiSummonBadge, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { NavAiIcon } from '../shared/Icons2026Pro';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
-import { SmartVoicePill } from '../shared/VoiceStudio2026';
+import { StickerAttachment } from '../shared/StickerAttachment';
+import { PreviewCommentVoiceButton, SmartVoicePill } from '../shared/VoiceStudio2026';
 import { FacebookReactionButton, resolveReaction } from '../shared/TelegramReactions';
-import { ActionMenuOrb } from '../shared/ActionOrb2026';
+import { type ActionMenuExtraItem, ActionMenuOrb } from '../shared/ActionOrb2026';
 import { SensitiveMediaShield } from '../shared/SensitiveShield';
 import {
   PostTranslateIconButton,
@@ -36,6 +38,8 @@ interface SocialPostCardProps {
   isMusicPlaying: boolean;
   isSensitiveRevealed: boolean;
   startEditSignal?: number;
+  pinnedLabel?: string | null;
+  extraMenuItems?: ActionMenuExtraItem[];
   onRevealSensitive: (postId: string) => void;
   onToggleFollow: (authorId: string) => void;
   onToggleSave: (postId: string) => void;
@@ -67,6 +71,8 @@ export const SocialPostCard = React.memo(function SocialPostCard({
   isMusicPlaying,
   isSensitiveRevealed,
   startEditSignal = 0,
+  pinnedLabel = null,
+  extraMenuItems,
   onRevealSensitive,
   onToggleFollow,
   onToggleSave,
@@ -138,6 +144,12 @@ export const SocialPostCard = React.memo(function SocialPostCard({
   return (
     <article className="relative px-3.5 sm:px-4 py-4 max-w-full overflow-x-clip">
       <PostTranslateSpoilerVeil phase={translatePhase} />
+      {pinnedLabel && (
+        <div className="mb-2 ps-12 inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#25F4EE]">
+          <Pin className="w-3.5 h-3.5" />
+          <span>{pinnedLabel}</span>
+        </div>
+      )}
       {post.repostedBy && (
         <button
           type="button"
@@ -228,15 +240,20 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 <Share2 className="w-[19px] h-[19px]" strokeWidth={1.9} />
               </button>
 
-              {post.userId === currentUserId && (
+              {(post.userId === currentUserId || (extraMenuItems && extraMenuItems.length > 0)) && (
                 <ActionMenuOrb
                   editLabel={lang === 'en' ? 'Edit post' : 'تعديل المنشور'}
                   removeLabel={lang === 'en' ? 'Delete post' : 'حذف المنشور'}
-                  onEdit={() => {
-                    setEditText(rawPost.content);
-                    setEditing(true);
-                  }}
-                  onRemove={() => onDelete(post.id)}
+                  extraItems={extraMenuItems}
+                  onEdit={
+                    post.userId === currentUserId
+                      ? () => {
+                          setEditText(rawPost.content);
+                          setEditing(true);
+                        }
+                      : undefined
+                  }
+                  onRemove={post.userId === currentUserId ? () => onDelete(post.id) : undefined}
                 />
               )}
             </div>
@@ -385,6 +402,17 @@ export const SocialPostCard = React.memo(function SocialPostCard({
             </div>
           )}
 
+          {post.stickerUrl && !isPostSensitiveHidden && (
+            <div onClick={e => e.stopPropagation()} className="mt-2.5 w-fit">
+              <StickerAttachment
+                imageUrl={post.stickerUrl}
+                audioUrl={post.stickerAudioUrl}
+                size="post"
+                alt="ملصق المنشور"
+              />
+            </div>
+          )}
+
           {post.poll && (
             <div className="mt-3 space-y-2">
               <div className="text-[13.5px] font-medium text-[#E4E4E7]">{post.poll.question}</div>
@@ -451,28 +479,16 @@ export const SocialPostCard = React.memo(function SocialPostCard({
             );
           })()}
 
-          <div className="mt-3.5 w-full flex items-center justify-between gap-1.5 sm:gap-2 text-[#A6A7B2] min-w-0">
-            <div className="inline-flex items-center gap-0.5 shrink-0">
+          <div className="mt-3 w-full flex items-center justify-between gap-2 text-[#A6A7B2] min-w-0">
+            <div className="inline-flex items-center shrink-0">
               <FacebookReactionButton
                 reactions={post.reactions}
                 myReaction={post.myReaction}
                 totalCount={post.score}
                 onReact={rxId => onReact(post.id, rxId)}
+                onOpenReactors={() => onOpenReactors(post)}
                 lang={lang}
               />
-              {post.score > 0 && (
-                <button
-                  type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    onOpenReactors(post);
-                  }}
-                  title={lang === 'ar' ? 'عرض المتفاعلين' : 'View reactions'}
-                  className="px-1 py-0.5 text-[11px] text-[#8E8E93] hover:text-white cursor-pointer transition-colors"
-                >
-                  •••
-                </button>
-              )}
             </div>
 
             <button
@@ -481,9 +497,9 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 e.stopPropagation();
                 onOpenDetail(post.id);
               }}
-              className="inline-flex items-center gap-1.5 text-[13px] hover:text-white transition-colors cursor-pointer py-1 shrink-0"
+              className="inline-flex items-center gap-1.5 text-[13px] hover:text-white transition-colors cursor-pointer py-1.5 px-1 min-h-[36px] shrink-0"
             >
-              <MessageCircle className="w-[18px] h-[18px] sm:w-5 sm:h-5" strokeWidth={1.85} />
+              <MessageCircle className="w-[19px] h-[19px] sm:w-5 sm:h-5" strokeWidth={1.85} />
               <span className="font-mono-num">{formatCount(post.commentsCount)}</span>
             </button>
 
@@ -494,7 +510,7 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 onOpenDetail(post.id, undefined, true);
               }}
               title={lang === 'en' ? 'Ask LM AI in comments' : 'اسأل LM AI في التعليقات'}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.05] hover:bg-[#7C5CFF]/20 border border-white/[0.08] hover:border-[#7C5CFF]/40 text-[11px] font-semibold text-[#C4C4CC] hover:text-white transition-colors cursor-pointer min-h-[32px] shrink-0"
             >
               <NavAiIcon active className="w-3.5 h-3.5 text-[#A78BFA]" />
               <span>AI</span>
@@ -507,48 +523,44 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 onOpenQuote(post);
               }}
               title={lang === 'en' ? 'Repost' : 'إعادة النشر'}
-              className={`inline-flex items-center gap-1.5 text-[13px] transition-colors cursor-pointer py-1 shrink-0 ${
+              className={`inline-flex items-center gap-1.5 text-[13px] transition-colors cursor-pointer py-1.5 px-1 min-h-[36px] shrink-0 ${
                 post.repostedByMe ? 'text-[#25F4EE] font-semibold' : 'hover:text-white'
               }`}
             >
-              <Repeat2 className="w-[18px] h-[18px] sm:w-5 sm:h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
+              <Repeat2 className="w-[19px] h-[19px] sm:w-5 sm:h-5" strokeWidth={post.repostedByMe ? 2.2 : 1.85} />
               <span className="font-mono-num">{formatCount(post.sharesCount)}</span>
             </button>
 
-            {post.musicUrl && (
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  onOpenAudioHub(post);
-                }}
-                title={lang === 'en' ? 'Use this sound' : 'استخدام هذا الصوت'}
-                className="p-1 text-[#A6A7B2] hover:text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors shrink-0"
-              >
-                <Plus className="w-5 h-5" strokeWidth={2.1} />
-              </button>
-            )}
-
             <button
               type="button"
-              onClick={() => onToggleSave(post.id)}
+              onClick={e => {
+                e.stopPropagation();
+                onToggleSave(post.id);
+              }}
               title={post.savedByMe ? (lang === 'en' ? 'Unsave' : 'إزالة من المحفوظات') : lang === 'en' ? 'Save post' : 'حفظ المنشور'}
-              className={`p-1 flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+              className={`p-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                 post.savedByMe ? 'text-[#FACC15]' : 'hover:text-white'
               }`}
             >
-              <Bookmark className={`w-[18px] h-[18px] sm:w-5 sm:h-5 ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.85} />
+              <Bookmark className={`w-[19px] h-[19px] sm:w-5 sm:h-5 ${post.savedByMe ? 'fill-current' : ''}`} strokeWidth={1.85} />
             </button>
           </div>
 
           {post.previewComments && post.previewComments.length > 0 && (
             <div onClick={e => e.stopPropagation()} className="mt-2.5 space-y-2 ps-2 border-s border-white/[0.12]">
               {post.previewComments.slice(0, 2).map(pc => (
-                <button
+                <div
                   key={pc.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenDetail(post.id, pc.id)}
-                  className="w-full flex items-start gap-2 text-start group/pc hover:opacity-90 cursor-pointer transition-opacity"
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenDetail(post.id, pc.id);
+                    }
+                  }}
+                  className="w-full flex items-start gap-2 text-start group/pc hover:opacity-95 cursor-pointer transition-opacity"
                 >
                   <UserAvatar initials={pc.avatarInitials} avatarUrl={pc.avatarUrl} size={22} />
                   <div className="flex-1 min-w-0">
@@ -557,11 +569,36 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                       {pc.isAi && <AiSummonBadge label="AI" compact />}
                       <span className="text-[10px] text-[#7A7A85]">· {formatRelativeTime(pc.createdAt, lang)}</span>
                     </div>
-                    <div className="text-[12.5px] text-[#D4D4D8] truncate">
-                      {pc.audioUrl ? pc.transcript || '🎤 رسالة صوتية' : pc.content}
-                    </div>
+                    {pc.audioUrl ? (
+                      <div onClick={e => e.stopPropagation()} className="mt-1">
+                        <PreviewCommentVoiceButton url={pc.audioUrl} isAi={Boolean(pc.isAi)} />
+                      </div>
+                    ) : (
+                      <div className="mt-0.5 space-y-1">
+                        {pc.content?.trim() && (
+                          <div className="text-[12.5px] text-[#D4D4D8] truncate">{pc.content}</div>
+                        )}
+                        {pc.imageUrl && (
+                          <img
+                            src={pc.imageUrl}
+                            alt=""
+                            loading="lazy"
+                            className="w-11 h-11 rounded-xl object-cover border border-white/[0.12] block"
+                          />
+                        )}
+                        {pc.stickerUrl && (
+                          <div onClick={e => e.stopPropagation()} className="w-fit">
+                            <StickerAttachment
+                              imageUrl={pc.stickerUrl}
+                              audioUrl={pc.stickerAudioUrl}
+                              size="preview"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}

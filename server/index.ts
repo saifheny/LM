@@ -16,7 +16,7 @@ import { broadcast, initRealtime, onUserDisconnected } from './services/realtime
 import { scanUncheckedRecentMedia } from './explicitMediaDetector.ts';
 import { createCorsDelegate } from './services/corsPolicy.ts';
 import { enforceSessionIdentity } from './services/requestSecurity.ts';
-import { ensureSeedMusicTracks } from './seedMusic.ts';
+import { ensureSeedMusicTracks, ensureStickerSfxClips } from './seedMusic.ts';
 
 import { createMediaRouter } from './routes/media.ts';
 import { createAuthUsersRouter } from './routes/authUsers.ts';
@@ -27,6 +27,7 @@ import { createChatRouter } from './routes/chat.ts';
 import { createLiveRouter } from './routes/live.ts';
 import { createAiProvidersRouter } from './routes/aiProviders.ts';
 import { createSeoRouter } from './routes/seo.ts';
+import { createStickersRouter } from './routes/stickers.ts';
 
 initDatabase();
 try {
@@ -37,6 +38,7 @@ try {
 }
 try {
   ensureSeedMusicTracks(UPLOADS_DIR);
+  ensureStickerSfxClips(UPLOADS_DIR);
 } catch {
   // ignore seed music generation errors on read-only environments
 }
@@ -146,6 +148,7 @@ app.use(createVideosRouter());
 app.use(createChatRouter());
 app.use(createLiveRouter());
 app.use(createAiProvidersRouter());
+app.use(createStickersRouter());
 app.use(createSeoRouter());
 
 // Global Express error shield + process crash guards

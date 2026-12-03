@@ -3,6 +3,7 @@ import type { Lang, QuotedPostSummary } from '../../types';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
+import { StickerAttachment } from '../shared/StickerAttachment';
 import { TRANSLATE_SHEET_LANGUAGES } from '../shared/TranslateSheetModal';
 import { formatRelativeTime } from '../../lib/time';
 
@@ -76,6 +77,17 @@ export const QuotedPostCard = React.memo(function QuotedPostCard({
       {quoted.content && (
         <div className="text-[13px] text-[#D4D4D8] leading-relaxed line-clamp-4 whitespace-pre-wrap">
           {quoted.content}
+        </div>
+      )}
+
+      {quoted.stickerUrl && (
+        <div onClick={e => e.stopPropagation()}>
+          <StickerAttachment
+            imageUrl={quoted.stickerUrl}
+            audioUrl={quoted.stickerAudioUrl}
+            size="comment"
+            alt="ملصق"
+          />
         </div>
       )}
 

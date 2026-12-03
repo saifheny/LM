@@ -41,6 +41,8 @@ export interface QuotedPostNode {
   musicUrl: string | null;
   musicTitle: string | null;
   musicTranscript: string | null;
+  stickerUrl: string | null;
+  stickerAudioUrl: string | null;
   quotedPost: QuotedPostNode | null;
   createdAt: string;
 }
@@ -64,7 +66,7 @@ export function loadQuotedPostMap(quotedIds: string[]): Map<string, QuotedPostNo
     const placeholders = toFetch.map(() => '?').join(',');
     const rows = db.prepare(`
       SELECT p.id, p.user_id, p.content, p.media_url, p.media_urls_json,
-             p.music_url, p.music_title, p.music_transcript, p.quoted_post_id, p.created_at,
+             p.music_url, p.music_title, p.music_transcript, p.sticker_url, p.sticker_audio_url, p.quoted_post_id, p.created_at,
              u.display_name, u.username, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
       FROM posts p JOIN users u ON p.user_id = u.id
       WHERE p.id IN (${placeholders})
@@ -98,6 +100,8 @@ export function loadQuotedPostMap(quotedIds: string[]): Map<string, QuotedPostNo
           musicUrl: r.music_url ? String(r.music_url) : null,
           musicTitle: r.music_title ? String(r.music_title) : null,
           musicTranscript: r.music_transcript ? String(r.music_transcript) : null,
+          stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+          stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
           quotedPost: null,
           createdAt: String(r.created_at || ''),
         },
@@ -172,7 +176,8 @@ export function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string):
   if (postIds.length === 0) return map;
   const ph = postIds.map(() => '?').join(',');
   const rows = db.prepare(`
-    SELECT c.id, c.post_id, c.user_id, c.parent_id, c.content, c.audio_url, c.audio_duration_sec, c.transcript, c.ai_summoned, c.created_at,
+    SELECT c.id, c.post_id, c.user_id, c.parent_id, c.content, c.audio_url, c.audio_duration_sec, c.transcript,
+           c.image_url, c.sticker_url, c.sticker_audio_url, COALESCE(c.is_pinned, 0) as is_pinned, c.ai_summoned, c.created_at,
            u.display_name, u.username, u.avatar_color, u.avatar_initials, u.avatar_url, u.verified, u.is_ai_account
     FROM post_comments c LEFT JOIN users u ON c.user_id = u.id
     WHERE c.post_id IN (${ph}) AND c.parent_id IS NULL
@@ -217,6 +222,10 @@ export function loadFeedPreviewCommentsMap(postIds: string[], viewerId: string):
           audioUrl: r.audio_url ? String(r.audio_url) : null,
           audioDurationSec: Number(r.audio_duration_sec || 6),
           transcript: r.transcript ? String(r.transcript) : null,
+          imageUrl: r.image_url ? String(r.image_url) : null,
+          stickerUrl: r.sticker_url ? String(r.sticker_url) : null,
+          stickerAudioUrl: r.sticker_audio_url ? String(r.sticker_audio_url) : null,
+          isPinned: Boolean(r.is_pinned),
           createdAt: String(r.created_at || new Date().toISOString()),
         };
       })

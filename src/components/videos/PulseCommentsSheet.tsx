@@ -6,10 +6,13 @@ import {
   CornerDownLeft,
   Flag,
   Heart,
+  Image as ImageIcon,
   Languages,
   MessageCircle,
   Mic,
+  Pin,
   Sparkles,
+  Sticker,
   X,
 } from 'lucide-react';
 import type { Lang, ShortVideoItem, UserProfile, VideoCommentItem } from '../../types';
@@ -21,6 +24,13 @@ import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveCommentShield } from '../shared/SensitiveShield';
 import { TranslateSheetModal } from '../shared/TranslateSheetModal';
 import { CommentListSkeleton, EmptyState2026 } from '../shared/EmptyState2026';
+import { StickerPickerSheet } from '../shared/StickerPickerSheet';
+import {
+  CommentCreatorMetaBadges,
+  CommentImagePreviewChip,
+  CommentMediaAttachmentView,
+  uploadCommentImageFile,
+} from '../shared/RichCommentExtras';
 import { useBackLayer } from '../../context/LayoutContext';
 import { api, apiGet, apiPost, apiUploadFile } from '../../lib/api';
 import { aiReactionToEmoji, reconcileSubmittedComments } from '../../lib/commentSync';
@@ -81,10 +91,18 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
   const [translatingCommentId, setTranslatingCommentId] = useState<string | null>(null);
   const [translateTargetComment, setTranslateTargetComment] = useState<{ id: string; content: string } | null>(null);
   const [reportRequest, setReportRequest] = useState<ReportRequest | null>(null);
+  const [commentImageUrl, setCommentImageUrl] = useState<string | null>(null);
+  const [uploadingCommentImg, setUploadingCommentImg] = useState(false);
+  const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleClose = useCallback(() => {
     setRecordingVoice(false);
     setExpandedReplyCounts({});
+    setCommentImageUrl(null);
+    setStickerPickerOpen(false);
+    setPreviewImageUrl(null);
     onClose();
   }, [onClose]);
 
@@ -97,6 +115,9 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
     setExpandedReplyCounts({});
     setReplyTo(null);
     setEditingCommentId(null);
+    setCommentImageUrl(null);
+    setStickerPickerOpen(false);
+    setPreviewImageUrl(null);
 
     const cached = commentsCacheRef.current[video.id];
     if (cached) {
@@ -160,9 +181,10 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
 
   async function submitTextComment(e: React.FormEvent) {
     e.preventDefault();
-    if (!video || !commentDraft.trim() || submittingComment) return;
+    if (!video || (!commentDraft.trim() && !commentImageUrl) || submittingComment) return;
     const raw = commentDraft.trim();
-    const cleaned = raw.replace(/^(\/ai|-ai|\/)\s*/i, '').trim() || raw;
+    const pendingImg = commentImageUrl;
+    const cleaned = raw ? raw.replace(/^(\/ai|-ai|\/)\s*/i, '').trim() || raw : '';
     const activeReply = replyTo;
     const shouldInvokeAi =
       aiMode ||
@@ -176,6 +198,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
     const typingSlotId = shouldInvokeAi ? rootParentId || tempId : null;
 
     setCommentDraft('');
+    setCommentImageUrl(null);
     setReplyTo(null);
     setAiMode(false);
     setSubmittingComment(true);
@@ -200,6 +223,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
       audioUrl: null,
       audioDurationSec: 0,
       transcript: null,
+      imageUrl: pendingImg || null,
       likesCount: 0,
       likedByMe: false,
       createdAt: new Date().toISOString(),
@@ -221,6 +245,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
         userId: user.id,
         content: cleaned,
         parentId: activeReply?.id || null,
+        imageUrl: pendingImg || null,
         invokeAi: shouldInvokeAi,
       });
 
@@ -421,10 +446,120 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
         { userId: user.id }
       );
       setComments(prev =>
-        prev.map(c => (c.id === commentId ? { ...c, likesCount: res.likesCount, likedByMe: res.liked } : c))
+        prev.map(c =>
+          c.id === commentId
+            ? {
+                ...c,
+                likesCount: res.likesCount,
+                likedByMe: res.liked,
+                isAuthorLiked: video && user.id === video.userId ? res.liked : c.isAuthorLiked,
+              }
+            : c
+        )
       );
     } catch {
       // ignore
+    }
+  }
+
+  async function handleCommentImagePick(file: File) {
+    if (!file.type.startsWith('image/')) return;
+    setUploadingCommentImg(true);
+    try {
+      const url = await uploadCommentImageFile(file);
+      setCommentImageUrl(url);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'تعذر رفع الصورة.');
+    } finally {
+      setUploadingCommentImg(false);
+    }
+  }
+
+  async function sendStickerComment(sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) {
+    if (!video || submittingComment) return;
+    const activeReply = replyTo;
+    const vidId = video.id;
+    const existingReplyRow = activeReply ? comments.find(x => x.id === activeReply.id) : null;
+    const rootParentId = existingReplyRow?.parentId || activeReply?.id || null;
+    const tempId = `tmp_vc_stk_${Date.now()}`;
+
+    setReplyTo(null);
+    const tempComment: VideoCommentItem = {
+      id: tempId,
+      videoId: vidId,
+      userId: user.id,
+      parentId: rootParentId,
+      displayName: user.displayName,
+      username: user.username,
+      avatarColor: user.avatarColor,
+      avatarInitials: user.avatarInitials,
+      avatarUrl: user.avatarUrl,
+      verified: user.verified,
+      content: '',
+      audioUrl: null,
+      audioDurationSec: 0,
+      transcript: null,
+      stickerUrl: sticker.imageUrl,
+      stickerAudioUrl: sticker.audioUrl || null,
+      likesCount: 0,
+      likedByMe: false,
+      createdAt: new Date().toISOString(),
+    };
+    setComments(prev => [...prev, tempComment]);
+
+    try {
+      const postRes = await apiPost<{
+        ok: boolean;
+        userComment?: VideoCommentItem | null;
+        aiComment?: VideoCommentItem | null;
+      }>(`/api/videos/${vidId}/comments`, {
+        userId: user.id,
+        content: '',
+        parentId: activeReply?.id || null,
+        stickerUrl: sticker.imageUrl,
+        stickerAudioUrl: sticker.audioUrl || null,
+      });
+
+      setComments(prev => {
+        const nextList = reconcileSubmittedComments(prev, tempId, postRes.userComment, postRes.aiComment);
+        commentsCacheRef.current[vidId] = nextList;
+        onCommentsCountChange(vidId, nextList.length);
+        return nextList;
+      });
+      if (rootParentId) {
+        setExpandedReplyCounts(prev => ({ ...prev, [rootParentId]: Math.max(prev[rootParentId] ?? 0, 24) }));
+      }
+      if (!postRes.userComment) {
+        const res = await apiGet<{ ok: boolean; comments: VideoCommentItem[] }>(
+          `/api/videos/${vidId}/comments?userId=${user.id}`
+        );
+        commentsCacheRef.current[vidId] = res.comments;
+        setComments(res.comments);
+        onCommentsCountChange(vidId, res.comments.length);
+      }
+    } catch (err) {
+      setComments(prev => prev.filter(c => c.id !== tempId));
+      onShowToast(err instanceof Error ? err.message : 'تعذر إرسال الملصق.');
+    }
+  }
+
+  async function togglePinComment(commentId: string) {
+    if (!video) return;
+    try {
+      const res = await apiPost<{ ok: boolean; pinned: boolean }>(
+        `/api/videos/${video.id}/comments/${commentId}/pin`,
+        { userId: user.id }
+      );
+      setComments(prev => {
+        const next = prev.map(c => ({
+          ...c,
+          isPinned: c.id === commentId ? res.pinned : false,
+        }));
+        commentsCacheRef.current[video.id] = next;
+        return next;
+      });
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'تعذر تحديث تثبيت التعليق.');
     }
   }
 
@@ -460,7 +595,10 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
 
   if (!video) return null;
 
-  const rootComments = comments.filter(c => !c.parentId);
+  const rootComments = comments
+    .filter(c => !c.parentId)
+    .slice()
+    .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)));
   const repliesOf = (id: string) => comments.filter(c => c.parentId === id);
 
   return (
@@ -589,22 +727,37 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                               </ReactMarkdown>
                             </div>
                           ) : (
-                            <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
-                              <RichMessageText
-                                text={c.content}
-                                maxChars={200}
-                                lang={lang}
-                                onMentionClick={handle => {
-                                  handleClose();
-                                  onOpenProfileByUsername?.(handle);
-                                }}
-                                onHashtagClick={tag => {
-                                  handleClose();
-                                  onOpenHashtag?.(tag);
-                                }}
+                            <>
+                              {c.content.trim() && (
+                                <div className="text-[13.5px] text-[#E4E4E7] mt-0.5 leading-relaxed">
+                                  <RichMessageText
+                                    text={c.content}
+                                    maxChars={200}
+                                    lang={lang}
+                                    onMentionClick={handle => {
+                                      handleClose();
+                                      onOpenProfileByUsername?.(handle);
+                                    }}
+                                    onHashtagClick={tag => {
+                                      handleClose();
+                                      onOpenHashtag?.(tag);
+                                    }}
+                                  />
+                                </div>
+                              )}
+                              <CommentMediaAttachmentView
+                                imageUrl={c.imageUrl}
+                                stickerUrl={c.stickerUrl}
+                                stickerAudioUrl={c.stickerAudioUrl}
+                                onOpenImage={img => setPreviewImageUrl(img)}
                               />
-                            </div>
+                            </>
                           )}
+                          <CommentCreatorMetaBadges
+                            isPinned={c.isPinned}
+                            isAuthorLiked={c.isAuthorLiked}
+                            lang={lang}
+                          />
                         </SensitiveCommentShield>
 
                         {commentTranslations[c.id] && (
@@ -639,7 +792,13 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                               setReplyTo({
                                 id: c.id,
                                 name: c.displayName,
-                                snippet: c.audioUrl ? c.transcript || 'رسالة صوتية' : c.content.slice(0, 56),
+                                snippet: c.audioUrl
+                                  ? c.transcript || 'رسالة صوتية'
+                                  : c.stickerUrl
+                                    ? '✨ ملصق'
+                                    : c.content
+                                      ? c.content.slice(0, 56)
+                                      : '🖼️ صورة',
                                 isAi: Boolean(c.isAi),
                               });
                               if (c.isAi) setAiMode(true);
@@ -662,7 +821,22 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                             </button>
                           )}
 
-                          {c.userId === user.id && !c.audioUrl && (
+                          {video.userId === user.id && (
+                            <button
+                              type="button"
+                              onClick={() => void togglePinComment(c.id)}
+                              className={`text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer py-0.5 transition-colors ${
+                                c.isPinned ? 'text-[#25F4EE]' : 'text-[#A6A7B2] hover:text-[#25F4EE]'
+                              }`}
+                            >
+                              <Pin className="w-3.5 h-3.5" />
+                              <span>
+                                {c.isPinned ? (lang === 'en' ? 'Unpin' : 'إلغاء التثبيت') : lang === 'en' ? 'Pin' : 'تثبيت'}
+                              </span>
+                            </button>
+                          )}
+
+                          {c.userId === user.id && !c.audioUrl && !c.stickerUrl && (
                             <button
                               type="button"
                               onClick={() => {
@@ -820,22 +994,37 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                         </ReactMarkdown>
                                       </div>
                                     ) : (
-                                      <div className="text-[13px] text-[#D4D4D8] mt-0.5">
-                                        <RichMessageText
-                                          text={rep.content}
-                                          maxChars={180}
-                                          lang={lang}
-                                          onMentionClick={handle => {
-                                            handleClose();
-                                            onOpenProfileByUsername?.(handle);
-                                          }}
-                                          onHashtagClick={tag => {
-                                            handleClose();
-                                            onOpenHashtag?.(tag);
-                                          }}
+                                      <>
+                                        {rep.content.trim() && (
+                                          <div className="text-[13px] text-[#D4D4D8] mt-0.5">
+                                            <RichMessageText
+                                              text={rep.content}
+                                              maxChars={180}
+                                              lang={lang}
+                                              onMentionClick={handle => {
+                                                handleClose();
+                                                onOpenProfileByUsername?.(handle);
+                                              }}
+                                              onHashtagClick={tag => {
+                                                handleClose();
+                                                onOpenHashtag?.(tag);
+                                              }}
+                                            />
+                                          </div>
+                                        )}
+                                        <CommentMediaAttachmentView
+                                          imageUrl={rep.imageUrl}
+                                          stickerUrl={rep.stickerUrl}
+                                          stickerAudioUrl={rep.stickerAudioUrl}
+                                          onOpenImage={img => setPreviewImageUrl(img)}
                                         />
-                                      </div>
+                                      </>
                                     )}
+                                    <CommentCreatorMetaBadges
+                                      isPinned={rep.isPinned}
+                                      isAuthorLiked={rep.isAuthorLiked}
+                                      lang={lang}
+                                    />
                                   </SensitiveCommentShield>
 
                                   {commentTranslations[rep.id] && (
@@ -870,7 +1059,13 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                         setReplyTo({
                                           id: rep.id,
                                           name: rep.displayName,
-                                          snippet: rep.audioUrl ? rep.transcript || 'رسالة صوتية' : rep.content.slice(0, 56),
+                                          snippet: rep.audioUrl
+                                            ? rep.transcript || 'رسالة صوتية'
+                                            : rep.stickerUrl
+                                              ? '✨ ملصق'
+                                              : rep.content
+                                                ? rep.content.slice(0, 56)
+                                                : '🖼️ صورة',
                                           isAi: Boolean(rep.isAi),
                                         });
                                         if (rep.isAi) setAiMode(true);
@@ -895,7 +1090,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                                       </button>
                                     )}
 
-                                    {rep.userId === user.id && !rep.audioUrl && (
+                                    {rep.userId === user.id && !rep.audioUrl && !rep.stickerUrl && (
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -1055,7 +1250,25 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
               </div>
             )}
 
-            <div className="pointer-events-auto">
+            <div className="pointer-events-auto space-y-2">
+              <CommentImagePreviewChip
+                imageUrl={commentImageUrl}
+                uploading={uploadingCommentImg}
+                onRemove={() => setCommentImageUrl(null)}
+              />
+
+              <input
+                ref={imgInputRef}
+                type="file"
+                accept="image/*"
+                onChange={e => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void handleCommentImagePick(f);
+                }}
+                className="hidden"
+              />
+
               {recordingVoice ? (
                 <LiveVoiceRecorder onCancel={() => setRecordingVoice(false)} onSend={submitVoiceComment} />
               ) : (
@@ -1063,25 +1276,58 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
                   value={commentDraft}
                   onChange={setCommentDraft}
                   onSubmit={submitTextComment}
+                  onPaste={e => {
+                    const items = Array.from(e.clipboardData?.items || []);
+                    for (const item of items) {
+                      if (item.type.startsWith('image/')) {
+                        const f = item.getAsFile();
+                        if (f) {
+                          e.preventDefault();
+                          void handleCommentImagePick(f);
+                        }
+                        break;
+                      }
+                    }
+                  }}
                   placeholder={aiMode ? 'اسأل LM AI عن هذا الفيديو...' : lang === 'ar' ? 'أضف تعليقًا...' : 'Add comment...'}
                   extraEnd={
-                    <button
-                      type="button"
-                      onClick={() => setAiMode(v => !v)}
-                      title="تفعيل أو إيقاف الذكاء الاصطناعي"
-                      className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
-                        aiMode
-                          ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
-                          : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
-                      }`}
-                    >
-                      <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />
-                      <span>AI</span>
-                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => imgInputRef.current?.click()}
+                        title={lang === 'en' ? 'Attach image reply' : 'إرفاق صورة للتعليق'}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                          commentImageUrl ? 'text-[#25F4EE]' : 'text-[#A1A1AA] hover:text-white'
+                        }`}
+                      >
+                        <ImageIcon className="w-[15px] h-[15px]" strokeWidth={1.9} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStickerPickerOpen(true)}
+                        title={lang === 'en' ? 'Stickers & Studio' : 'ملصقات وصوتيات'}
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-[#25F4EE] cursor-pointer transition-colors shrink-0"
+                      >
+                        <Sticker className="w-[15px] h-[15px]" strokeWidth={1.9} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiMode(v => !v)}
+                        title="تفعيل أو إيقاف الذكاء الاصطناعي"
+                        className={`h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
+                          aiMode
+                            ? 'bg-[#7C5CFF]/30 text-white border border-[#7C5CFF]/60'
+                            : 'bg-white/[0.06] text-[#A1A1AA] hover:text-white border border-white/[0.08]'
+                        }`}
+                      >
+                        <NavAiIcon active={aiMode} className="w-3.5 h-3.5" />
+                        <span>AI</span>
+                      </button>
+                    </div>
                   }
                   customAction={
-                    commentDraft.trim() ? (
-                      <ChromeArrowButton type="submit" disabled={submittingComment} size={36} />
+                    commentDraft.trim() || commentImageUrl ? (
+                      <ChromeArrowButton type="submit" disabled={submittingComment || uploadingCommentImg} size={36} />
                     ) : (
                       <button
                         type="button"
@@ -1101,6 +1347,36 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
           </div>
         </div>
       </div>
+
+      <StickerPickerSheet
+        open={stickerPickerOpen}
+        userId={user.id}
+        lang={lang}
+        onClose={() => setStickerPickerOpen(false)}
+        onSelectSticker={s => void sendStickerComment(s)}
+      />
+
+      {previewImageUrl && (
+        <div
+          onClick={() => setPreviewImageUrl(null)}
+          className="fixed inset-0 z-[120] bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewImageUrl(null)}
+            aria-label="إغلاق"
+            className="absolute top-4 end-4 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={previewImageUrl}
+            alt="صورة التعليق"
+            onClick={e => e.stopPropagation()}
+            className="max-w-full max-h-[86vh] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
 
       <TranslateSheetModal
         open={Boolean(translateTargetComment)}

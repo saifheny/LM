@@ -11,6 +11,7 @@ export type UploadContext =
   | 'pulse_poster'
   | 'voice'
   | 'music'
+  | 'sticker'
   | 'chat_media'
   | 'general';
 
@@ -87,6 +88,11 @@ const CONTEXT_POLICIES: Record<UploadContext, ContextPolicy> = {
     allowed: ['audio'],
     maxBytes: { audio: 15 * MB },
     labelAr: 'مقطع موسيقي (صوت حتى 15MB)',
+  },
+  sticker: {
+    allowed: ['image'],
+    maxBytes: { image: 5 * MB },
+    labelAr: 'ملصق مخصص (صورة حتى 5MB)',
   },
   chat_media: {
     allowed: ['image', 'video', 'audio', 'pdf'],

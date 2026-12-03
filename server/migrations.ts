@@ -531,6 +531,37 @@ export const MIGRATIONS: DbMigration[] = [
       }
     },
   },
+  {
+    version: 13,
+    name: 'v13_stickers_comment_media_pinning',
+    up: database => {
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS user_stickers (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          title TEXT DEFAULT '',
+          image_url TEXT NOT NULL,
+          audio_url TEXT,
+          audio_duration_sec INTEGER DEFAULT 0,
+          shape TEXT DEFAULT 'freeform',
+          created_at TEXT DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_stickers_user_id ON user_stickers(user_id);
+      `);
+
+      addColumnIfMissing(database, 'posts', 'sticker_url', 'TEXT');
+      addColumnIfMissing(database, 'posts', 'sticker_audio_url', 'TEXT');
+      addColumnIfMissing(database, 'post_comments', 'image_url', 'TEXT');
+      addColumnIfMissing(database, 'post_comments', 'sticker_url', 'TEXT');
+      addColumnIfMissing(database, 'post_comments', 'sticker_audio_url', 'TEXT');
+      addColumnIfMissing(database, 'post_comments', 'is_pinned', 'INTEGER DEFAULT 0');
+      addColumnIfMissing(database, 'video_comments', 'image_url', 'TEXT');
+      addColumnIfMissing(database, 'video_comments', 'sticker_url', 'TEXT');
+      addColumnIfMissing(database, 'video_comments', 'sticker_audio_url', 'TEXT');
+      addColumnIfMissing(database, 'video_comments', 'is_pinned', 'INTEGER DEFAULT 0');
+      addColumnIfMissing(database, 'messages', 'sticker_audio_url', 'TEXT');
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

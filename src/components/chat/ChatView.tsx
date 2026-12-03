@@ -703,6 +703,32 @@ export function ChatView({
     ]
   );
 
+  const handleSendSticker = useCallback(
+    async (sticker: { imageUrl: string; audioUrl?: string | null; title?: string }) => {
+      if (!activeConvId) return;
+      const activeReply = replyTarget;
+      setReplyTarget(null);
+      setSharedForAi(null);
+      try {
+        await apiPost(`/api/conversations/${activeConvId}/messages`, {
+          senderId: user.id,
+          content: sticker.title || 'ملصق',
+          msgType: 'sticker',
+          mediaUrl: sticker.imageUrl,
+          stickerAudioUrl: sticker.audioUrl || null,
+          replyToId: activeReply?.id || null,
+          replySender: activeReply?.displayName || null,
+          replyText: activeReply?.content?.slice(0, 80) || null,
+        });
+        await loadMessages(activeConvId);
+        loadConversations();
+      } catch (err) {
+        showChatToast(err instanceof Error ? err.message : 'تعذر إرسال الملصق');
+      }
+    },
+    [activeConvId, user.id, replyTarget, loadMessages, loadConversations, showChatToast]
+  );
+
   const handleAttachFiles = useCallback(
     async (picked: File[], caption: string, clearDraft: () => void) => {
       if (!activeConvId) return;
@@ -1212,6 +1238,7 @@ export function ChatView({
             }}
             onSendText={handleSendText}
             onSendVoice={handleSendVoice}
+            onSendSticker={handleSendSticker}
             onAttachFiles={handleAttachFiles}
             onJoinOrSubscribe={joinOrSubscribeConv}
             onReloadMessages={loadMessages}
