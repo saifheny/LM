@@ -1,5 +1,6 @@
 import React from 'react';
-import { BarChart3, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { PollPulse2026Icon } from '../shared/Icons2026Pro';
 import type { LivePollPublic } from './liveHelpers';
 
 interface LivePollCardProps {
@@ -25,8 +26,8 @@ export const LivePollCard = React.memo(function LivePollCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#25F4EE] mb-0.5">
-            <BarChart3 className="w-3 h-3" />
+          <div className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#25F4EE] mb-0.5">
+            <PollPulse2026Icon active className="w-3.5 h-3.5" />
             <span>استطلاع مباشر</span>
             <span className="text-white/55 font-mono-num">· {poll.totalVotes} صوت</span>
           </div>

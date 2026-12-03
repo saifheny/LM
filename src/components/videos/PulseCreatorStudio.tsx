@@ -6,7 +6,6 @@ import {
   Film,
   Hash,
   Monitor,
-  Music2,
   RefreshCw,
   Sliders,
   Smartphone,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Lang } from '../../types';
 import { useBackLayer } from '../../context/LayoutContext';
+import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { fmtSec, generateVideoThumbnail } from './pulseHelpers';
 
@@ -691,7 +691,7 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#25F4EE]/15 text-[#25F4EE] cursor-pointer"
                       title="إلغاء استخدام هذا الصوت"
                     >
-                      <Music2 className="w-3 h-3" />
+                      <MusicDisc2026Icon active className="w-3.5 h-3.5" />
                       <span className="truncate max-w-[120px]">{reusedAudio.title}</span>
                       <X className="w-3 h-3" />
                     </button>

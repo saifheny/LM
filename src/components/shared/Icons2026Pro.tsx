@@ -733,3 +733,207 @@ export function AudioWave2026Icon({ muted = false, className = 'w-5 h-5' }: { mu
     </svg>
   );
 }
+
+/**
+ * 2026 Interlocking Vinyl + Holographic Sound Note Icon for Music
+ */
+export function MusicDisc2026Icon({ active = false, className = 'w-5 h-5' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gDisc = `md_d_${uid}`;
+  const gNote = `md_n_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gDisc} x1="3" y1="4" x2="18" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+        <linearGradient id={gNote} x1="11" y1="3" x2="21" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF7A98" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+      </defs>
+      {/* Rear sculpted disc */}
+      <circle
+        cx="10.2"
+        cy="12.6"
+        r="7.1"
+        fill={active ? `url(#${gDisc})` : '#141722'}
+        fillOpacity={active ? '0.24' : '0.88'}
+        stroke={active ? `url(#${gDisc})` : 'currentColor'}
+        strokeOpacity={active ? '0.95' : '0.7'}
+        strokeWidth="1.65"
+      />
+      <path d="M6.4 10.6A4.5 4.5 0 0 1 10.2 8.1" stroke={active ? '#A7F3D0' : 'currentColor'} strokeOpacity="0.65" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="10.2" cy="12.6" r="2.1" fill="#141722" stroke={active ? '#25F4EE' : 'currentColor'} strokeWidth="1.5" />
+      {/* Interlocking foreground frosted double-beamed note */}
+      <path
+        d="M14.4 15.2V6.3L20.4 4.8V13.4"
+        stroke={active ? `url(#${gNote})` : '#67FFF9'}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12.6" cy="15.8" r="2.2" fill="#141722" stroke={active ? '#FE2C55' : '#67FFF9'} strokeWidth="1.7" />
+      <circle cx="18.6" cy="14" r="2.1" fill="#141722" stroke={active ? '#FF7A98' : '#34D399'} strokeWidth="1.7" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Multi-Layer Frosted Lens & Twin Card Icon for Photos
+ */
+export function PhotoLens2026Icon({ active = false, className = 'w-5 h-5' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gA = `ph_a_${uid}`;
+  const gB = `ph_b_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gA} x1="3" y1="5" x2="18" y2="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+        <linearGradient id={gB} x1="7" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#34D399" />
+        </linearGradient>
+      </defs>
+      {/* Back tilted warm sunset card */}
+      <rect
+        x="3.2"
+        y="6.2"
+        width="13.2"
+        height="13.2"
+        rx="4"
+        transform="rotate(-9 9.8 12.8)"
+        fill={`url(#${gA})`}
+        fillOpacity={active ? '0.32' : '0.18'}
+        stroke={`url(#${gA})`}
+        strokeWidth="1.55"
+      />
+      {/* Foreground interlocking frosted frame */}
+      <rect
+        x="7.6"
+        y="4.6"
+        width="13.2"
+        height="13.2"
+        rx="4.2"
+        fill="#141722"
+        fillOpacity="0.88"
+        stroke={active ? `url(#${gB})` : 'currentColor'}
+        strokeWidth="1.68"
+      />
+      <circle cx="11.6" cy="8.9" r="1.45" fill="#FDE68A" />
+      <path
+        d="M9.1 15.6L12.3 12.1C12.75 11.62 13.5 11.62 13.95 12.1L15.6 13.85L17.05 12.45C17.48 12.02 18.18 12.04 18.58 12.49L19.6 13.6"
+        stroke={active ? `url(#${gB})` : '#67FFF9'}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Multi-Layer Interlocking Isometric Bars + Decision Pulse for Polls
+ */
+export function PollPulse2026Icon({ active = false, className = 'w-5 h-5' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const g1 = `pl_1_${uid}`;
+  const g2 = `pl_2_${uid}`;
+  const g3 = `pl_3_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={g1} x1="4" y1="6" x2="18" y2="6" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#06B6D4" />
+        </linearGradient>
+        <linearGradient id={g2} x1="4" y1="12" x2="21" y2="12" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF7A98" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+        <linearGradient id={g3} x1="4" y1="18" x2="15" y2="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      {/* Interlocking horizontal pill tracks */}
+      <rect x="3.5" y="4.8" width="12.5" height="3.8" rx="1.9" fill={`url(#${g1})`} fillOpacity={active ? '0.95' : '0.35'} stroke={`url(#${g1})`} strokeWidth="1.35" />
+      <rect x="3.5" y="10.2" width="17" height="3.8" rx="1.9" fill={`url(#${g2})`} fillOpacity={active ? '0.95' : '0.35'} stroke={`url(#${g2})`} strokeWidth="1.35" />
+      <rect x="3.5" y="15.6" width="9.5" height="3.8" rx="1.9" fill={`url(#${g3})`} fillOpacity={active ? '0.95' : '0.35'} stroke={`url(#${g3})`} strokeWidth="1.35" />
+      {/* Interlocked precision decision ring bridging bar 1 & 2 */}
+      <circle cx="17.5" cy="6.7" r="2.2" fill="#141722" stroke="#67FFF9" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/**
+ * Executive 2026 Default Profile Cover Backdrop (Shown when a user has no custom cover photo)
+ * Clean dark architectural horizon with centered sculptural LM Monogram emblem (zero glow).
+ */
+export function DefaultProfileCoverArt({ compact = false }: { compact?: boolean }) {
+  const uid = useId().replace(/:/g, '');
+  const gBg = `cov_bg_${uid}`;
+  const gRim = `cov_rim_${uid}`;
+  return (
+    <div className="relative w-full h-full overflow-hidden select-none bg-[#0B0D13]">
+      <svg
+        viewBox="0 0 800 320"
+        preserveAspectRatio="xMidYMid slice"
+        className="w-full h-full block"
+        fill="none"
+      >
+        <defs>
+          <linearGradient id={gBg} x1="0" y1="0" x2="800" y2="320" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#12141E" />
+            <stop offset="52%" stopColor="#0E1017" />
+            <stop offset="100%" stopColor="#131922" />
+          </linearGradient>
+          <linearGradient id={gRim} x1="340" y1="90" x2="460" y2="210" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
+            <stop offset="50%" stopColor="#25F4EE" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#FE2C55" stopOpacity="0.55" />
+          </linearGradient>
+        </defs>
+        <rect width="800" height="320" fill={`url(#${gBg})`} />
+        {/* Architectural hairline symmetry */}
+        <circle cx="400" cy="146" r="185" stroke="#FFFFFF" strokeOpacity="0.045" strokeWidth="1" />
+        <circle cx="400" cy="146" r="126" stroke="#25F4EE" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="5 6" />
+        <circle cx="400" cy="146" r="76" stroke="#FE2C55" strokeOpacity="0.075" strokeWidth="1" />
+        <path d="M0 146H315M485 146H800" stroke="#FFFFFF" strokeOpacity="0.05" strokeWidth="1" />
+        <path d="M250 0L342 92M550 0L458 92M250 320L342 200M550 320L458 200" stroke="#FFFFFF" strokeOpacity="0.035" strokeWidth="1" />
+      </svg>
+
+      {/* Dead-Center Executive Sculpted Emblem */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-5">
+        <div
+          className={`${
+            compact ? 'w-11 h-11 rounded-[15px]' : 'w-14 h-14 sm:w-16 sm:h-16 rounded-[20px]'
+          } bg-[#161924]/90 border border-white/[0.14] flex items-center justify-center shadow-[0_10px_28px_rgba(0,0,0,0.45)]`}
+        >
+          <svg viewBox="0 0 36 36" fill="none" className={compact ? 'w-6 h-6' : 'w-8 h-8 sm:w-9 sm:h-9'}>
+            {/* Interlocking dual LM monogram ribbons */}
+            <path
+              d="M9.5 10V24.5H15.5"
+              stroke="#FFFFFF"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17.5 24.5V11L22.2 17.5L26.8 11V24.5"
+              stroke="#25F4EE"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="26.8" cy="8.2" r="1.7" fill="#FE2C55" />
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+}

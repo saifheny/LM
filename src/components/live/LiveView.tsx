@@ -5,7 +5,6 @@ import type { Swiper as SwiperClass } from 'swiper';
 import 'swiper/css';
 import {
   ArrowUp,
-  BarChart3,
   Eye,
   Heart,
   Mic,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Lang, LiveChatMessage, LiveRoomItem, LiveRoomState, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { PollPulse2026Icon } from '../shared/Icons2026Pro';
 import { SplitComposerOrb } from '../layout/AppShell';
 import type { SharePayload } from '../shared/ShareSheetModal';
 import { useBackLayer, useLayout } from '../../context/LayoutContext';
@@ -1384,7 +1384,7 @@ export function LiveView({ user, lang, lastWsEvent, onOpenProfile, onShare }: Li
                   livePoll ? 'bg-[#25F4EE] text-black' : 'bg-black/55 hover:bg-black/75 text-white'
                 }`}
               >
-                <BarChart3 className="w-5 h-5" strokeWidth={2} />
+                <PollPulse2026Icon active={Boolean(livePoll)} className="w-5 h-5" />
               </button>
 
               <button

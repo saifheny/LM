@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  BarChart3,
   Clock,
   CornerDownLeft,
   Heart,
@@ -19,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { LiveChatMessage, LiveRoomState, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { PollPulse2026Icon } from '../shared/Icons2026Pro';
 import {
   formatCompact,
   formatLiveDuration,
@@ -264,7 +264,7 @@ export const LiveHostControlSheet = React.memo(function LiveHostControlSheet({
             }}
             className="w-full h-10 rounded-xl bg-[#25F4EE]/15 hover:bg-[#25F4EE]/25 border border-[#25F4EE]/30 text-xs font-bold text-[#25F4EE] flex items-center justify-center gap-2 cursor-pointer transition-colors"
           >
-            <BarChart3 className="w-4 h-4" />
+            <PollPulse2026Icon active className="w-4.5 h-4.5" />
             <span>{hasLivePoll ? 'تحديث الاستطلاع المباشر' : 'إطلاق استطلاع مباشر للمشاهدين'}</span>
           </button>
         </div>
@@ -352,7 +352,7 @@ export const LivePollCreatorModal = React.memo(function LivePollCreatorModal({
       >
         <div className="flex items-center justify-between pb-2 border-b border-white/[0.08]">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <BarChart3 className="w-4 h-4 text-[#25F4EE]" />
+            <PollPulse2026Icon active className="w-4.5 h-4.5" />
             <span>إنشاء استطلاع مباشر</span>
           </div>
           <button

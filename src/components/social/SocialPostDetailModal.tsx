@@ -12,7 +12,6 @@ import {
   Heart,
   Languages,
   MessageCircle,
-  Music,
   Pin,
   Plus,
   Repeat2,
@@ -22,6 +21,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import type { Lang, PostCommentItem, SocialPost, UserProfile } from '../../types';
 import { AiSummonBadge, MARKDOWN_LINK_COMPONENTS, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
@@ -1106,7 +1106,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                   )}
 
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
                       <button
                         type="button"
                         onClick={() => {
@@ -1127,6 +1127,18 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                           </div>
                         </div>
                       </button>
+                      {post.userId !== user.id && !isFollowingAuthor && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onToggleFollow(post.userId);
+                          }}
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FE2C55]/14 border border-[#FE2C55]/35 text-[#FE2C55] cursor-pointer transition-colors"
+                        >
+                          {lang === 'en' ? 'Follow' : 'متابعة'}
+                        </button>
+                      )}
                       {canTranslate && (
                         <PostTranslateIconButton
                           active={isTranslated}
@@ -1138,25 +1150,6 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {post.userId !== user.id && (
-                        <button
-                          type="button"
-                          onClick={() => onToggleFollow(post.userId)}
-                          className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold cursor-pointer transition-colors border ${
-                            isFollowingAuthor
-                              ? 'bg-white/[0.06] border-white/[0.14] text-[#D4D4D8] hover:border-[#FE2C55]/45 hover:text-[#FDA4AF]'
-                              : 'bg-[#FE2C55]/14 border-[#FE2C55]/35 text-[#FE2C55] hover:bg-[#FE2C55]/22 hover:text-[#FB7185]'
-                          }`}
-                        >
-                          {isFollowingAuthor
-                            ? lang === 'en'
-                              ? 'Unfollow'
-                              : 'إلغاء المتابعة'
-                            : lang === 'en'
-                              ? 'Follow'
-                              : 'متابعة'}
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => onToggleSave(post.id)}
@@ -1231,7 +1224,7 @@ export const SocialPostDetailModal = React.memo(function SocialPostDetailModal({
                       {post.musicUrl && !isPostSensitiveHidden && (
                         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2">
                           <div className="pointer-events-auto flex items-center gap-1.5 max-w-[82%]">
-                            <Music className={`w-3.5 h-3.5 shrink-0 ${isMusicPlaying ? 'text-[#34D399]' : 'text-white/80'}`} />
+                            <MusicDisc2026Icon active={isMusicPlaying} className="w-4 h-4 shrink-0" />
                             <span className="text-[11.5px] font-medium text-white truncate drop-shadow">
                               {post.musicTitle || 'موسيقى مرفقة'}
                             </span>

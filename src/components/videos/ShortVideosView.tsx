@@ -11,7 +11,6 @@ import {
   Heart,
   LayoutGrid,
   MessageCircle,
-  Music2,
   Plus,
   Share2,
 } from 'lucide-react';
@@ -19,7 +18,7 @@ import { ConversationItem, Lang, ShortVideoItem, UserProfile } from '../../types
 import { VolumeOrbControl, readSavedMediaVolume, saveMediaVolume } from '../shared/VolumeOrbControl';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import { TapBurstItem, TapBurstOverlay, createTapBurst } from '../shared/TapComboBurst';
-import { PulsePlayGlyph } from '../shared/Icons2026Pro';
+import { MusicDisc2026Icon, PulsePlayGlyph } from '../shared/Icons2026Pro';
 import { ActionMenuOrb } from '../shared/ActionOrb2026';
 import { ReportContentModal, ReportRequest, SensitiveMediaShield } from '../shared/SensitiveShield';
 import { useLayout } from '../../context/LayoutContext';
@@ -757,24 +756,14 @@ export function ShortVideosView({
                             <VerifiedIcon />
                           </span>
                         )}
-                        {v.userId !== user.id && (
+                        {v.userId !== user.id && !v.isFollowingAuthor && (
                           <button
                             type="button"
                             onClick={() => followCreator(v.userId)}
-                            className={`ms-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0 border ${
-                              v.isFollowingAuthor
-                                ? 'bg-black/45 border-white/25 text-white/90 hover:border-[#FE2C55]/60 hover:text-[#FDA4AF]'
-                                : 'bg-[#FE2C55]/90 border-[#FE2C55] text-white hover:bg-[#EA284E]'
-                            }`}
+                            className="ms-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0 border bg-[#FE2C55]/90 border-[#FE2C55] text-white"
                           >
-                            {v.isFollowingAuthor ? (
-                              <span>إلغاء المتابعة</span>
-                            ) : (
-                              <>
-                                <Plus className="w-3 h-3" strokeWidth={2.8} />
-                                <span>متابعة</span>
-                              </>
-                            )}
+                            <Plus className="w-3 h-3" strokeWidth={2.8} />
+                            <span>{lang === 'en' ? 'Follow' : 'متابعة'}</span>
                           </button>
                         )}
                       </div>
@@ -843,7 +832,7 @@ export function ShortVideosView({
                         onClick={() => openAudioSheet(v)}
                         className="flex items-center gap-2 text-xs text-white/90 hover:text-[#25F4EE] pt-0.5 max-w-full justify-start cursor-pointer transition-colors"
                       >
-                        <Music2 className="w-3.5 h-3.5 shrink-0" />
+                        <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
                         <span className="truncate">{v.audioTitle}</span>
                       </button>
                     </div>
@@ -878,16 +867,14 @@ export function ShortVideosView({
                           <UserAvatar initials={v.avatarInitials} avatarUrl={v.avatarUrl} size={42} />
                         </button>
 
-                        {v.userId !== user.id && (
+                        {v.userId !== user.id && !v.isFollowingAuthor && (
                           <button
                             type="button"
                             onClick={() => followCreator(v.userId)}
-                            title={v.isFollowingAuthor ? `إلغاء متابعة ${formatShortDisplayName(v.displayName)}` : `متابعة ${formatShortDisplayName(v.displayName)}`}
-                            className={`absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full border-2 border-black flex items-center justify-center cursor-pointer transition-transform ${
-                              v.isFollowingAuthor ? 'bg-white text-black hover:bg-[#FDA4AF]' : 'bg-[#FE2C55] hover:bg-[#EA284E] text-white'
-                            }`}
+                            title={lang === 'en' ? `Follow ${formatShortDisplayName(v.displayName)}` : `متابعة ${formatShortDisplayName(v.displayName)}`}
+                            className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full border-2 border-black flex items-center justify-center cursor-pointer bg-[#FE2C55] text-white"
                           >
-                            {v.isFollowingAuthor ? <Check className="w-3 h-3" strokeWidth={3} /> : <Plus className="w-3 h-3" strokeWidth={3} />}
+                            <Plus className="w-3 h-3" strokeWidth={3} />
                           </button>
                         )}
                       </div>
@@ -970,9 +957,9 @@ export function ShortVideosView({
                           type="button"
                           onClick={() => openAudioSheet(v)}
                           title={v.audioTitle || 'صفحة الصوت'}
-                          className="p-1 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] active:scale-95 transition-all"
+                          className="p-1 text-white hover:text-[#25F4EE] flex items-center justify-center cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
                         >
-                          <Music2 className="w-6 h-6" strokeWidth={2} />
+                          <MusicDisc2026Icon active className="w-6 h-6" />
                         </button>
                       </div>
                     </div>

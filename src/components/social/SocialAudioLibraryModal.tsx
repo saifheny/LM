@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Mic, Music, Music2, Pause, Play, Plus, RefreshCw, Search, Square, Upload, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mic, Pause, Play, Plus, RefreshCw, Search, Square, Upload, X } from 'lucide-react';
 import type { Lang, LicensedMusicTrack, SocialPost, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { SmartVoicePill } from '../shared/VoiceStudio2026';
 import { CloseOrbButton, StudioModalOverlay } from '../shared/ModalChrome2026';
 import { useBackLayer } from '../../context/LayoutContext';
@@ -371,8 +372,8 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
       <div className="max-h-[85vh] flex flex-col">
         <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-2xl bg-[#10B981]/15 border border-[#34D399]/30 flex items-center justify-center text-[#34D399]">
-              <Music className="w-4 h-4" />
+            <span className="w-8 h-8 rounded-2xl bg-[#10B981]/15 border border-[#34D399]/30 flex items-center justify-center">
+              <MusicDisc2026Icon active className="w-4.5 h-4.5" />
             </span>
             <div>
               <div className="text-sm font-bold text-white">{t(lang, 'audio_library')}</div>
@@ -425,7 +426,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
           ) : (
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 border-b border-white/[0.1] focus-within:border-[#25F4EE] pb-1.5 transition-colors">
-                <Music2 className="w-4 h-4 text-[#25F4EE] shrink-0" />
+                <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
                 <input
                   value={customAudioTitle}
                   onChange={e => setCustomAudioTitle(e.target.value)}
@@ -687,8 +688,8 @@ export const SocialAudioHubPortal = React.memo(function SocialAudioHubPortal({
         className="max-w-[640px] w-full mx-auto px-5 py-7 space-y-7 flex-1"
       >
         <div className="flex items-center gap-3.5">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/20 to-[#FE2C55]/20 flex items-center justify-center text-[#25F4EE] shrink-0">
-            <Music2 className="w-7 h-7" />
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/15 to-[#FE2C55]/15 flex items-center justify-center shrink-0">
+            <MusicDisc2026Icon active className="w-8 h-8" />
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-bold text-white truncate">
@@ -754,7 +755,7 @@ export const SocialAudioHubPortal = React.memo(function SocialAudioHubPortal({
             }}
             className="h-12 px-5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
           >
-            <Music className="w-4 h-4 text-[#25F4EE]" />
+            <MusicDisc2026Icon active className="w-4.5 h-4.5" />
             <span>{lang === 'en' ? 'Use Audio in Post' : 'استخدام الصوت في منشور'}</span>
           </button>
         </div>

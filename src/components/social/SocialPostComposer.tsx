@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart2, Image as ImageIcon, Maximize2, Minimize2, Music, Pause, Play, X } from 'lucide-react';
+import { Maximize2, Minimize2, Pause, Play, X } from 'lucide-react';
 import type { Lang, UserProfile } from '../../types';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { MusicDisc2026Icon, PhotoLens2026Icon, PollPulse2026Icon } from '../shared/Icons2026Pro';
 import { PublishActionButton } from '../shared/ModalChrome2026';
 import { useBackLayer } from '../../context/LayoutContext';
 import { apiPost, apiUploadFile } from '../../lib/api';
@@ -306,7 +307,7 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
 
           {selectedMusic && (
             <div className="mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#10B981]/12 border border-[#34D399]/35 text-xs text-[#6EE7B7]">
-              <Music className="w-3.5 h-3.5 shrink-0" />
+              <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-[200px] font-medium">{selectedMusic.title}</span>
               <button
                 type="button"
@@ -412,29 +413,29 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
                   type="button"
                   onClick={() => fileRef.current?.click()}
                   title="إضافة صور"
-                  className="w-9 h-9 rounded-full hover:bg-white/[0.08] text-[#A6A7B2] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                  className="w-9 h-9 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <ImageIcon className="w-5 h-5" strokeWidth={1.85} />
+                  <PhotoLens2026Icon active className="w-[21px] h-[21px]" />
                 </button>
                 <button
                   type="button"
                   onClick={onOpenMusicPicker}
                   title="إضافة موسيقى"
-                  className={`w-9 h-9 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-9 h-9 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors ${
                     selectedMusic ? 'text-[#25F4EE]' : 'text-[#A6A7B2] hover:text-white'
                   }`}
                 >
-                  <Music className="w-5 h-5" strokeWidth={1.85} />
+                  <MusicDisc2026Icon active={Boolean(selectedMusic)} className="w-[21px] h-[21px]" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowPollBuilder(v => !v)}
                   title="استطلاع"
-                  className={`w-9 h-9 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors ${
+                  className={`w-9 h-9 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors ${
                     showPollBuilder ? 'text-[#FE2C55]' : 'text-[#A6A7B2] hover:text-white'
                   }`}
                 >
-                  <BarChart2 className="w-5 h-5" strokeWidth={1.85} />
+                  <PollPulse2026Icon active={showPollBuilder} className="w-[21px] h-[21px]" />
                 </button>
               </div>
 
@@ -587,29 +588,29 @@ export const SocialPostComposer = React.memo(function SocialPostComposer({
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 title="إضافة صور"
-                className="w-10 h-10 rounded-full text-[#D4D4D8] hover:text-white hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
               >
-                <ImageIcon className="w-5 h-5" strokeWidth={1.9} />
+                <PhotoLens2026Icon active className="w-[22px] h-[22px]" />
               </button>
               <button
                 type="button"
                 onClick={onOpenMusicPicker}
                 title={selectedMusic ? selectedMusic.title : 'إضافة موسيقى'}
                 className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                  selectedMusic ? 'text-[#25F4EE] bg-[#25F4EE]/12' : 'text-[#D4D4D8] hover:text-white hover:bg-white/[0.08]'
+                  selectedMusic ? 'text-[#25F4EE] bg-[#25F4EE]/12' : 'text-[#D4D4D8] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
-                <Music className="w-5 h-5" strokeWidth={1.9} />
+                <MusicDisc2026Icon active={Boolean(selectedMusic)} className="w-[22px] h-[22px]" />
               </button>
               <button
                 type="button"
                 onClick={() => setShowPollBuilder(v => !v)}
                 title="استطلاع"
                 className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
-                  showPollBuilder ? 'text-[#FE2C55] bg-[#FE2C55]/15' : 'text-[#D4D4D8] hover:text-white hover:bg-white/[0.08]'
+                  showPollBuilder ? 'text-[#FE2C55] bg-[#FE2C55]/15' : 'text-[#D4D4D8] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
-                <BarChart2 className="w-5 h-5" strokeWidth={1.9} />
+                <PollPulse2026Icon active={showPollBuilder} className="w-[22px] h-[22px]" />
               </button>
             </div>
           </div>

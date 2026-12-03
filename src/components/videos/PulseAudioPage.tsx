@@ -1,8 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, ChevronRight, Music2 } from 'lucide-react';
+import { Camera, ChevronRight } from 'lucide-react';
 import type { Lang, ShortVideoItem } from '../../types';
 import { useBackLayer } from '../../context/LayoutContext';
+import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { compactNum } from './pulseHelpers';
 
 interface PulseAudioPageProps {
@@ -62,8 +63,8 @@ export const PulseAudioPage = React.memo(function PulseAudioPage({
       >
         <div className="space-y-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/20 to-[#FE2C55]/20 flex items-center justify-center text-[#25F4EE] shrink-0">
-              <Music2 className="w-7 h-7" />
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#25F4EE]/15 to-[#FE2C55]/15 flex items-center justify-center shrink-0">
+              <MusicDisc2026Icon active className="w-8 h-8" />
             </div>
             <div className="min-w-0">
               <div className="text-base font-bold text-white truncate">{audioTitle}</div>
@@ -91,7 +92,7 @@ export const PulseAudioPage = React.memo(function PulseAudioPage({
               }}
               className="w-full h-11 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
-              <Music2 className="w-4 h-4 text-[#25F4EE]" />
+              <MusicDisc2026Icon active className="w-4.5 h-4.5" />
               <span>نشر الصوت في المجتمع</span>
             </button>
           </div>

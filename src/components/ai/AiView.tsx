@@ -9,7 +9,6 @@ import {
   KeyRound,
   ExternalLink,
   Globe,
-  Image as ImageIcon,
   History,
   MoreVertical,
   Pencil,
@@ -20,7 +19,6 @@ import {
   Mic,
   Play,
   Pause,
-  Music,
   Film,
   FileText,
   Radio,
@@ -31,6 +29,7 @@ import {
 import { Lang, PlatformSearchCard, UserProfile } from '../../types';
 import { ObsidianComposerPill, ChromeArrowButton } from '../shared/HardwareUI';
 import { SmartVoicePill, LiveVoiceRecorder } from '../shared/VoiceStudio2026';
+import { MusicDisc2026Icon, PhotoLens2026Icon } from '../shared/Icons2026Pro';
 import { MARKDOWN_LINK_COMPONENTS, RichMessageText } from '../shared/LmBrandMark';
 import { FacebookReactionButton } from '../shared/TelegramReactions';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
@@ -1416,9 +1415,9 @@ export function AiView({
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
                           title="إرفاق صورة واحدة (حتى 8MB)"
-                          className="w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                          className="w-9 h-9 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
                         >
-                          <ImageIcon className="w-[17px] h-[17px]" strokeWidth={1.85} />
+                          <PhotoLens2026Icon active className="w-[19px] h-[19px]" />
                         </button>
                       </div>
 
@@ -1600,7 +1599,7 @@ export function AiView({
                                           : 'حساب';
                               const KindIcon =
                                 card.kind === 'track'
-                                  ? Music
+                                  ? MusicDisc2026Icon
                                   : card.kind === 'video'
                                     ? Film
                                     : card.kind === 'live'
@@ -2032,9 +2031,9 @@ export function AiView({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       title="إرفاق صورة واحدة (حتى 8MB)"
-                      className="w-8 h-8 rounded-full bg-white/[0.05] hover:bg-white/[0.12] text-[#A1A1AA] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-8 h-8 rounded-full hover:bg-white/[0.06] flex items-center justify-center cursor-pointer transition-colors"
                     >
-                      <ImageIcon className="w-[16px] h-[16px]" strokeWidth={1.85} />
+                      <PhotoLens2026Icon active className="w-[18px] h-[18px]" />
                     </button>
 
                     {prompt.trim() || attachedFile ? (
@@ -2120,8 +2119,8 @@ export function AiView({
                   className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/[0.08]"
                 />
               ) : (
-                <span className="w-11 h-11 rounded-xl bg-white/[0.08] text-[#25F4EE] flex items-center justify-center shrink-0">
-                  <Music className="w-5 h-5" />
+                <span className="w-11 h-11 rounded-xl bg-white/[0.08] flex items-center justify-center shrink-0">
+                  <MusicDisc2026Icon active className="w-5 h-5" />
                 </span>
               )}
               <div className="min-w-0 flex-1 text-start">

@@ -4,7 +4,6 @@ import {
   Check,
   ExternalLink,
   MessageCircle,
-  Music,
   Pin,
   Plus,
   Repeat2,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Lang, SocialPost } from '../../types';
 import { AiSummonBadge, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { StickerAttachment } from '../shared/StickerAttachment';
 import { PreviewCommentVoiceButton, SmartVoicePill } from '../shared/VoiceStudio2026';
@@ -200,6 +200,18 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 {formatShortDisplayName(post.displayName)}
               </button>
               {post.verified && <VerifiedIcon />}
+              {post.userId !== currentUserId && !isFollowingAuthor && (
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onToggleFollow(post.userId);
+                  }}
+                  className="ms-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FE2C55]/14 border border-[#FE2C55]/35 text-[#FE2C55] cursor-pointer transition-colors"
+                >
+                  {lang === 'en' ? 'Follow' : 'متابعة'}
+                </button>
+              )}
               <span className="text-[#585860]">·</span>
               <span className="text-xs text-[#7A7A85]">{formatRelativeTime(post.createdAt, lang)}</span>
               {post.isEdited && <span className="text-[10.5px] text-[#7A7A85]">(معدّل)</span>}
@@ -214,25 +226,6 @@ export const SocialPostCard = React.memo(function SocialPostCard({
             </div>
 
             <div onClick={e => e.stopPropagation()} className="flex items-center gap-1.5 shrink-0">
-              {post.userId !== currentUserId && (
-                <button
-                  type="button"
-                  onClick={() => onToggleFollow(post.userId)}
-                  className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold cursor-pointer transition-colors border ${
-                    isFollowingAuthor
-                      ? 'bg-white/[0.06] border-white/[0.14] text-[#D4D4D8] hover:border-[#FE2C55]/45 hover:text-[#FDA4AF]'
-                      : 'bg-[#FE2C55]/14 border-[#FE2C55]/35 text-[#FE2C55] hover:bg-[#FE2C55]/22 hover:text-[#FB7185]'
-                  }`}
-                >
-                  {isFollowingAuthor
-                    ? lang === 'en'
-                      ? 'Unfollow'
-                      : 'إلغاء المتابعة'
-                    : lang === 'en'
-                      ? 'Follow'
-                      : 'متابعة'}
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => onToggleSave(post.id)}
@@ -355,11 +348,7 @@ export const SocialPostCard = React.memo(function SocialPostCard({
                 >
                   <div className="pointer-events-auto flex items-center gap-1.5 max-w-[82%]">
                     <div className="flex items-center gap-1.5 py-0.5 drop-shadow-[0_1px_5px_rgba(0,0,0,0.95)] min-w-0">
-                      <Music
-                        className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                          isMusicPlaying ? 'text-[#34D399]' : 'text-white/80'
-                        }`}
-                      />
+                      <MusicDisc2026Icon active={isMusicPlaying} className="w-4 h-4 shrink-0" />
                       {isMusicPlaying && (
                         <span className="inline-flex items-end gap-[2px] h-3 shrink-0">
                           <span className="w-[2px] h-2 bg-[#34D399] rounded-full animate-pulse" />

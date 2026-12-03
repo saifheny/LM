@@ -4,7 +4,6 @@ import {
   AtSign,
   Camera,
   Check,
-  Image as ImageIcon,
   Layers,
   MapPin,
   RotateCcw,
@@ -21,6 +20,7 @@ import type { Lang, UserProfile } from '../../types';
 import { api, apiUploadFile } from '../../lib/api';
 import { countNameWords, clampNameToMaxWords } from '../../lib/nameFormat';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { DefaultProfileCoverArt, PhotoLens2026Icon } from '../shared/Icons2026Pro';
 import { BackOrbButton, PublishActionButton } from '../shared/ModalChrome2026';
 
 export type ProfileEditorInitialSection = 'identity' | 'avatar' | 'cover';
@@ -430,7 +430,7 @@ export function ProfileEditorFullPage({
                   <img src={coverUrl} alt="" className="w-full h-full object-cover" />
                 )
               ) : (
-                <div className="w-full h-full bg-gradient-to-tr from-[#1D1725] via-[#241B29] to-[#13222A]" />
+                <DefaultProfileCoverArt compact />
               )}
               <div className="absolute inset-0 bg-gradient-to-t from-[#14151D] via-transparent to-black/25" />
             </div>
@@ -926,7 +926,7 @@ export function ProfileEditorFullPage({
                   onClick={() => fileCoverRef.current?.click()}
                   className="w-full h-12 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <ImageIcon className="w-4 h-4 text-[#25F4EE]" />
+                  <PhotoLens2026Icon active className="w-4.5 h-4.5" />
                   <span>{uploadingCover ? 'جارٍ رفع الغلاف...' : 'اختيار صورة غلاف من الجهاز'}</span>
                 </button>
                 {coverUrl && (

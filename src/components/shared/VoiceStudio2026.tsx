@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, Mic, X, Captions, Loader2, AlertCircle, Sparkles, Music } from 'lucide-react';
+import { Play, Pause, Mic, X, Captions, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 import { ChromeArrowButton } from './HardwareUI';
+import { MusicDisc2026Icon } from './Icons2026Pro';
 import { apiPost } from '../../lib/api';
 
 const PLACEHOLDER_TRANSCRIPTS = new Set([
@@ -352,7 +353,7 @@ export function SmartVoicePill({
 
       {title && (
         <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#D4D4D8] truncate px-0.5">
-          <Music className="w-3.5 h-3.5 text-[#25F4EE] shrink-0" />
+          <MusicDisc2026Icon active className="w-4 h-4 shrink-0" />
           <span className="truncate">{title}</span>
         </div>
       )}

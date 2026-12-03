@@ -29,6 +29,7 @@ import { ProfileEditorFullPage, type ProfileEditorInitialSection } from './Profi
 import { ChromeArrowButton } from '../shared/HardwareUI';
 import {
   CoverCanvasIcon,
+  DefaultProfileCoverArt,
   NavCommunityIcon,
   NavPulseIcon,
   PortraitStudioIcon,
@@ -609,19 +610,17 @@ export function ProfileView({
         {/* 2026 BORDERLESS FULL-BLEED COVER (ZERO Outer Container Box!) */}
         <div ref={coverSentinelRef} className="relative h-44 sm:h-56 w-full overflow-hidden bg-[#0E0E12]">
           {profileUser.coverUrl ? (
-            <img
-              src={profileUser.coverUrl}
-              alt=""
-              className="w-full h-full object-cover"
-            />
+            profileUser.coverUrl.startsWith('grad:') ? (
+              <div className="w-full h-full" style={{ background: profileUser.coverUrl.slice(5) }} />
+            ) : (
+              <img
+                src={profileUser.coverUrl}
+                alt=""
+                className="w-full h-full object-cover"
+              />
+            )
           ) : (
-            <div
-              style={{
-                background:
-                  'linear-gradient(135deg, #161210 0%, #1E1415 50%, #0E1514 100%)',
-              }}
-              className="w-full h-full"
-            />
+            <DefaultProfileCoverArt />
           )}
           {/* Seamless Melt into TikTok Matte Canvas */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#121212] via-[#121212]/45 to-black/15" />
@@ -736,7 +735,7 @@ export function ProfileView({
                     }`}
                   >
                     {isFollowing ? <UserCheck className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
-                    <span>{isFollowing ? (lang === 'ar' ? 'متابَع' : 'Following') : lang === 'ar' ? 'متابعة' : 'Follow'}</span>
+                    <span>{isFollowing ? (lang === 'ar' ? 'إلغاء المتابعة' : 'Unfollow') : lang === 'ar' ? 'متابعة' : 'Follow'}</span>
                   </button>
 
                   {!profileUser.isAiAccount && (
