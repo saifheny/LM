@@ -1,8 +1,15 @@
 import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig } from '../db.ts';
-import { executeScopedAction } from './actions.ts';
+import { executeScopedAction, type PublishedPostBubbleSummary } from './actions.ts';
 import { getAiPermissions, type PendingAiAction, type ScopedToolName } from './permissions.ts';
-import { isExplicitWebOrGeneralQuery, isInternalPlatformQuery } from '../webSearch.ts';
+import {
+  cleanWebSearchTopic,
+  isExplicitWebOrGeneralQuery,
+  isInternalPlatformQuery,
+  searchExternalImagesAndInfo,
+  type ExternalWebImage,
+  type WebSourceCitation,
+} from '../webSearch.ts';
 import {
   buildFullUserPlatformSnapshot,
   detectPlatformSearchScope,
@@ -17,7 +24,11 @@ import {
  * Inspects user's prompt for platform read lookups & actionable user commands.
  * NEVER triggers LM community search when user asks a web, weather, tech, or general question!
  */
-export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
+export function runPlatformToolPrepass(
+  actorUserId: string,
+  prompt: string,
+  options: { deferAutoExecute?: boolean } = {}
+): {
   toolContextText: string | null;
   preparedActions: PendingAiAction[];
   autoExecutedSummaries: string[];
@@ -270,7 +281,7 @@ export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
     });
   }
 
-  if (perms.auto_execute_actions && preparedActions.length > 0) {
+  if (!options.deferAutoExecute && perms.auto_execute_actions && preparedActions.length > 0) {
     for (const act of preparedActions) {
       const execOut = executeScopedAction(actorUserId, act);
       act.executed = execOut.ok;
@@ -278,7 +289,7 @@ export function runPlatformToolPrepass(actorUserId: string, prompt: string): {
       autoExecutedSummaries.push(execOut.message);
     }
     contexts.push(`[إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]:\n${autoExecutedSummaries.join('\n')}`);
-  } else if (preparedActions.length > 0) {
+  } else if (!options.deferAutoExecute && preparedActions.length > 0) {
     contexts.push(
       `[إجراءات جاهزة تنتظر موافقة المستخدم (لا تدّعي أنك نفذتها بعد، بل اعرضها عليه بوضوح ليؤكدها بزر التنفيذ)]:\n` +
         preparedActions.map(a => `• ${a.title} -> ${a.targetLabel}: "${a.previewText}"`).join('\n')
@@ -416,33 +427,135 @@ async function planStructuredActionsWithLlm(actorUserId: string, prompt: string,
   }
 }
 
+function cleanCriteriaTopic(raw: string): string {
+  return cleanWebSearchTopic(
+    raw
+      .replace(
+        /(?:اختار|اختر|هات|جيب|رشح|ابحث\s*عن|اعرض|انشر|نشر|اكتب)\s*(?:لي\s*)?(?:صورة|صور|منشور|بوست)?/gi,
+        ' '
+      )
+      .replace(
+        /(?:من\s*(?:ال)?منصة|داخل\s*(?:ال)?منصة|مطابقة\s*للمعايير|للمعايير|مطابقة|ولو\s*ما\s*فيش|لو\s*مفيش|مكتبة\s*خارجية|افتح\s*مكتبة|من\s*مكتبة|المجتمع|الحساب)/gi,
+        ' '
+      )
+  ).trim();
+}
+
+function findPlatformMatchingImageUrl(criteriaQuery: string): {
+  url: string;
+  sourceLabel: string;
+  title: string;
+} | null {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه')
+      .replace(/[\u064B-\u065F\u0670]/g, '');
+
+  const cleaned = cleanCriteriaTopic(criteriaQuery);
+  const tokens = Array.from(
+    new Set(
+      norm(cleaned)
+        .split(/\s+/)
+        .filter(t => t.length >= 3)
+    )
+  ).slice(0, 6);
+  if (tokens.length === 0) return null;
+
+  const isImgUrl = (u?: string | null) =>
+    Boolean(u && (u.startsWith('/uploads/') || /^https:\/\//i.test(u)) && !/\.(mp4|webm|mov|mp3|wav|m4a)(\?|$)/i.test(u));
+
+  const postRows = db
+    .prepare('SELECT id, content, topic, media_summary, media_url FROM posts WHERE media_url IS NOT NULL ORDER BY rowid DESC LIMIT 80')
+    .all() as Array<{ id: string; content: string; topic?: string; media_summary?: string | null; media_url?: string | null }>;
+
+  for (const p of postRows) {
+    if (!isImgUrl(p.media_url)) continue;
+    const hay = norm(`${p.content} ${p.topic || ''} ${p.media_summary || ''}`);
+    if (tokens.some(t => hay.includes(t))) {
+      return {
+        url: String(p.media_url),
+        sourceLabel: 'صورة مطابقة من وسائط منصة LM ✓',
+        title: String(p.content || p.topic || 'صورة من المنصة').slice(0, 70),
+      };
+    }
+  }
+
+  const vidRows = db
+    .prepare('SELECT id, title, description, tags, poster_url FROM short_videos WHERE poster_url IS NOT NULL ORDER BY rowid DESC LIMIT 40')
+    .all() as Array<{ id: string; title: string; description?: string | null; tags?: string | null; poster_url?: string | null }>;
+
+  for (const v of vidRows) {
+    if (!isImgUrl(v.poster_url)) continue;
+    const hay = norm(`${v.title} ${v.description || ''} ${v.tags || ''}`);
+    if (tokens.some(t => hay.includes(t))) {
+      return {
+        url: String(v.poster_url),
+        sourceLabel: 'صورة مصغّرة مطابقة من فيديوهات نبض LM ✓',
+        title: String(v.title || 'من نبض').slice(0, 70),
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
- * Full async agentic prepass combining instant SQLite snapshot, FTS5 search, deterministic rules, and multi-step LLM planning.
+ * Full async agentic prepass combining instant SQLite snapshot, FTS5 search, deterministic rules,
+ * platform-first -> external-web media matching, and multi-step LLM planning.
  */
 export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: string): Promise<{
   toolContextText: string | null;
   preparedActions: PendingAiAction[];
   autoExecutedSummaries: string[];
   platformResults: PlatformSearchCard[];
+  publishedPosts: PublishedPostBubbleSummary[];
+  externalImages: ExternalWebImage[];
+  externalSources: WebSourceCitation[];
   permissionPrompt: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
 }> {
-  const base = runPlatformToolPrepass(actorUserId, prompt);
+  const base = runPlatformToolPrepass(actorUserId, prompt, { deferAutoExecute: true });
   const clean = (prompt || '').trim();
   if (!clean || !actorUserId || actorUserId === 'lm_ai') {
-    return { ...base, platformResults: [], permissionPrompt: null };
+    return {
+      ...base,
+      platformResults: [],
+      publishedPosts: [],
+      externalImages: [],
+      externalSources: [],
+      permissionPrompt: null,
+    };
   }
 
   const perms = getAiPermissions(actorUserId);
   const permissionPrompt = !perms.auto_execute_actions
     ? { autoExecuteEnabled: false, ctaLabel: 'تفعيل الصلاحيات الكاملة' }
     : null;
-  const webOrGeneralOnly = isExplicitWebOrGeneralQuery(clean) && !isInternalPlatformQuery(clean);
+
+  const wantsPublishPost =
+    /(?:انشر|نشر|اعمل\s*(?:لي\s*)?(?:منشور|بوست)|اكتب\s*(?:لي\s*)?(?:منشور|بوست).*انشر|منشور\s*جديد)/i.test(clean);
+  const wantsMediaOrExternalResearch =
+    /(?:اختار|اختر|هات|دور\s*على|ابحث\s*عن).*(?:صورة|صور|مكتبة\s*خارجية|من\s*الإنترنت|من\s*الانترنت|مطابقة)/i.test(
+      clean
+    ) || /مكتبة\s*خارجية/i.test(clean);
+
+  const webOrGeneralOnly =
+    isExplicitWebOrGeneralQuery(clean) &&
+    !isInternalPlatformQuery(clean) &&
+    !wantsPublishPost &&
+    !wantsMediaOrExternalResearch;
+
   if (webOrGeneralOnly) {
     return {
       toolContextText: base.toolContextText,
       preparedActions: [],
       autoExecutedSummaries: [],
       platformResults: [],
+      publishedPosts: [],
+      externalImages: [],
+      externalSources: [],
       permissionPrompt: null,
     };
   }
@@ -478,55 +591,140 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
     }
   }
 
-  const mergedBaseContext = [extraLookupText, base.toolContextText].filter(Boolean).join('\n\n') || null;
+  // Platform-first -> External library image & ChatGPT-style organized info fallback
+  let selectedMedia: { url: string; sourceLabel: string } | null = null;
+  let externalImages: ExternalWebImage[] = [];
+  let externalSources: WebSourceCitation[] = [];
+  let researchBriefCtx: string | null = null;
 
-  const looksPureReadQuestion =
-    /^(?:ممكن\s+تقولي|قولي|مين|إيه|ايه|هل|فين|ازاي|إزاي|كم|احكيلي|وريني)\b/i.test(clean) &&
-    !/(?:ابعت|ابعث|أرسل|راسل|انشر|علق|فك|احظر|امسح|احذف|اعمل|خلي|ولد|أنشئ|غير|صالح)/i.test(clean);
-  const hasActionSignal = /(?:ابعت|ابعث|أرسل|راسل|كلم|انشر|علق|فك|شيل|ارفع|الغي|احظر|امسح|احذف|اعمل|تابع|فولو|لايك|خلي|ولد|أنشئ|غير|اتصالح|صالح)/i.test(clean);
-
-  if (base.preparedActions.length === 0 && hasActionSignal && !looksPureReadQuestion) {
-    const snapshot = mergedBaseContext || buildFullUserPlatformSnapshot(actorUserId);
-    const planned = await planStructuredActionsWithLlm(actorUserId, clean, snapshot);
-    if (planned.length > 0) {
-      if (perms.auto_execute_actions) {
-        const autoExec: string[] = [];
-        for (const act of planned) {
-          const out = executeScopedAction(actorUserId, act);
-          act.executed = out.ok;
-          act.resultMessage = out.message;
-          autoExec.push(out.message);
-        }
-        return {
-          toolContextText: [mergedBaseContext, `[إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]:\n${autoExec.join('\n')}`]
-            .filter(Boolean)
-            .join('\n\n'),
-          preparedActions: planned,
-          autoExecutedSummaries: autoExec,
-          platformResults,
-          permissionPrompt,
+  if (wantsPublishPost || wantsMediaOrExternalResearch) {
+    const platformImg = findPlatformMatchingImageUrl(clean);
+    if (platformImg && !/مكتبة\s*خارجية\s*فقط|من\s*الإنترنت\s*فقط/i.test(clean)) {
+      selectedMedia = { url: platformImg.url, sourceLabel: platformImg.sourceLabel };
+      researchBriefCtx = `[فحص وسائط المنصة ✓]: تم العثور على صورة مطابقة للمعايير داخل منصة LM ("${platformImg.title}") -> ${platformImg.url}`;
+    } else {
+      const ext = await searchExternalImagesAndInfo(cleanCriteriaTopic(clean) || clean);
+      externalImages = ext.images;
+      externalSources = ext.sources;
+      if (ext.images[0]) {
+        selectedMedia = {
+          url: ext.images[0].url,
+          sourceLabel: `مكتبة خارجية (${ext.images[0].source})`,
         };
       }
-      return {
-        toolContextText: [
-          mergedBaseContext,
-          `[إجراءات جاهزة تنتظر موافقة المستخدم]:\n` + planned.map(a => `• ${a.title} -> ${a.targetLabel}: "${a.previewText}"`).join('\n'),
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-        preparedActions: planned,
-        autoExecutedSummaries: [],
-        platformResults,
-        permissionPrompt,
-      };
+      researchBriefCtx = [
+        `[فحص وسائط المنصة]: لم تُعثر صورة مطابقة تمامًا داخل المنصة، فتم فتح المكتبة الخارجية المفتوحة وجلب الوسائط والمعلومات المنظمة:`,
+        ext.organizedSummary,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
     }
   }
 
+  const mergedBaseContext = [researchBriefCtx, extraLookupText, base.toolContextText].filter(Boolean).join('\n\n') || null;
+
+  const looksPureReadQuestion =
+    /^(?:ممكن\s+تقولي|قولي|مين|إيه|ايه|هل|فين|ازاي|إزاي|كم|احكيلي|وريني)\b/i.test(clean) &&
+    !/(?:ابعت|ابعث|أرسل|راسل|انشر|علق|فك|احظر|امسح|احذف|اعمل|خلي|ولد|أنشئ|غير|صالح|اختار\s*صورة)/i.test(clean);
+  const hasActionSignal = /(?:ابعت|ابعث|أرسل|راسل|كلم|انشر|نشر|علق|فك|شيل|ارفع|الغي|احظر|امسح|احذف|اعمل|تابع|فولو|لايك|خلي|ولد|أنشئ|غير|اتصالح|صالح)/i.test(clean);
+
+  // Collect any publish_post that ran synchronously inside base or add fallback when post intent is explicit
+  const publishedPosts: PublishedPostBubbleSummary[] = [];
+
+  let finalActions: PendingAiAction[] = [...base.preparedActions];
+  let finalAutoSummaries: string[] = [...base.autoExecutedSummaries];
+
+  if (finalActions.length === 0 && hasActionSignal && !looksPureReadQuestion) {
+    const snapshot = mergedBaseContext || buildFullUserPlatformSnapshot(actorUserId);
+    const planned = await planStructuredActionsWithLlm(actorUserId, clean, snapshot);
+    finalActions = planned;
+  }
+
+  // Deterministic smart fallback when user asks AI to publish a post (even without external LLM planner!)
+  if (wantsPublishPost && !finalActions.some(a => a.tool === 'publish_post')) {
+    const topicClean = cleanCriteriaTopic(clean) || clean.slice(0, 80);
+    const draftContent = selectedMedia
+      ? `${topicClean}\n\n#LM #محتوى_جديد`
+      : topicClean || 'مشاركة جديدة في مجتمع LM ✨';
+    finalActions.push({
+      id: `act_${uuid().slice(0, 7)}`,
+      tool: 'publish_post',
+      title: 'نشر منشور باسمك',
+      description: 'نشر في صفحة المجتمع بحسابك',
+      targetLabel: 'المجتمع',
+      previewText: draftContent.slice(0, 140),
+      params: {
+        content: draftContent,
+        topic: 'عام',
+        ...(selectedMedia ? { mediaUrl: selectedMedia.url, mediaSourceLabel: selectedMedia.sourceLabel } : {}),
+      },
+    });
+  }
+
+  // Ensure every publish_post action receives verified chosen media if not already attached
+  if (selectedMedia) {
+    finalActions = finalActions.map(act =>
+      act.tool === 'publish_post' && !act.params.mediaUrl
+        ? {
+            ...act,
+            params: {
+              ...act.params,
+              mediaUrl: selectedMedia!.url,
+              mediaSourceLabel: selectedMedia!.sourceLabel,
+            },
+          }
+        : act
+    );
+  }
+
+  // Execute auto-authorized actions (or re-run freshly added ones when permissions allow auto execution)
+  if (perms.auto_execute_actions && finalActions.length > 0) {
+    const autoExec: string[] = [];
+    for (const act of finalActions) {
+      if (!act.executed) {
+        const out = executeScopedAction(actorUserId, act);
+        act.executed = out.ok;
+        act.resultMessage = out.message;
+        if (out.publishedPost) publishedPosts.push(out.publishedPost);
+        autoExec.push(out.message);
+      } else if (act.tool === 'publish_post' && act.params.content) {
+        // Recover reference when synchronous prepass ran before media attachment
+      }
+    }
+    if (autoExec.length > 0) finalAutoSummaries = Array.from(new Set([...finalAutoSummaries, ...autoExec]));
+    return {
+      toolContextText: [mergedBaseContext, `[إجراءات تم تنفيذها تلقائيًا بتفويضك الكامل الآن ✅]:\n${finalAutoSummaries.join('\n')}`]
+        .filter(Boolean)
+        .join('\n\n'),
+      preparedActions: finalActions,
+      autoExecutedSummaries: finalAutoSummaries,
+      platformResults,
+      publishedPosts,
+      externalImages,
+      externalSources,
+      permissionPrompt,
+    };
+  }
+
+  const finalCtx =
+    finalActions.length > 0
+      ? [
+          mergedBaseContext,
+          `[إجراءات جاهزة تنتظر موافقة المستخدم]:\n` +
+            finalActions.map(a => `• ${a.title} -> ${a.targetLabel}: "${a.previewText}"`).join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+      : mergedBaseContext;
+
   return {
-    toolContextText: mergedBaseContext,
-    preparedActions: base.preparedActions,
-    autoExecutedSummaries: base.autoExecutedSummaries,
+    toolContextText: finalCtx,
+    preparedActions: finalActions,
+    autoExecutedSummaries: finalAutoSummaries,
     platformResults,
+    publishedPosts,
+    externalImages,
+    externalSources,
     permissionPrompt,
   };
 }

@@ -7,10 +7,33 @@ import { createNotification } from '../services/common.ts';
 import { broadcast } from '../services/realtime.ts';
 import { getAiPermissions, type PendingAiAction } from './permissions.ts';
 
+export interface PublishedPostBubbleSummary {
+  id: string;
+  content: string;
+  mediaUrl?: string | null;
+  mediaSourceLabel?: string | null;
+  topic: string;
+  authorName: string;
+  createdAt: string;
+}
+
+function normalizeActionMediaUrl(raw?: unknown): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/uploads/') || /^https:\/\//i.test(trimmed)) {
+    return trimmed.slice(0, 600);
+  }
+  return null;
+}
+
 /**
  * Executes a validated platform action on behalf of the authenticated actorUserId.
  */
-export function executeScopedAction(actorUserId: string, action: PendingAiAction): { ok: boolean; message: string; refId?: string } {
+export function executeScopedAction(
+  actorUserId: string,
+  action: PendingAiAction
+): { ok: boolean; message: string; refId?: string; publishedPost?: PublishedPostBubbleSummary } {
   if (!actorUserId || actorUserId === 'lm_ai') {
     return { ok: false, message: 'مطلوب حساب مستخدم صالح لتنفيذ الأمر.' };
   }
@@ -101,14 +124,31 @@ export function executeScopedAction(actorUserId: string, action: PendingAiAction
     if (!perms.allow_post_social) return { ok: false, message: 'تم تعطيل صلاحية النشر في إعداداتك.' };
     const content = String(action.params.content || action.previewText || '').trim();
     if (!content) return { ok: false, message: 'محتوى المنشور فارغ.' };
+    const mediaUrl = normalizeActionMediaUrl(action.params.mediaUrl);
+    const mediaUrlsJson = mediaUrl ? JSON.stringify([mediaUrl]) : '[]';
+    const mediaSourceLabel = action.params.mediaSourceLabel ? String(action.params.mediaSourceLabel) : null;
+    const topic = String(action.params.topic || 'عام').slice(0, 40);
     const pid = `p_${uuid().slice(0, 8)}`;
     const nowStr = new Date().toISOString();
     db.prepare(`
       INSERT INTO posts (id, user_id, topic, content, media_url, media_urls_json, location, score, likes_count, comments_count, shares_count, created_at)
-      VALUES (?, ?, ?, ?, NULL, '[]', 'القاهرة', 1, 1, 0, 0, ?)
-    `).run(pid, actorUserId, String(action.params.topic || 'عام'), content, nowStr);
+      VALUES (?, ?, ?, ?, ?, ?, 'القاهرة', 1, 1, 0, 0, ?)
+    `).run(pid, actorUserId, topic, content, mediaUrl, mediaUrlsJson, nowStr);
     broadcast('social:new_post', { id: pid });
-    return { ok: true, message: `تم نشر المنشور باسمك (${actor.display_name}) في المجتمع ✓`, refId: pid };
+    return {
+      ok: true,
+      message: `تم نشر المنشور باسمك (${actor.display_name}) في المجتمع ✓`,
+      refId: pid,
+      publishedPost: {
+        id: pid,
+        content,
+        mediaUrl,
+        mediaSourceLabel,
+        topic,
+        authorName: actor.display_name,
+        createdAt: nowStr,
+      },
+    };
   }
 
   if (action.tool === 'react_post') {

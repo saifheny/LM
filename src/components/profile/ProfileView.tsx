@@ -12,9 +12,7 @@ import {
   MessageCircle,
   Pin,
   Play,
-  QrCode,
   Repeat2,
-  Share2,
   ShieldBan,
   UserCheck,
   UserPlus,
@@ -30,11 +28,15 @@ import { ProfileEditorFullPage, type ProfileEditorInitialSection } from './Profi
 import { ChromeArrowButton } from '../shared/HardwareUI';
 import {
   CoverCanvasIcon,
+  CreatePostSpark2026Icon,
   DefaultProfileCoverArt,
+  NavAiIcon,
   NavCommunityIcon,
   NavPulseIcon,
   PortraitStudioIcon,
+  StoryActiveEmblem2026,
   StylusEditIcon,
+  UnifiedShareQr2026Icon,
 } from '../shared/Icons2026Pro';
 import { type ActionMenuExtraItem, ActionMenuOrb } from '../shared/ActionOrb2026';
 import { CloseOrbButton, PublishActionButton } from '../shared/ModalChrome2026';
@@ -60,6 +62,8 @@ interface ProfileViewProps {
   onOpenPostComments?: (postId: string) => void;
   onOpenVideo?: (videoId: string) => void;
   onOpenVideos: () => void;
+  onCreatePost?: () => void;
+  onOpenAiCreatePost?: () => void;
 }
 
 function compactNum(n: number): string {
@@ -81,6 +85,8 @@ export function ProfileView({
   onOpenPostComments,
   onOpenVideo,
   onOpenVideos,
+  onCreatePost,
+  onOpenAiCreatePost,
 }: ProfileViewProps) {
   useRelativeTimeTick(30_000);
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
@@ -687,7 +693,7 @@ export function ProfileView({
   }
 
   return (
-    <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5] relative overflow-x-clip">
+    <div className="min-h-full w-full lm-surface-canvas text-[#F2F2F5] relative overflow-x-clip transition-colors duration-300">
       {/* Containerless Floating Top Tabs Strip when scrolled past inline tabs — click any tab to switch & return to top */}
       {tabsFloating && (
         <div
@@ -750,8 +756,8 @@ export function ProfileView({
       )}
 
       <div className="max-w-[720px] mx-auto pb-28">
-        {/* 2026 BORDERLESS FULL-BLEED COVER (ZERO Outer Container Box!) */}
-        <div ref={coverSentinelRef} className="relative h-44 sm:h-56 w-full overflow-hidden bg-black">
+        {/* 2026 BORDERLESS FULL-BLEED COVER (ZERO Outer Container Box — Matches Active Theme 100%) */}
+        <div ref={coverSentinelRef} className="relative h-44 sm:h-56 w-full overflow-hidden lm-cover-canvas">
           {profileUser.coverUrl ? (
             profileUser.coverUrl.startsWith('grad:') ? (
               <div className="w-full h-full" style={{ background: profileUser.coverUrl.slice(5) }} />
@@ -765,8 +771,8 @@ export function ProfileView({
           ) : (
             <DefaultProfileCoverArt />
           )}
-          {/* Seamless Melt into TikTok Matte Canvas */}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#121212] via-[#121212]/45 to-black/15" />
+          {/* Seamless Theme-Matched Melt into Active Surface Canvas */}
+          <div className="pointer-events-none absolute inset-0 lm-cover-melt" />
 
           {isMe && (
             <button
@@ -780,29 +786,56 @@ export function ProfileView({
           )}
         </div>
 
-        {/* FLOATING BORDERLESS IDENTITY STAGE (Directly on Open Matte Canvas — ZERO Containers!) */}
+        {/* FLOATING BORDERLESS IDENTITY STAGE (Directly on Open Canvas — ZERO Containers!) */}
         <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-5">
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div className="relative">
               <div
-                role={isMe ? 'button' : undefined}
-                tabIndex={isMe ? 0 : undefined}
+                role={hasActiveStory || isMe ? 'button' : undefined}
+                tabIndex={hasActiveStory || isMe ? 0 : undefined}
+                title={
+                  hasActiveStory
+                    ? lang === 'en'
+                      ? 'View active story'
+                      : 'مشاهدة القصة النشطة'
+                    : isMe
+                      ? lang === 'en'
+                        ? 'Edit photo'
+                        : 'تعديل الصورة'
+                      : undefined
+                }
                 onClick={() => {
-                  if (isMe) openEditStudio('avatar');
-                }}
-                onKeyDown={e => {
-                  if (isMe && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
+                  if (hasActiveStory) {
+                    window.dispatchEvent(
+                      new CustomEvent('lm:open-user-story', { detail: { userId: profileUser.id } })
+                    );
+                  } else if (isMe) {
                     openEditStudio('avatar');
                   }
                 }}
-                className={isMe ? 'cursor-pointer rounded-full' : ''}
+                onKeyDown={e => {
+                  if ((hasActiveStory || isMe) && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    if (hasActiveStory) {
+                      window.dispatchEvent(
+                        new CustomEvent('lm:open-user-story', { detail: { userId: profileUser.id } })
+                      );
+                    } else if (isMe) {
+                      openEditStudio('avatar');
+                    }
+                  }
+                }}
+                className={hasActiveStory || isMe ? 'cursor-pointer rounded-full' : ''}
               >
-                <UserAvatar
-                  initials={profileUser.avatarInitials}
-                  avatarUrl={profileUser.avatarUrl}
-                  size={92}
-                />
+                {hasActiveStory ? (
+                  <StoryActiveEmblem2026 size={92} />
+                ) : (
+                  <UserAvatar
+                    initials={profileUser.avatarInitials}
+                    avatarUrl={profileUser.avatarUrl}
+                    size={92}
+                  />
+                )}
               </div>
 
               {/* 2026 Sculpted Portrait Studio Trigger */}
@@ -811,52 +844,24 @@ export function ProfileView({
                   type="button"
                   onClick={() => openEditStudio('avatar')}
                   title="استوديو تعديل الصورة"
-                  className="absolute -bottom-1 -end-1 w-9 h-9 rounded-full lm-blend-btn lm-blend-dark border-2 border-[#121212] flex items-center justify-center cursor-pointer transition-colors"
+                  style={{ borderColor: 'var(--lm-bg, #121212)' }}
+                  className="absolute -bottom-1 -end-1 w-9 h-9 rounded-full lm-blend-btn lm-blend-dark border-2 flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <PortraitStudioIcon className="w-[18px] h-[18px]" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2 pb-1">
+            <div className="flex items-center gap-2 pb-1 flex-wrap">
+              {/* Unified Share Profile + QR Identity Icon (Single Balanced 2026 Control) */}
               <button
                 type="button"
                 onClick={() => setQrOpen(true)}
-                title={lang === 'ar' ? 'بطاقة QR للحساب' : 'Profile QR'}
-                className="w-10 h-10 rounded-full bg-[#1E1F28] hover:bg-[#272936] text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors"
+                title={lang === 'ar' ? 'مشاركة الملف وبطاقة QR' : 'Share & Profile QR'}
+                className="w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-[#25F4EE] flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
-                <QrCode className="w-5 h-5" strokeWidth={1.9} />
+                <UnifiedShareQr2026Icon className="w-[21px] h-[21px]" />
               </button>
-              {onShare && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const usableAvatar =
-                      profileUser.avatarUrl && !profileUser.avatarUrl.startsWith('lm:')
-                        ? profileUser.avatarUrl
-                        : null;
-                    const usableCover =
-                      profileUser.coverUrl && !profileUser.coverUrl.startsWith('lm:')
-                        ? profileUser.coverUrl
-                        : null;
-                    onShare({
-                      kind: 'profile',
-                      targetId: profileUser.id,
-                      title: profileUser.displayName,
-                      subtitle: profileUser.location || 'ملف شخصي على منصة LM',
-                      snippet: profileUser.bio || profileUser.location || 'ملف شخصي على منصة LM',
-                      imageUrl: usableAvatar || usableCover || null,
-                      avatarUrl: usableAvatar,
-                      avatarInitials: profileUser.avatarInitials,
-                      path: `/u/${profileUser.username}`,
-                    });
-                  }}
-                  title="مشاركة الملف الشخصي"
-                  className="w-10 h-10 rounded-full bg-[#1E1F28] hover:bg-[#272936] text-[#F1F1F2] flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <Share2 className="w-5 h-5" strokeWidth={2} />
-                </button>
-              )}
               {isMe ? (
                 <button
                   type="button"
@@ -1017,9 +1022,53 @@ export function ProfileView({
         {tab === 'posts' ? (
           <div className="mt-3 divide-y divide-white/[0.08]">
             {posts.length === 0 ? (
-              <div className="py-16 text-center text-sm text-[#8E8E93]">
-                {lang === 'en' ? 'No posts yet' : 'لا توجد منشورات بعد'}
-              </div>
+              isMe ? (
+                <div className="py-14 px-4 flex flex-col items-center text-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onCreatePost?.()}
+                    className="group flex flex-col items-center gap-3 cursor-pointer"
+                  >
+                    <CreatePostSpark2026Icon className="w-14 h-14 transition-opacity group-hover:opacity-90" />
+                    <div className="space-y-1">
+                      <div className="text-sm font-bold text-white">
+                        {lang === 'en' ? 'Share your first moment' : 'انشر أول منشور في حسابك'}
+                      </div>
+                      <p className="text-xs text-[#8E8E93] max-w-[280px]">
+                        {lang === 'en'
+                          ? 'Create a post directly or ask LM AI to write & find matching visuals for you.'
+                          : 'ابدأ بكتابة منشور أو اطلب من الذكاء الاصطناعي تجهيز صورة ونشره فورًا في المجتمع.'}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="flex items-center justify-center gap-2.5 flex-wrap pt-1">
+                    {onCreatePost && (
+                      <button
+                        type="button"
+                        onClick={onCreatePost}
+                        className="lm-blend-btn lm-blend-rose h-10 px-5 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                      >
+                        <StylusEditIcon className="w-4 h-4" />
+                        <span>{lang === 'en' ? 'Create Post' : 'نشر منشور الآن'}</span>
+                      </button>
+                    )}
+                    {onOpenAiCreatePost && (
+                      <button
+                        type="button"
+                        onClick={onOpenAiCreatePost}
+                        className="h-10 px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <NavAiIcon active className="w-4 h-4" />
+                        <span>{lang === 'en' ? 'Publish with LM AI' : 'إنشاء ونشر بالذكاء الاصطناعي'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="py-16 text-center text-sm text-[#8E8E93]">
+                  {lang === 'en' ? 'No posts yet' : 'لا توجد منشورات بعد'}
+                </div>
+              )
             ) : (
               posts.map(post => {
                 const isRepostItem = Boolean(post.repostedBy);
@@ -1406,7 +1455,37 @@ export function ProfileView({
 
       {qrOpen && (
         <React.Suspense fallback={null}>
-          <ProfileQrModal open={qrOpen} user={profileUser} lang={lang} onClose={() => setQrOpen(false)} />
+          <ProfileQrModal
+            open={qrOpen}
+            user={profileUser}
+            lang={lang}
+            onShareProfile={
+              onShare
+                ? () => {
+                    const usableAvatar =
+                      profileUser.avatarUrl && !profileUser.avatarUrl.startsWith('lm:')
+                        ? profileUser.avatarUrl
+                        : null;
+                    const usableCover =
+                      profileUser.coverUrl && !profileUser.coverUrl.startsWith('lm:')
+                        ? profileUser.coverUrl
+                        : null;
+                    onShare({
+                      kind: 'profile',
+                      targetId: profileUser.id,
+                      title: profileUser.displayName,
+                      subtitle: profileUser.location || 'ملف شخصي على منصة LM',
+                      snippet: profileUser.bio || profileUser.location || 'ملف شخصي على منصة LM',
+                      imageUrl: usableAvatar || usableCover || null,
+                      avatarUrl: usableAvatar,
+                      avatarInitials: profileUser.avatarInitials,
+                      path: `/u/${profileUser.username}`,
+                    });
+                  }
+                : undefined
+            }
+            onClose={() => setQrOpen(false)}
+          />
         </React.Suspense>
       )}
     </div>

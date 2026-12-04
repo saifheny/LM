@@ -895,28 +895,32 @@ export function LiveTv2026Icon({ className = 'w-6 h-6' }: { className?: string }
 }
 
 /**
- * Executive 2026 Pure Pitch-Black Default Profile Cover Backdrop (Shown when user has no custom cover photo)
+ * Executive 2026 Theme-Adaptive Default Profile Cover Backdrop:
+ * Matches pure pitch-black (#000000) in OLED mode AND exact Matte Gray (#121212) in Dark mode seamlessly!
  */
 export function DefaultProfileCoverArt({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="relative w-full h-full overflow-hidden select-none bg-black">
+    <div
+      style={{ backgroundColor: 'var(--lm-cover-bg, #121212)' }}
+      className="relative w-full h-full overflow-hidden select-none transition-colors duration-300"
+    >
       <svg
         viewBox="0 0 800 320"
         preserveAspectRatio="xMidYMid slice"
         className="w-full h-full block"
         fill="none"
       >
-        <rect width="800" height="320" fill="#000000" />
-        <circle cx="400" cy="146" r="185" stroke="#FFFFFF" strokeOpacity="0.035" strokeWidth="1" />
-        <circle cx="400" cy="146" r="118" stroke="#FFFFFF" strokeOpacity="0.05" strokeWidth="1" />
+        <circle cx="400" cy="146" r="185" stroke="#FFFFFF" strokeOpacity="0.04" strokeWidth="1" />
+        <circle cx="400" cy="146" r="118" stroke="#FFFFFF" strokeOpacity="0.06" strokeWidth="1" />
       </svg>
 
-      {/* Dead-Center Minimalist Pure-Black Architectural Emblem */}
+      {/* Dead-Center Minimalist Architectural Emblem Matched to Active Theme */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-5">
         <div
+          style={{ backgroundColor: 'var(--lm-emblem-bg, #191B23)' }}
           className={`${
             compact ? 'w-11 h-11 rounded-[15px]' : 'w-14 h-14 sm:w-16 sm:h-16 rounded-[20px]'
-          } bg-[#060606] border border-white/[0.12] flex items-center justify-center`}
+          } border border-white/[0.12] flex items-center justify-center transition-colors duration-300`}
         >
           <svg viewBox="0 0 36 36" fill="none" className={compact ? 'w-6 h-6' : 'w-8 h-8 sm:w-9 sm:h-9'}>
             <path
@@ -937,5 +941,115 @@ export function DefaultProfileCoverArt({ compact = false }: { compact?: boolean 
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * 2026 Unified Share + QR Identity Emblem (Combines QR finder corners & Share Vector in ONE crisp glyph!)
+ */
+export function UnifiedShareQr2026Icon({ className = 'w-5 h-5' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `sq_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#A78BFA" />
+        </linearGradient>
+      </defs>
+      {/* Interlocking QR Matrix Corners */}
+      <rect x="3.5" y="3.5" width="6.2" height="6.2" rx="1.8" stroke="currentColor" strokeWidth="1.75" />
+      <rect x="5.6" y="5.6" width="2" height="2" rx="0.6" fill={`url(#${gid})`} />
+      <rect x="3.5" y="14.3" width="6.2" height="6.2" rx="1.8" stroke="currentColor" strokeWidth="1.75" />
+      <rect x="5.6" y="16.4" width="2" height="2" rx="0.6" fill="currentColor" />
+      <path d="M14.3 14.3H17V17M14.3 19.8H20.2V14.3" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Interlocking Top-End Share Vector Arrow */}
+      <path d="M14.2 9.8L20 4M15.8 4H20V8.2" stroke={`url(#${gid})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Precision Aperture Lens Shutter Icon (Replaces flat Lucide Camera everywhere!)
+ */
+export function CameraShutter2026Icon({ className = 'w-5 h-5' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `cam_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF7A98" />
+          <stop offset="55%" stopColor="#FE2C55" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+      </defs>
+      <circle cx="12" cy="12" r="8.8" stroke={`url(#${gid})`} strokeWidth="1.85" fill={`url(#${gid})`} fillOpacity="0.14" />
+      <circle cx="12" cy="12" r="3.4" stroke="#FFFFFF" strokeWidth="1.7" />
+      <path d="M12 3.2L14.2 8.9M20.3 9.2L15.1 10.6M17.5 19.2L13.7 14.9M6.5 19.2L10.3 14.9M3.7 9.2L8.9 10.6" stroke={`url(#${gid})`} strokeWidth="1.45" strokeLinecap="round" opacity="0.88" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Futuristic Layered Active-Story Beacon Emblem:
+ * Replaces static bare profile photos when a member has published an active 24h Story!
+ */
+export function StoryActiveEmblem2026({ size = 44, className = '' }: { size?: number; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const g1 = `st1_${uid}`;
+  const g2 = `st2_${uid}`;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      fill="none"
+      className={className}
+    >
+      <defs>
+        <linearGradient id={g1} x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF2D55" />
+          <stop offset="50%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+        <linearGradient id={g2} x1="10" y1="12" x2="38" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#67FFF9" />
+        </linearGradient>
+      </defs>
+      {/* Dynamic Orbital Split Story Frame */}
+      <circle cx="24" cy="24" r="21" stroke={`url(#${g1})`} strokeWidth="2.4" strokeDasharray="36 8 18 8" strokeLinecap="round" />
+      <circle cx="24" cy="24" r="16.5" fill="var(--lm-emblem-bg, #181920)" stroke={`url(#${g1})`} strokeOpacity="0.4" strokeWidth="1.4" />
+      {/* Interlocking Layered Story Cards & Live Flame Spark */}
+      <rect x="17" y="14.5" width="12.5" height="16.5" rx="3.8" transform="rotate(-7 23 23)" stroke={`url(#${g1})`} strokeWidth="1.7" fill={`url(#${g1})`} fillOpacity="0.18" />
+      <rect x="19.2" y="16" width="12.5" height="16.5" rx="3.8" fill="#121318" stroke={`url(#${g2})`} strokeWidth="1.7" />
+      <path d="M23.5 21.5L28 24.2L23.5 26.9V21.5Z" fill={`url(#${g2})`} />
+      <circle cx="37.5" cy="10.5" r="3.4" fill="#25F4EE" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Stacked Canvas + Sparkle Stylus Icon (Used for Empty Posts CTA & AI Post Creator)
+ */
+export function CreatePostSpark2026Icon({ className = 'w-12 h-12' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `cps_${uid}`;
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="52%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#FE2C55" />
+        </linearGradient>
+      </defs>
+      <rect x="8" y="13" width="24" height="24" rx="7" transform="rotate(-6 20 25)" stroke={`url(#${gid})`} strokeOpacity="0.45" strokeWidth="1.8" />
+      <rect x="13" y="12" width="24" height="24" rx="7" fill="var(--lm-emblem-bg, #181920)" stroke={`url(#${gid})`} strokeWidth="2" />
+      <path d="M25 19V29M20 24H30" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" />
+      <path d="M36.5 7C37 10 38.2 11.2 41.2 11.7C38.2 12.2 37 13.4 36.5 16.4C36 13.4 34.8 12.2 31.8 11.7C34.8 11.2 36 10 36.5 7Z" fill="#FDE68A" />
+    </svg>
   );
 }

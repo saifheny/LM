@@ -852,13 +852,13 @@ export function AppShell({
             onClick={e => e.stopPropagation()}
             className="lm-mobile-dock md:hidden pointer-events-none fixed bottom-0 inset-x-0 z-40 px-2 pt-2 max-w-full overflow-hidden"
           >
-            <div className="mx-auto flex items-center justify-center gap-1.5 w-full max-w-[364px]">
-              {/* Main Floating Navigation Capsule (Silky Balanced Pill Motion & Centered Icons) */}
+            <div className="mx-auto flex items-center justify-center gap-2 w-full max-w-[404px]">
+              {/* Main Floating Navigation Capsule (Bold Proportions & Large Icons for Mobile Thumb Ergonomics) */}
               <div
-                className={`pointer-events-auto h-[46px] max-w-[calc(100%-52px)] flex items-center gap-0.5 px-1.5 rounded-full backdrop-blur-2xl border shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden transition-colors duration-300 ${
+                className={`pointer-events-auto h-[54px] max-w-[calc(100%-58px)] flex items-center gap-1 px-2 rounded-full backdrop-blur-2xl border shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden transition-colors duration-300 ${
                   appTheme === 'oled'
-                    ? 'bg-[#121318]/92 border-white/[0.14]'
-                    : 'bg-[#191B23]/92 border-white/[0.13]'
+                    ? 'bg-black/95 border-white/[0.15]'
+                    : 'bg-[#191B23]/94 border-white/[0.13]'
                 }`}
               >
                 {NAV_ITEMS.filter(item => item.id !== 'live').map(item => {
@@ -877,8 +877,8 @@ export function AppShell({
                       title={lang === 'ar' ? item.ar : item.en}
                       className={`relative flex items-center justify-center rounded-full transition-all duration-300 cursor-pointer shrink-0 ${
                         active
-                          ? 'h-[36px] px-2.5 gap-1.5 text-white'
-                          : 'w-[34px] h-[34px] text-[#8E8E98] hover:text-white'
+                          ? 'h-[42px] px-3 gap-2 text-white'
+                          : 'w-[42px] h-[42px] text-[#A1A1AA] hover:text-white'
                       }`}
                     >
                       {active && (
@@ -888,8 +888,8 @@ export function AppShell({
                           className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
                         />
                       )}
-                      <span className="relative z-10 w-[18px] h-[18px] flex items-center justify-center shrink-0">
-                        <Icon active={active} className="w-[17px] h-[17px]" />
+                      <span className="relative z-10 w-[23px] h-[23px] flex items-center justify-center shrink-0">
+                        <Icon active={active} className="w-[22px] h-[22px]" />
                         {item.liveDot && (
                           <span className="absolute -top-0.5 -end-1 w-1.5 h-1.5 rounded-full bg-[#EF4444]" />
                         )}
@@ -899,7 +899,7 @@ export function AppShell({
                           initial={{ opacity: 0, scale: 0.92 }}
                           animate={{ opacity: 1, scale: 1 }}
                           transition={{ duration: 0.24 }}
-                          className="relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[64px]"
+                          className="relative z-10 text-[11.5px] font-bold leading-none whitespace-nowrap truncate max-w-[70px]"
                         >
                           {lang === 'ar' ? item.ar : item.en}
                         </motion.span>
@@ -914,7 +914,7 @@ export function AppShell({
                   aria-label={lang === 'ar' ? 'حسابي' : 'Me'}
                   title={lang === 'ar' ? 'حسابي' : 'Me'}
                   className={`relative flex items-center justify-center rounded-full transition-all duration-300 cursor-pointer shrink-0 ${
-                    accountOpen ? 'h-[36px] px-2.5 gap-1.5 text-white' : 'w-[34px] h-[34px] text-[#8A8A96] hover:text-white'
+                    accountOpen ? 'h-[42px] px-3 gap-2 text-white' : 'w-[42px] h-[42px] text-[#A1A1AA] hover:text-white'
                   }`}
                 >
                   {accountOpen && (
@@ -924,8 +924,8 @@ export function AppShell({
                       className="absolute inset-0 rounded-full bg-white/[0.14] border border-white/[0.14]"
                     />
                   )}
-                  <span className="relative z-10 w-[20px] h-[20px] grid place-items-center leading-none shrink-0">
-                    <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={20} />
+                  <span className="relative z-10 w-[25px] h-[25px] grid place-items-center leading-none shrink-0">
+                    <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={25} />
                     {unreadNotifications > 0 && (
                       <span className="absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full bg-gradient-to-tr from-[#EF4444] to-[#F97316] border border-black" />
                     )}
@@ -935,7 +935,7 @@ export function AppShell({
                       initial={{ opacity: 0, scale: 0.92 }}
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ duration: 0.24 }}
-                      className="relative z-10 text-[10.5px] font-bold leading-none whitespace-nowrap truncate max-w-[54px]"
+                      className="relative z-10 text-[11.5px] font-bold leading-none whitespace-nowrap truncate max-w-[58px]"
                     >
                       {lang === 'ar' ? 'حسابي' : 'Me'}
                     </motion.span>
@@ -968,9 +968,9 @@ export function AppShell({
                     ? 'محادثة LM AI جديدة'
                     : 'نشر منشور جديد'
                 }
-                className="lm-blend-btn lm-blend-dark pointer-events-auto w-[44px] h-[44px] shrink-0 flex items-center justify-center cursor-pointer"
+                className="lm-blend-btn lm-blend-dark pointer-events-auto w-[50px] h-[50px] shrink-0 flex items-center justify-center cursor-pointer"
               >
-                <Plus className="w-[19px] h-[19px]" strokeWidth={2.1} />
+                <Plus className="w-[22px] h-[22px]" strokeWidth={2.2} />
               </motion.button>
             </div>
           </motion.nav>

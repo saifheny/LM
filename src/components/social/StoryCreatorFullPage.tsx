@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, Camera, Loader2, Palette, RefreshCw, Type } from 'lucide-react';
+import { ArrowUp, Loader2, Palette, RefreshCw, Type } from 'lucide-react';
 import type { Lang, UserProfile } from '../../types';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { useBackLayer } from '../../context/LayoutContext';
 import { BackOrbButton, CloseOrbButton } from '../shared/ModalChrome2026';
-import { AudioWave2026Icon, GalleryMedia2026Icon } from '../shared/Icons2026Pro';
+import { AudioWave2026Icon, CameraShutter2026Icon, GalleryMedia2026Icon } from '../shared/Icons2026Pro';
 
 export const STORY_BG_PRESETS = [
   { id: 'sunset', label: 'شفق', grad: 'from-[#3B0D1E] via-[#7A1638] to-[#14080E]', c1: '#3B0D1E', c2: '#7A1638', c3: '#14080E', swatch: '#E11D48' },
@@ -812,7 +812,7 @@ export function StoryCreatorFullPage({
                 title={lang === 'en' ? 'Camera' : 'الكاميرا'}
                 className="lm-blend-nav-btn w-9 h-9 flex items-center justify-center cursor-pointer"
               >
-                <Camera className="w-4 h-4" />
+                <CameraShutter2026Icon className="w-4.5 h-4.5" />
               </button>
               <button
                 type="button"

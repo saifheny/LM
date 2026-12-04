@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Lang, SocialPost } from '../../types';
 import { AiSummonBadge, RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
-import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
+import { MusicDisc2026Icon, StoryActiveEmblem2026 } from '../shared/Icons2026Pro';
 import { MediaCollageGrid } from '../shared/MediaCollageGrid';
 import { StickerAttachment } from '../shared/StickerAttachment';
 import { PreviewCommentVoiceButton, SmartVoicePill } from '../shared/VoiceStudio2026';
@@ -189,13 +189,28 @@ export const SocialPostCard = React.memo(function SocialPostCard({
         <div className="flex flex-col items-center">
           <button
             type="button"
+            title={
+              post.hasActiveStory
+                ? lang === 'en'
+                  ? 'View active story'
+                  : 'مشاهدة القصة النشطة'
+                : undefined
+            }
             onClick={e => {
               e.stopPropagation();
-              onOpenProfile?.(post.userId);
+              if (post.hasActiveStory) {
+                window.dispatchEvent(new CustomEvent('lm:open-user-story', { detail: { userId: post.userId } }));
+              } else {
+                onOpenProfile?.(post.userId);
+              }
             }}
             className="cursor-pointer rounded-full"
           >
-            <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={40} />
+            {post.hasActiveStory ? (
+              <StoryActiveEmblem2026 size={40} />
+            ) : (
+              <UserAvatar initials={post.avatarInitials} avatarUrl={post.avatarUrl} size={40} />
+            )}
           </button>
         </div>
 

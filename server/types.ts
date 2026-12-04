@@ -63,6 +63,8 @@ export interface UserProfile {
   creatorEarningsEgp: number;
   followersCount: number;
   followingCount: number;
+  lastUsernameChangedAt?: string | null;
+  lastNameChangedAt?: string | null;
   createdAt: string;
 }
 

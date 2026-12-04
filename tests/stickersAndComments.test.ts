@@ -542,6 +542,37 @@ describe('TikTok Stickers (Photo/Video/Favorites), Comment Media/Pinning & AI DM
     expect(body.ok).toBe(true);
     expect(body.user.displayName).toBe('كريم أحمد فؤاد');
     expect(body.user.username).toBe('karim_pro_26');
+
+    // Immediate second handle change is blocked by 14-day cooldown
+    const cooldownRes = await fetch(`${baseUrl}/api/users/u_karim`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ username: 'karim_second_try' }),
+    });
+    expect(cooldownRes.status).toBe(429);
+
+    // Live check blocks duplicate/reserved handles and returns unique suggestions
+    const checkDupRes = await fetch(`${baseUrl}/api/users/check-username?username=KARIM_PRO_26&excludeUserId=u_mariam`);
+    expect(checkDupRes.status).toBe(200);
+    const checkDup = (await checkDupRes.json()) as { available: boolean; suggestions: string[] };
+    expect(checkDup.available).toBe(false);
+    expect(checkDup.suggestions.length).toBeGreaterThan(0);
+
+    // Another user trying to claim KARIM_PRO_26 gets 409 Conflict
+    const collisionRes = await fetch(`${baseUrl}/api/users/u_mariam`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({ username: 'KARIM_PRO_26' }),
+    });
+    expect(collisionRes.status).toBe(409);
+
+    // Reserved handles blocked cleanly
+    const reservedRes = await fetch(`${baseUrl}/api/users/u_mariam`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokMariam}` },
+      body: JSON.stringify({ username: 'admin' }),
+    });
+    expect(reservedRes.status).toBe(400);
   });
 
   it('trims story video with strict 60-second max cap & mute support via /api/stories/trim-video', async () => {

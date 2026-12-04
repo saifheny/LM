@@ -266,6 +266,22 @@ export function App() {
     return () => window.removeEventListener('contextmenu', preventMediaMenu);
   }, []);
 
+  // Open any user's active stories seamlessly when clicked from Profile or Feed Story Emblem
+  useEffect(() => {
+    const onOpenStory = (ev: Event) => {
+      const uid = (ev as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (!uid) return;
+      try {
+        localStorage.setItem('lm_pending_story_user', uid);
+      } catch {
+        // ignore
+      }
+      setActiveTabState('social');
+    };
+    window.addEventListener('lm:open-user-story', onOpenStory);
+    return () => window.removeEventListener('lm:open-user-story', onOpenStory);
+  }, []);
+
   const shareApp = useCallback(() => {
     const sectionUrl = buildAppRouteUrl({
       tab: activeTab,
@@ -930,6 +946,22 @@ export function App() {
                 setActiveTab('videos');
               }}
               onOpenVideos={() => setActiveTab('videos')}
+              onCreatePost={() => {
+                setActiveTab('social');
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('lm:quick-create', { detail: { tab: 'social' } }));
+                }, 60);
+              }}
+              onOpenAiCreatePost={() => {
+                const promptText = 'انشر لي منشوراً مميزاً وجديداً في المجتمع باختيار صورة مناسبة من المنصة أو من الإنترنت';
+                try {
+                  localStorage.setItem('lm_ai_prefill_prompt', promptText);
+                } catch {
+                  // ignore
+                }
+                setActiveTab('ai');
+                window.dispatchEvent(new CustomEvent('lm:ai-ask', { detail: { prompt: promptText } }));
+              }}
             />
           )}
           {activeTab === 'settings' && (

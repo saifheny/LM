@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Eye, MessageCircle, Plus, Send } from 'lucide-react';
 import type { Lang, StoryItem, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
-import { AudioWave2026Icon } from '../shared/Icons2026Pro';
+import { AudioWave2026Icon, StoryActiveEmblem2026 } from '../shared/Icons2026Pro';
 import { REACTION_LIST, resolveReaction } from '../shared/TelegramReactions';
 import { QuickRemovePill } from '../shared/ActionOrb2026';
 import { CloseOrbButton } from '../shared/ModalChrome2026';
@@ -106,6 +106,34 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
 
   const [storyMuted, setStoryMuted] = useState(false);
   const storyVideoRef = useRef<HTMLVideoElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number; ts: number } | null>(null);
+  const lastSwipeTsRef = useRef(0);
+
+  const authorOrder = React.useMemo(() => {
+    const ids: string[] = [];
+    for (const st of stories) {
+      if (!ids.includes(st.userId)) ids.push(st.userId);
+    }
+    return ids;
+  }, [stories]);
+
+  const goToPrevStory = useCallback(() => {
+    setActiveStory(curr => {
+      if (!curr) return null;
+      const authorSlides = stories.filter(s => s.userId === curr.userId);
+      const slideIdx = authorSlides.findIndex(s => s.id === curr.id);
+      if (slideIdx > 0) {
+        return authorSlides[slideIdx - 1];
+      }
+      const aIdx = authorOrder.indexOf(curr.userId);
+      if (aIdx > 0) {
+        const prevSlides = stories.filter(s => s.userId === authorOrder[aIdx - 1]);
+        if (prevSlides.length > 0) return prevSlides[prevSlides.length - 1];
+      }
+      return curr;
+    });
+    setStoryProgressPct(0);
+  }, [stories, authorOrder]);
 
   const advanceToNextStory = useCallback(() => {
     setActiveStory(curr => {
@@ -115,18 +143,71 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
       if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
         return authorSlides[slideIdx + 1];
       }
-      const authorIds: string[] = [];
-      for (const st of stories) {
-        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
-      }
-      const aIdx = authorIds.indexOf(curr.userId);
-      if (aIdx >= 0 && aIdx < authorIds.length - 1) {
-        return stories.find(s => s.userId === authorIds[aIdx + 1]) || null;
+      const aIdx = authorOrder.indexOf(curr.userId);
+      if (aIdx >= 0 && aIdx < authorOrder.length - 1) {
+        return stories.find(s => s.userId === authorOrder[aIdx + 1]) || null;
       }
       return null;
     });
     setStoryProgressPct(0);
-  }, [stories]);
+  }, [stories, authorOrder]);
+
+  const jumpToAuthorGroup = useCallback(
+    (delta: -1 | 1) => {
+      setActiveStory(curr => {
+        if (!curr) return null;
+        if (authorOrder.length <= 1) {
+          const authorSlides = stories.filter(s => s.userId === curr.userId);
+          const idx = authorSlides.findIndex(s => s.id === curr.id);
+          const nextIdx = idx + delta;
+          if (nextIdx >= 0 && nextIdx < authorSlides.length) return authorSlides[nextIdx];
+          return curr;
+        }
+        const aIdx = authorOrder.indexOf(curr.userId);
+        const targetIdx = aIdx + delta;
+        if (targetIdx < 0 || targetIdx >= authorOrder.length) return delta > 0 ? null : curr;
+        return stories.find(s => s.userId === authorOrder[targetIdx]) || curr;
+      });
+      setStoryProgressPct(0);
+    },
+    [stories, authorOrder]
+  );
+
+  useEffect(() => {
+    const openForUser = (uid: string) => {
+      if (!uid) return;
+      const found = stories.find(s => s.userId === uid);
+      if (found) {
+        setActiveStory(found);
+        return;
+      }
+      apiGet<{ ok: boolean; stories: StoryItem[] }>('/api/stories')
+        .then(res => {
+          const list = res.stories || [];
+          onStoriesChange(list);
+          const match = list.find(s => s.userId === uid);
+          if (match) setActiveStory(match);
+        })
+        .catch(() => {});
+    };
+
+    try {
+      const pendingUid = localStorage.getItem('lm_pending_story_user');
+      if (pendingUid) {
+        localStorage.removeItem('lm_pending_story_user');
+        openForUser(pendingUid);
+      }
+    } catch {
+      // ignore
+    }
+
+    const onOpenEvent = (ev: Event) => {
+      const uid = (ev as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (uid) openForUser(uid);
+    };
+    window.addEventListener('lm:open-user-story', onOpenEvent);
+    return () => window.removeEventListener('lm:open-user-story', onOpenEvent);
+  }, [stories, onStoriesChange]);
 
   useEffect(() => {
     const vid = storyVideoRef.current;
@@ -255,7 +336,11 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
               }}
               className="block rounded-full cursor-pointer"
             >
-              <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={50} />
+              {myLatestStory ? (
+                <StoryActiveEmblem2026 size={52} />
+              ) : (
+                <UserAvatar initials={user.avatarInitials} avatarUrl={user.avatarUrl} size={50} />
+              )}
             </button>
             <button
               type="button"
@@ -288,9 +373,9 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
               className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer group"
             >
               <div className="relative">
-                <UserAvatar initials={st.avatarInitials} avatarUrl={st.avatarUrl} size={50} />
+                <StoryActiveEmblem2026 size={52} />
                 {slideCount > 1 && (
-                  <span className="absolute -bottom-0.5 -end-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#181920] text-white text-[9.5px] font-mono-num font-bold flex items-center justify-center">
+                  <span className="absolute -bottom-0.5 -end-0.5 min-w-[17px] h-4 px-1 rounded-full bg-[#181920] border border-white/15 text-white text-[9.5px] font-mono-num font-bold flex items-center justify-center">
                     {slideCount}
                   </span>
                 )}
@@ -315,9 +400,30 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
         >
           <div
             onClick={e => e.stopPropagation()}
-            onPointerDown={() => setStoryPaused(true)}
-            onPointerUp={() => setStoryPaused(false)}
-            onPointerCancel={() => setStoryPaused(false)}
+            onPointerDown={e => {
+              swipeStartRef.current = { x: e.clientX, y: e.clientY, ts: Date.now() };
+              setStoryPaused(true);
+            }}
+            onPointerUp={e => {
+              setStoryPaused(false);
+              const start = swipeStartRef.current;
+              swipeStartRef.current = null;
+              if (!start) return;
+              const dx = e.clientX - start.x;
+              const dy = Math.abs(e.clientY - start.y);
+              if (Math.abs(dx) > 46 && Math.abs(dx) > dy * 1.1) {
+                lastSwipeTsRef.current = Date.now();
+                // Facebook-Style horizontal swipe smoothly switches between story authors (respects RTL!)
+                const isRtl = lang !== 'en';
+                const goNext = isRtl ? dx > 0 : dx < 0;
+                jumpToAuthorGroup(goNext ? 1 : -1);
+              }
+            }}
+            onPointerCancel={() => {
+              swipeStartRef.current = null;
+              setStoryPaused(false);
+            }}
+            style={{ touchAction: 'pan-y' }}
             className="relative w-full max-w-[420px] h-[86vh] rounded-[30px] overflow-hidden border border-white/[0.14] bg-black shadow-[0_32px_90px_rgba(0,0,0,0.9)] select-none"
           >
             {activeStory.mediaUrl.startsWith('text:') ? (
@@ -372,52 +478,24 @@ export const SocialStoriesSection = React.memo(function SocialStoriesSection({
               <div className="absolute inset-x-0 top-16 bottom-36 z-10 flex">
                 <button
                   type="button"
-                  aria-label="القصة السابقة"
+                  aria-label={lang === 'en' ? 'Previous Story' : 'القصة التالية'}
                   onClick={e => {
                     e.stopPropagation();
-                    const authorSlides = stories.filter(s => s.userId === activeStory.userId);
-                    const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
-                    if (slideIdx > 0) {
-                      setActiveStory(authorSlides[slideIdx - 1]);
-                    } else {
-                      const authorIds: string[] = [];
-                      for (const st of stories) {
-                        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
-                      }
-                      const aIdx = authorIds.indexOf(activeStory.userId);
-                      if (aIdx > 0) {
-                        const prevSlides = stories.filter(s => s.userId === authorIds[aIdx - 1]);
-                        if (prevSlides.length > 0) setActiveStory(prevSlides[prevSlides.length - 1]);
-                      } else {
-                        setStoryProgressPct(0);
-                      }
-                    }
+                    if (Date.now() - lastSwipeTsRef.current < 260) return;
+                    if (lang === 'en') goToPrevStory();
+                    else advanceToNextStory();
                   }}
                   className="w-1/3 h-full bg-transparent cursor-pointer"
                 />
                 <div className="flex-1" />
                 <button
                   type="button"
-                  aria-label="القصة التالية"
+                  aria-label={lang === 'en' ? 'Next Story' : 'القصة السابقة'}
                   onClick={e => {
                     e.stopPropagation();
-                    const authorSlides = stories.filter(s => s.userId === activeStory.userId);
-                    const slideIdx = authorSlides.findIndex(s => s.id === activeStory.id);
-                    if (slideIdx >= 0 && slideIdx < authorSlides.length - 1) {
-                      setActiveStory(authorSlides[slideIdx + 1]);
-                    } else {
-                      const authorIds: string[] = [];
-                      for (const st of stories) {
-                        if (!authorIds.includes(st.userId)) authorIds.push(st.userId);
-                      }
-                      const aIdx = authorIds.indexOf(activeStory.userId);
-                      if (aIdx >= 0 && aIdx < authorIds.length - 1) {
-                        const nextFirst = stories.find(s => s.userId === authorIds[aIdx + 1]);
-                        if (nextFirst) setActiveStory(nextFirst);
-                      } else {
-                        setActiveStory(null);
-                      }
-                    }
+                    if (Date.now() - lastSwipeTsRef.current < 260) return;
+                    if (lang === 'en') advanceToNextStory();
+                    else goToPrevStory();
                   }}
                   className="w-1/3 h-full bg-transparent cursor-pointer"
                 />

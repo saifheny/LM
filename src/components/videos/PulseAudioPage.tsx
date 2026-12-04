@@ -1,9 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { Lang, ShortVideoItem } from '../../types';
 import { useBackLayer } from '../../context/LayoutContext';
-import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
+import { CameraShutter2026Icon, MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { compactNum } from './pulseHelpers';
 
 interface PulseAudioPageProps {
@@ -81,7 +81,7 @@ export const PulseAudioPage = React.memo(function PulseAudioPage({
               }}
               className="w-full h-11 rounded-2xl bg-[#FE2C55] hover:bg-[#EA284E] text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
-              <Camera className="w-4 h-4" />
+              <CameraShutter2026Icon className="w-4.5 h-4.5" />
               <span>استخدام الصوت في نبض</span>
             </button>
             <button

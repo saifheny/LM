@@ -650,6 +650,35 @@ export const MIGRATIONS: DbMigration[] = [
       }
     },
   },
+  {
+    version: 15,
+    name: 'v15_username_uniqueness_and_ai_meta',
+    up(database) {
+      addColumnIfMissing(database, 'users', 'last_username_changed_at', 'TEXT');
+      addColumnIfMissing(database, 'users', 'last_name_changed_at', 'TEXT');
+      addColumnIfMissing(database, 'ai_messages', 'meta_json', 'TEXT');
+
+      // Normalize any legacy case collisions before enforcing case-insensitive unique handle index
+      const usersRows = database
+        .prepare('SELECT id, username FROM users ORDER BY rowid ASC')
+        .all() as Array<{ id: string; username: string }>;
+      const seenLower = new Set<string>();
+      for (const u of usersRows) {
+        const clean = String(u.username || '').trim().toLowerCase() || `user_${u.id.slice(-4)}`;
+        if (seenLower.has(clean)) {
+          const uniqueHandle = `${clean.slice(0, 18)}_${u.id.replace(/[^a-z0-9]/gi, '').slice(-4).toLowerCase()}`;
+          database.prepare('UPDATE users SET username = ? WHERE id = ?').run(uniqueHandle, u.id);
+          seenLower.add(uniqueHandle.toLowerCase());
+        } else {
+          if (clean !== u.username) {
+            database.prepare('UPDATE users SET username = ? WHERE id = ?').run(clean, u.id);
+          }
+          seenLower.add(clean);
+        }
+      }
+      database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(LOWER(username));');
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

@@ -22,6 +22,14 @@ export interface WebSourceCitation {
   host: string;
 }
 
+export interface ExternalWebImage {
+  url: string;
+  thumbUrl: string;
+  title: string;
+  source: string;
+  pageUrl: string;
+}
+
 export function extractSafeHost(rawUrl: string): string {
   try {
     return new URL(rawUrl).hostname.replace(/^www\./i, '');
@@ -462,4 +470,184 @@ export async function gatherLiveWebBundle(query: string): Promise<{
 export async function gatherLiveWebContext(query: string): Promise<string | null> {
   const bundle = await gatherLiveWebBundle(query);
   return bundle.contextText;
+}
+
+/**
+ * 100% Free SSRF-Safe External Web Image & Organized Encyclopedia Lookup:
+ * Queries Wikimedia Commons + Arabic/English Wikipedia PageImages (zero API keys, zero CAPTCHAs)
+ * when matching media does not exist inside LM's local library.
+ */
+export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
+  images: ExternalWebImage[];
+  snippets: LiveWebSnippet[];
+  sources: WebSourceCitation[];
+  organizedSummary: string | null;
+}> {
+  const topic = (cleanWebSearchTopic(rawQuery) || rawQuery || '').trim().slice(0, 100);
+  if (topic.length < 2) {
+    return { images: [], snippets: [], sources: [], organizedSummary: null };
+  }
+
+  const isArabic = /[\u0600-\u06FF]/.test(topic);
+  const wikiHost = isArabic ? 'ar.wikipedia.org' : 'en.wikipedia.org';
+
+  async function fetchWikiPageImages(host: string): Promise<{ imgs: ExternalWebImage[]; notes: LiveWebSnippet[] }> {
+    try {
+      const url = `https://${host}/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+        topic
+      )}&gsrlimit=4&prop=pageimages|extracts&piprop=thumbnail|original&pithumbsize=1080&exintro=1&explaintext=1&exchars=260&format=json`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'LM-SuperApp/6.0 (https://lm.app)' },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return { imgs: [], notes: [] };
+      const data = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              pageid?: number;
+              title?: string;
+              extract?: string;
+              thumbnail?: { source?: string; width?: number; height?: number };
+              original?: { source?: string };
+            }
+          >;
+        };
+      };
+      const imgs: ExternalWebImage[] = [];
+      const notes: LiveWebSnippet[] = [];
+      for (const page of Object.values(data.query?.pages || {})) {
+        const title = String(page.title || '').trim();
+        const pageUrl = `https://${host}/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
+        const thumb = page.thumbnail?.source || '';
+        const orig = page.original?.source || thumb;
+        if (orig && /^https:\/\//i.test(orig) && !/\.svg(\?|$)/i.test(orig)) {
+          imgs.push({
+            url: thumb && /^https:\/\//i.test(thumb) ? thumb : orig,
+            thumbUrl: thumb || orig,
+            title: title || topic,
+            source: host.startsWith('ar.') ? 'موسوعة ويكيبيديا العربية' : 'Wikipedia Media',
+            pageUrl,
+          });
+        }
+        if (title && page.extract) {
+          notes.push({
+            title,
+            snippet: String(page.extract).trim().slice(0, 240),
+            url: pageUrl,
+            source: host.startsWith('ar.') ? 'ويكيبيديا' : 'Wikipedia',
+          });
+        }
+      }
+      return { imgs, notes };
+    } catch {
+      return { imgs: [], notes: [] };
+    }
+  }
+
+  async function fetchCommonsImages(): Promise<ExternalWebImage[]> {
+    try {
+      const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+        `${topic} filetype:bitmap`
+      )}&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1080&format=json`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'LM-SuperApp/6.0 (https://lm.app)' },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              title?: string;
+              imageinfo?: Array<{
+                url?: string;
+                thumburl?: string;
+                descriptionurl?: string;
+                mime?: string;
+                width?: number;
+                height?: number;
+              }>;
+            }
+          >;
+        };
+      };
+      const out: ExternalWebImage[] = [];
+      for (const page of Object.values(data.query?.pages || {})) {
+        const info = page.imageinfo?.[0];
+        if (!info) continue;
+        const mime = String(info.mime || '');
+        if (!/^image\/(jpeg|png|webp)$/i.test(mime)) continue;
+        if ((info.width || 0) < 220 || (info.height || 0) < 180) continue;
+        const bestUrl = info.thumburl || info.url || '';
+        if (!/^https:\/\//i.test(bestUrl)) continue;
+        const cleanTitle = String(page.title || topic)
+          .replace(/^File:/i, '')
+          .replace(/\.[a-z0-9]+$/i, '')
+          .replace(/[_-]+/g, ' ')
+          .trim()
+          .slice(0, 80);
+        out.push({
+          url: bestUrl,
+          thumbUrl: bestUrl,
+          title: cleanTitle || topic,
+          source: 'Wikimedia Commons',
+          pageUrl: info.descriptionurl && /^https:\/\//i.test(info.descriptionurl) ? info.descriptionurl : bestUrl,
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  const [primaryWiki, fallbackWiki, commonsImgs, webBundle] = await Promise.all([
+    fetchWikiPageImages(wikiHost),
+    isArabic ? Promise.resolve({ imgs: [], notes: [] }) : fetchWikiPageImages('ar.wikipedia.org'),
+    fetchCommonsImages(),
+    gatherLiveWebBundle(topic),
+  ]);
+
+  const seenImg = new Set<string>();
+  const images: ExternalWebImage[] = [];
+  for (const img of [...primaryWiki.imgs, ...commonsImgs, ...fallbackWiki.imgs]) {
+    if (!img.url || seenImg.has(img.url)) continue;
+    seenImg.add(img.url);
+    images.push(img);
+    if (images.length >= 6) break;
+  }
+
+  const snippets = [...primaryWiki.notes, ...fallbackWiki.notes];
+  const sourcesMap = new Map<string, WebSourceCitation>();
+  for (const s of [...snippets.map(n => ({ title: n.title, url: n.url, host: n.source })), ...webBundle.sources]) {
+    if (s.url && /^https:\/\//i.test(s.url) && !sourcesMap.has(s.url)) {
+      sourcesMap.set(s.url, s);
+    }
+  }
+  const sources = Array.from(sourcesMap.values()).slice(0, 6);
+
+  const summaryParts: string[] = [];
+  if (images.length > 0) {
+    summaryParts.push(
+      `صور مطابقة من المكتبة الخارجية:\n` +
+        images.slice(0, 4).map((im, i) => `• صورة ${i + 1}: ${im.title} (${im.source}) -> ${im.url}`).join('\n')
+    );
+  }
+  if (snippets.length > 0) {
+    summaryParts.push(
+      `ملخص معرفي منظّم:\n` + snippets.slice(0, 3).map(n => `• ${n.title}: ${n.snippet}`).join('\n')
+    );
+  }
+  if (webBundle.contextText) {
+    summaryParts.push(webBundle.contextText);
+  }
+
+  return {
+    images,
+    snippets,
+    sources,
+    organizedSummary: summaryParts.length > 0 ? summaryParts.join('\n\n') : null,
+  };
 }

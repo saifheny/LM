@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Download, QrCode, X } from 'lucide-react';
+import { Check, Copy, Download, Share2, X } from 'lucide-react';
 import { Lang, UserProfile } from '../../types';
 import { LmBrandMark, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { UnifiedShareQr2026Icon } from '../shared/Icons2026Pro';
 
 export function ProfileQrModal({
   open,
   user,
   lang = 'ar',
+  onShareProfile,
   onClose,
 }: {
   open: boolean;
   user: UserProfile;
   lang?: Lang;
+  onShareProfile?: () => void;
   onClose: () => void;
 }) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -119,8 +122,8 @@ export function ProfileQrModal({
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold text-white">
-            <QrCode className="w-4 h-4 text-[#25F4EE]" />
-            <span>{lang === 'en' ? 'Profile QR Code' : 'بطاقة QR للحساب'}</span>
+            <UnifiedShareQr2026Icon className="w-5 h-5 text-[#25F4EE]" />
+            <span>{lang === 'en' ? 'Share & Profile QR' : 'مشاركة الحساب وبطاقة QR'}</span>
           </div>
           <button
             type="button"
@@ -132,7 +135,7 @@ export function ProfileQrModal({
           </button>
         </div>
 
-        <div className="rounded-[24px] bg-[#0D0E12] border border-white/[0.08] p-5 flex flex-col items-center gap-4 text-center">
+        <div className="py-3 flex flex-col items-center gap-4 text-center">
           <div className="flex items-center gap-2">
             <LmBrandMark size={22} />
             <span className="text-xs font-bold tracking-widest text-[#A1A1AA]">LM IDENTITY</span>
@@ -156,23 +159,38 @@ export function ProfileQrModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={copyLink}
-            className="h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-          >
-            {copied ? <Check className="w-4 h-4 text-[#25F4EE]" /> : <Copy className="w-4 h-4" />}
-            <span>{copied ? (lang === 'en' ? 'Copied' : 'تم النسخ') : lang === 'en' ? 'Copy Link' : 'نسخ الرابط'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={downloadCard}
-            className="h-10 rounded-xl bg-white text-black hover:opacity-90 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity"
-          >
-            <Download className="w-4 h-4" />
-            <span>{lang === 'en' ? 'Save Card' : 'حفظ الصورة'}</span>
-          </button>
+        <div className="space-y-2">
+          {onShareProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onShareProfile();
+              }}
+              className="w-full h-10 rounded-full lm-blend-btn lm-blend-cyan text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{lang === 'en' ? 'Share Profile' : 'مشاركة الملف الشخصي'}</span>
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={copyLink}
+              className="h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {copied ? <Check className="w-4 h-4 text-[#25F4EE]" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? (lang === 'en' ? 'Copied' : 'تم النسخ') : lang === 'en' ? 'Copy Link' : 'نسخ الرابط'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={downloadCard}
+              className="h-10 rounded-full bg-white text-black hover:opacity-90 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity"
+            >
+              <Download className="w-4 h-4" />
+              <span>{lang === 'en' ? 'Save Card' : 'حفظ الصورة'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

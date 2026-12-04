@@ -40,6 +40,120 @@ import {
 export function createAuthUsersRouter(): Router {
   const router = Router();
 
+  const RESERVED_HANDLES = new Set([
+    'admin', 'administrator', 'root', 'system', 'support', 'help',
+    'lm', 'lm_ai', 'ai', 'mod', 'moderator', 'staff', 'official',
+    'security', 'api', 'null', 'undefined', 'me', 'profile', 'settings',
+    'live', 'chat', 'social', 'videos', 'pulse',
+  ]);
+  const USERNAME_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+  const DISPLAY_NAME_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function parseUtcTimestampMs(raw?: string | null): number {
+    if (!raw) return 0;
+    const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function normalizeCandidateHandle(raw: string): string {
+    return String(raw || '')
+      .trim()
+      .replace(/^@+/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 24);
+  }
+
+  function isHandleTaken(handle: string, excludeUserId?: string): boolean {
+    const row = excludeUserId
+      ? db.prepare('SELECT id FROM users WHERE LOWER(username) = ? AND id != ?').get(handle, excludeUserId)
+      : db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(handle);
+    return Boolean(row);
+  }
+
+  function buildAvailableHandleSuggestions(seedRaw: string, excludeUserId?: string): string[] {
+    const asciiSeed = String(seedRaw || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 15);
+    const stem = asciiSeed.length >= 3 && /[a-z]/.test(asciiSeed) ? asciiSeed : 'lm_member';
+    const candidates = [
+      stem,
+      `${stem}_lm`,
+      `${stem}_2026`,
+      `${stem}_${Math.floor(100 + Math.random() * 899)}`,
+      `${stem}_pro`,
+      `eg_${stem.slice(0, 14)}_${Math.floor(10 + Math.random() * 89)}`,
+      `user_${Math.floor(10000 + Math.random() * 89999)}`,
+    ].map(c => normalizeCandidateHandle(c));
+
+    const valid: string[] = [];
+    const seen = new Set<string>();
+    for (const c of candidates) {
+      if (c.length < 3 || !/[a-z]/.test(c) || RESERVED_HANDLES.has(c) || seen.has(c)) continue;
+      seen.add(c);
+      if (!isHandleTaken(c, excludeUserId)) {
+        valid.push(c);
+      }
+      if (valid.length >= 4) break;
+    }
+    return valid;
+  }
+
+  function inspectHandleAvailability(
+    rawUsername: string,
+    excludeUserId?: string,
+    suggestionSeed?: string
+  ): {
+    available: boolean;
+    normalized: string;
+    statusCode: number;
+    reason?: string;
+    suggestions: string[];
+  } {
+    const normalized = normalizeCandidateHandle(rawUsername);
+    const suggestions = buildAvailableHandleSuggestions(suggestionSeed || normalized || 'lm_member', excludeUserId);
+    if (normalized.length < 3 || normalized.length > 24) {
+      return {
+        available: false,
+        normalized,
+        statusCode: 400,
+        reason: 'المعرف يجب أن يكون من 3 إلى 24 حرفًا بالإنجليزية أو الأرقام أو (_).',
+        suggestions,
+      };
+    }
+    if (!/[a-z]/.test(normalized)) {
+      return {
+        available: false,
+        normalized,
+        statusCode: 400,
+        reason: 'المعرف يجب أن يحتوي على حرف إنجليزي واحد على الأقل.',
+        suggestions,
+      };
+    }
+    if (RESERVED_HANDLES.has(normalized)) {
+      return {
+        available: false,
+        normalized,
+        statusCode: 400,
+        reason: 'هذا المعرف محجوز لإدارة المنصة ولا يمكن اختياره.',
+        suggestions,
+      };
+    }
+    if (isHandleTaken(normalized, excludeUserId)) {
+      return {
+        available: false,
+        normalized,
+        statusCode: 409,
+        reason: 'هذا المعرف محجوز لشخص آخر بالفعل — لا يمكن تكراره، يرجى اختيار معرف آخر.',
+        suggestions,
+      };
+    }
+    return { available: true, normalized, statusCode: 200, suggestions };
+  }
+
   // ============================================================
   // AUTH, DEVICE-BOUND IDENTITY & ANTI-IMPERSONATION SECURITY
   // ============================================================
@@ -302,10 +416,15 @@ export function createAuthUsersRouter(): Router {
     if (cleanDisplayName.length > 48) {
       return res.status(400).json({ ok: false, error: 'الاسم طويل جداً (الحد الأقصى 48 حرفًا).' });
     }
-    const cleanUser = username.trim().replace(/^@/, '').toLowerCase().replace(/[^a-z0-9_]/g, '');
-    if (cleanUser.length < 3) return res.status(400).json({ ok: false, error: 'اسم المستخدم 3 أحرف على الأقل.' });
-    const exists = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUser);
-    if (exists) return res.status(409).json({ ok: false, error: 'اسم المستخدم مسجل بالفعل.' });
+    const handleCheck = inspectHandleAvailability(username, undefined, cleanDisplayName);
+    if (!handleCheck.available) {
+      return res.status(handleCheck.statusCode).json({
+        ok: false,
+        error: handleCheck.reason || 'المعرف غير صالح أو مستخدم بالفعل.',
+        suggestions: handleCheck.suggestions,
+      });
+    }
+    const cleanUser = handleCheck.normalized;
 
     const id = `u_${uuid().slice(0, 8)}`;
     const initials = displayWords.slice(0, 2).map(p => p[0]).join('') || 'LM';
@@ -411,6 +530,20 @@ export function createAuthUsersRouter(): Router {
     const user = getUserOrNull(id);
     const token = bindDeviceToUser(req, res, id);
     res.json({ ok: true, user, token, isGuest: true, aiCompanion });
+  });
+
+  router.get('/api/users/check-username', (req, res) => {
+    const raw = String(req.query.username || '');
+    const excludeUserId = req.query.excludeUserId ? String(req.query.excludeUserId) : undefined;
+    const displaySeed = req.query.displayName ? String(req.query.displayName) : undefined;
+    const check = inspectHandleAvailability(raw, excludeUserId, displaySeed);
+    res.json({
+      ok: true,
+      available: check.available,
+      normalized: check.normalized,
+      reason: check.reason || null,
+      suggestions: check.suggestions,
+    });
   });
 
   router.get('/api/users/by-username/:username', (req, res) => {
@@ -862,29 +995,46 @@ export function createAuthUsersRouter(): Router {
       return res.status(400).json({ ok: false, error: 'الاسم طويل جداً (الحد الأقصى 48 حرفًا).' });
     }
 
+    const nameChanged = rawNextName !== existing.displayName;
+    if (nameChanged && existing.lastNameChangedAt) {
+      const elapsed = Date.now() - parseUtcTimestampMs(existing.lastNameChangedAt);
+      if (elapsed >= 0 && elapsed < DISPLAY_NAME_COOLDOWN_MS) {
+        const remDays = Math.max(1, Math.ceil((DISPLAY_NAME_COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000)));
+        return res.status(429).json({
+          ok: false,
+          code: 'NAME_COOLDOWN',
+          error: `حمايةً للهوية، لا يمكن تغيير الاسم الظاهر باستمرار — يمكنك تغييره مجددًا بعد ${remDays} يوم.`,
+        });
+      }
+    }
+
     let nextUsername = existing.username;
+    let usernameChanged = false;
     if (username !== undefined) {
-      const cleanedHandle = String(username)
-        .trim()
-        .replace(/^@+/, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '');
-      if (cleanedHandle.length < 3 || cleanedHandle.length > 24) {
-        return res.status(400).json({
-          ok: false,
-          error: 'اسم المستخدم (@username) يجب أن يكون من 3 إلى 24 حرفًا بالإنجليزية أو الأرقام.',
-        });
+      const normalizedNext = normalizeCandidateHandle(username);
+      if (normalizedNext !== existing.username.toLowerCase()) {
+        if (existing.lastUsernameChangedAt) {
+          const elapsed = Date.now() - parseUtcTimestampMs(existing.lastUsernameChangedAt);
+          if (elapsed >= 0 && elapsed < USERNAME_COOLDOWN_MS) {
+            const remDays = Math.max(1, Math.ceil((USERNAME_COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000)));
+            return res.status(429).json({
+              ok: false,
+              code: 'USERNAME_COOLDOWN',
+              error: `حمايةً للهوية، لا يمكن تغيير المعرف باستمرار — يمكنك تغييره مجددًا بعد ${remDays} يوم.`,
+            });
+          }
+        }
+        const check = inspectHandleAvailability(username, targetId, rawNextName);
+        if (!check.available) {
+          return res.status(check.statusCode).json({
+            ok: false,
+            error: check.reason || 'المعرف محجوز لشخص آخر بالفعل — يرجى اختيار معرف مختلف.',
+            suggestions: check.suggestions,
+          });
+        }
+        nextUsername = check.normalized;
+        usernameChanged = true;
       }
-      const conflict = db
-        .prepare('SELECT id FROM users WHERE LOWER(username) = ? AND id != ?')
-        .get(cleanedHandle, targetId);
-      if (conflict) {
-        return res.status(409).json({
-          ok: false,
-          error: 'اسم المستخدم هذا مسجل لحساب آخر بالفعل.',
-        });
-      }
-      nextUsername = cleanedHandle;
     }
 
     const nextName = rawNextName;
@@ -899,11 +1049,39 @@ export function createAuthUsersRouter(): Router {
         .map(p => p[0])
         .join('') || existing.avatarInitials;
 
-    db.prepare(`
-      UPDATE users
-      SET display_name = ?, username = ?, bio = ?, avatar_url = ?, cover_url = ?, location = ?, website = ?, avatar_initials = ?
-      WHERE id = ?
-    `).run(nextName, nextUsername, nextBio, nextAvatar, nextCover, nextLocation, nextWebsite, nextInitials, targetId);
+    try {
+      db.prepare(`
+        UPDATE users
+        SET display_name = ?,
+            username = ?,
+            bio = ?,
+            avatar_url = ?,
+            cover_url = ?,
+            location = ?,
+            website = ?,
+            avatar_initials = ?,
+            last_username_changed_at = CASE WHEN ? THEN datetime('now') ELSE last_username_changed_at END,
+            last_name_changed_at = CASE WHEN ? THEN datetime('now') ELSE last_name_changed_at END
+        WHERE id = ?
+      `).run(
+        nextName,
+        nextUsername,
+        nextBio,
+        nextAvatar,
+        nextCover,
+        nextLocation,
+        nextWebsite,
+        nextInitials,
+        usernameChanged ? 1 : 0,
+        nameChanged ? 1 : 0,
+        targetId
+      );
+    } catch {
+      return res.status(409).json({
+        ok: false,
+        error: 'هذا المعرف محجوز لشخص آخر بالفعل — يرجى اختيار معرف مختلف.',
+      });
+    }
 
     // Keep DM conversation display names/avatars synced if user updated their profile
     db.prepare(`

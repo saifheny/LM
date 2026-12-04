@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Camera,
   Check,
   ChevronRight,
   Film,
@@ -14,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Lang } from '../../types';
 import { useBackLayer } from '../../context/LayoutContext';
-import { MusicDisc2026Icon } from '../shared/Icons2026Pro';
+import { CameraShutter2026Icon, MusicDisc2026Icon } from '../shared/Icons2026Pro';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { fmtSec, generateVideoThumbnail } from './pulseHelpers';
 
@@ -432,7 +431,7 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
           {!cameraReady && (
             <div className="absolute inset-0 bg-[#121212] flex flex-col items-center justify-center px-6 text-center gap-4">
               <div className="w-16 h-16 rounded-full bg-[#1C1D24] flex items-center justify-center text-white/80">
-                <Camera className="w-8 h-8" strokeWidth={1.7} />
+                <CameraShutter2026Icon className="w-9 h-9" />
               </div>
               <div className="space-y-1.5 max-w-xs">
                 <div className="text-base font-bold text-white">استوديو نشر فيديو جديد</div>

@@ -344,4 +344,57 @@ describe('Follow-Up Improvements Suite', () => {
     expect(seenLengths.size).toBe(2);
     expect(seenFirstIds.size).toBeGreaterThanOrEqual(2);
   });
+
+  it('publishes AI post with platform-matched photo and returns clickable publishedPost bubble summary', async () => {
+    db.prepare(`
+      INSERT OR REPLACE INTO posts (id, user_id, topic, content, media_url, media_urls_json, location, score, likes_count, created_at)
+      VALUES ('p_sunset_seed', 'u_youssef', 'سفر', 'غروب الشمس على نيل القاهرة الساحر', '/uploads/seed/post_cairo.jpg', '["/uploads/seed/post_cairo.jpg"]', 'القاهرة', 5, 3, datetime('now'))
+    `).run();
+
+    const pre = await runSmartPlatformPrepassAsync(
+      'u_karim',
+      'انشر لي منشور عن نيل القاهرة واختار صورة من المنصة مطابقة للمعايير'
+    );
+    expect(pre.publishedPosts.length).toBeGreaterThanOrEqual(1);
+    const pub = pre.publishedPosts[0];
+    expect(pub.id).toMatch(/^p_/);
+    expect(pub.mediaUrl).toBe('/uploads/seed/post_cairo.jpg');
+    expect(pub.mediaSourceLabel).toContain('منصة LM');
+
+    const dbRow = db.prepare('SELECT id, media_url, user_id FROM posts WHERE id = ?').get(pub.id) as {
+      id: string;
+      media_url: string | null;
+      user_id: string;
+    };
+    expect(dbRow.user_id).toBe('u_karim');
+    expect(dbRow.media_url).toBe('/uploads/seed/post_cairo.jpg');
+
+    const manualExecRes = await fetch(`${baseUrl}/api/ai/execute-action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        action: {
+          id: 'act_manual_1',
+          tool: 'publish_post',
+          title: 'نشر',
+          description: 'نشر منشور',
+          targetLabel: 'المجتمع',
+          previewText: 'منشور تجريبي بالصورة',
+          params: {
+            content: 'منشور تجريبي مباشر بصورة من المنصة',
+            topic: 'عام',
+            mediaUrl: '/uploads/seed/post_nile.jpg',
+            mediaSourceLabel: 'صورة مطابقة من وسائط منصة LM',
+          },
+        },
+      }),
+    });
+    expect(manualExecRes.status).toBe(200);
+    const execBody = (await manualExecRes.json()) as {
+      ok: boolean;
+      publishedPost?: { id: string; mediaUrl?: string | null };
+    };
+    expect(execBody.ok).toBe(true);
+    expect(execBody.publishedPost?.mediaUrl).toBe('/uploads/seed/post_nile.jpg');
+  });
 });

@@ -3,6 +3,8 @@
 :root {
   /* TikTok-Inspired Matte Carbon Surface System + Signature Rose (#FE2C55) & Cyan (#25F4EE) */
   --lm-bg: #121212;
+  --lm-cover-bg: #121212;
+  --lm-emblem-bg: #191B23;
   --lm-bg-deep: #0C0D10;
   --lm-elevated: #1E1F26;
   --lm-surface-2: #262832;
@@ -442,13 +444,41 @@ select {
 /* ============================================================
    LM APPEARANCE THEMES: MATTE DARK (default) | PURE OLED | CRISP LIGHT
    ============================================================ */
+html[data-theme='oled'] {
+  --lm-bg: #000000 !important;
+  --lm-cover-bg: #000000 !important;
+  --lm-emblem-bg: #050505 !important;
+}
+
+.lm-surface-canvas {
+  background-color: var(--lm-bg);
+}
+
+.lm-cover-canvas {
+  background-color: var(--lm-cover-bg);
+}
+
+.lm-cover-melt {
+  background: linear-gradient(
+    to top,
+    var(--lm-bg) 0%,
+    color-mix(in srgb, var(--lm-bg) 52%, transparent) 48%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+}
+
 html[data-theme='oled'],
 html[data-theme='oled'] body,
 html[data-theme='oled'] #root,
 html[data-theme='oled'] .bg-\[\#121212\],
 html[data-theme='oled'] .bg-\[\#101015\],
 html[data-theme='oled'] .bg-\[\#14141A\],
-html[data-theme='oled'] .bg-\[\#171820\] {
+html[data-theme='oled'] .bg-\[\#171820\],
+html[data-theme='oled'] .bg-\[\#0B0B10\],
+html[data-theme='oled'] .bg-\[\#0E0E12\],
+html[data-theme='oled'] .bg-\[\#14151D\],
+html[data-theme='oled'] .bg-\[\#191B24\],
+html[data-theme='oled'] .bg-\[\#101118\] {
   background-color: #000000 !important;
 }
 
@@ -456,7 +486,7 @@ html[data-theme='oled'] .bg-\[\#181920\],
 html[data-theme='oled'] .bg-\[\#161823\],
 html[data-theme='oled'] .bg-\[\#1C1D24\],
 html[data-theme='oled'] .bg-\[\#1E1F28\] {
-  background-color: #07070A !important;
+  background-color: #060608 !important;
 }
 
 html[data-theme='oled'] .lm-wp-space {
@@ -624,15 +654,15 @@ html[data-theme='oled'] .lm-composer-glass {
 /* Compact Small Phone Screen Comfort Safeguards (< 380px wide) */
 @media (max-width: 380px) {
   .lm-mobile-dock {
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 6px;
+    padding-right: 6px;
   }
   .lm-mobile-dock svg {
-    width: 19px;
-    height: 19px;
+    width: 21px;
+    height: 21px;
   }
   .lm-mobile-dock span {
-    font-size: 9px;
+    font-size: 9.5px;
   }
 }
 

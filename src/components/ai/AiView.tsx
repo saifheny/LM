@@ -84,6 +84,24 @@ interface PendingAiAction {
   resultMessage?: string;
 }
 
+interface PublishedPostBubble {
+  id: string;
+  content: string;
+  mediaUrl?: string | null;
+  mediaSourceLabel?: string | null;
+  topic?: string;
+  authorName?: string;
+  createdAt?: string;
+}
+
+interface ExternalWebImageItem {
+  url: string;
+  thumbUrl: string;
+  title: string;
+  source: string;
+  pageUrl: string;
+}
+
 interface AiTurn {
   id: string;
   role: 'user' | 'assistant';
@@ -102,6 +120,8 @@ interface AiTurn {
   missingProvider?: string;
   pendingActions?: PendingAiAction[];
   executedActions?: string[];
+  publishedPosts?: PublishedPostBubble[];
+  externalImages?: ExternalWebImageItem[];
   platformResults?: PlatformSearchCard[];
   permissionPrompt?: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
 }
@@ -517,7 +537,10 @@ export function AiView({
     if (executingActionId || act.executed) return;
     setExecutingActionId(act.id);
     try {
-      const res = await apiPost<{ ok: boolean; message: string }>('/api/ai/execute-action', { action: act });
+      const res = await apiPost<{ ok: boolean; message: string; publishedPost?: PublishedPostBubble | null }>(
+        '/api/ai/execute-action',
+        { action: act }
+      );
       setTurns(prev =>
         prev.map(t =>
           t.id !== turnId
@@ -527,6 +550,9 @@ export function AiView({
                 pendingActions: (t.pendingActions || []).map(a =>
                   a.id === act.id ? { ...a, executed: true, resultMessage: res.message } : a
                 ),
+                publishedPosts: res.publishedPost
+                  ? [...(t.publishedPosts || []), res.publishedPost]
+                  : t.publishedPosts,
               }
         )
       );
@@ -612,6 +638,13 @@ export function AiView({
             attachment_url?: string | null;
             company_id?: string;
             model_label?: string;
+            meta?: {
+              sources?: AiSourceCitation[];
+              pendingActions?: PendingAiAction[];
+              publishedPosts?: PublishedPostBubble[];
+              platformResults?: PlatformSearchCard[];
+              externalImages?: ExternalWebImageItem[];
+            } | null;
           }>;
         }>(`/api/ai/sessions/${sid}/messages`);
 
@@ -624,6 +657,11 @@ export function AiView({
           attachmentUrl: m.attachment_url || null,
           companyId: m.company_id || selectedCompanyId,
           modelLabel: m.model_label ? shortenModelLabel(m.model_label) : undefined,
+          sources: Array.isArray(m.meta?.sources) ? m.meta.sources : undefined,
+          pendingActions: Array.isArray(m.meta?.pendingActions) ? m.meta.pendingActions : undefined,
+          publishedPosts: Array.isArray(m.meta?.publishedPosts) ? m.meta.publishedPosts : undefined,
+          platformResults: Array.isArray(m.meta?.platformResults) ? m.meta.platformResults : undefined,
+          externalImages: Array.isArray(m.meta?.externalImages) ? m.meta.externalImages : undefined,
           feedback: null,
         }));
 
@@ -874,6 +912,8 @@ export function AiView({
             missingProvider?: string;
             pendingActions?: PendingAiAction[];
             executedActions?: string[];
+            publishedPosts?: PublishedPostBubble[];
+            externalImages?: ExternalWebImageItem[];
             platformResults?: PlatformSearchCard[];
             permissionPrompt?: { autoExecuteEnabled: boolean; ctaLabel: string } | null;
           };
@@ -905,6 +945,14 @@ export function AiView({
                       missingProvider: ev.missingProvider,
                       pendingActions: Array.isArray(ev.pendingActions) ? ev.pendingActions : undefined,
                       executedActions: Array.isArray(ev.executedActions) ? ev.executedActions : undefined,
+                      publishedPosts:
+                        Array.isArray(ev.publishedPosts) && ev.publishedPosts.length > 0
+                          ? ev.publishedPosts
+                          : undefined,
+                      externalImages:
+                        Array.isArray(ev.externalImages) && ev.externalImages.length > 0
+                          ? ev.externalImages
+                          : undefined,
                       platformResults: Array.isArray(ev.platformResults) && ev.platformResults.length > 0 ? ev.platformResults : undefined,
                       permissionPrompt: ev.permissionPrompt || null,
                     }
@@ -1792,6 +1840,98 @@ export function AiView({
                               </a>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {/* External Web Library Photos Gallery (ChatGPT-Style Visual Results) */}
+                      {!t.streaming && t.externalImages && t.externalImages.length > 0 && (
+                        <div className="pt-2 space-y-2">
+                          <div className="text-[11px] font-semibold text-[#9E9EA8] flex items-center gap-1.5">
+                            <Globe className="w-3.5 h-3.5 text-[#34D399]" />
+                            <span>صور مختارة من المكتبة الخارجية ({t.externalImages.length})</span>
+                          </div>
+                          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                            {t.externalImages.map((img, iIdx) => (
+                              <a
+                                key={`${t.id}_extimg_${iIdx}`}
+                                href={img.pageUrl || img.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={e => e.stopPropagation()}
+                                className="w-32 shrink-0 rounded-2xl overflow-hidden border border-white/[0.1] bg-[#14151D] hover:border-[#25F4EE]/55 transition-colors flex flex-col"
+                              >
+                                <img
+                                  src={img.thumbUrl || img.url}
+                                  alt={img.title}
+                                  loading="lazy"
+                                  className="w-full h-24 object-cover"
+                                />
+                                <div className="p-2 space-y-0.5 text-start">
+                                  <div className="text-[10.5px] font-semibold text-white line-clamp-1">
+                                    {img.title}
+                                  </div>
+                                  <div className="text-[9.5px] text-[#8E8E93] line-clamp-1">
+                                    {img.source}
+                                  </div>
+                                </div>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Squircle Post Bubble with Side Circular Accents — Direct Tap Opens the Published Post! */}
+                      {!t.streaming && t.publishedPosts && t.publishedPosts.length > 0 && (
+                        <div className="pt-2 space-y-2.5">
+                          {t.publishedPosts.map(pub => (
+                            <button
+                              key={pub.id}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenPost?.(pub.id);
+                              }}
+                              className="group relative w-full max-w-[380px] rounded-[20px] border border-white/[0.16] hover:border-[#25F4EE]/60 bg-[#151722] p-3.5 text-start cursor-pointer transition-colors block"
+                            >
+                              {/* Distinct Side Circular Accent Orbit Dots on Bubble Edges */}
+                              <span className="pointer-events-none absolute -top-1.5 -start-1.5 w-3.5 h-3.5 rounded-full bg-[#25F4EE] border-2 border-[#0E1017]" />
+                              <span className="pointer-events-none absolute -top-1.5 -end-1.5 w-3.5 h-3.5 rounded-full bg-[#FE2C55] border-2 border-[#0E1017]" />
+                              <span className="pointer-events-none absolute -bottom-1.5 -start-1.5 w-3.5 h-3.5 rounded-full bg-[#FBBF24] border-2 border-[#0E1017]" />
+                              <span className="pointer-events-none absolute -bottom-1.5 -end-1.5 w-3.5 h-3.5 rounded-full bg-[#34D399] border-2 border-[#0E1017]" />
+
+                              <div className="flex items-start gap-3">
+                                {pub.mediaUrl && (
+                                  <img
+                                    src={pub.mediaUrl}
+                                    alt=""
+                                    className="w-16 h-16 rounded-2xl object-cover border border-white/[0.12] shrink-0"
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#34D399]/16 text-[#6EE7B7] text-[10px] font-bold">
+                                      <span>تم النشر في المجتمع ✓</span>
+                                    </span>
+                                    {pub.topic && (
+                                      <span className="text-[10px] text-[#8E8E93] font-semibold">{pub.topic}</span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs font-medium text-white line-clamp-3 leading-relaxed">
+                                    {pub.content}
+                                  </p>
+                                  {pub.mediaSourceLabel && (
+                                    <div className="text-[10px] text-[#25F4EE] truncate">
+                                      {pub.mediaSourceLabel}
+                                    </div>
+                                  )}
+                                  <div className="pt-0.5 flex items-center justify-between text-[11px] font-bold text-[#25F4EE] group-hover:text-white transition-colors">
+                                    <span>عرض المنشور الذي تم نشره</span>
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </div>
+                                </div>
+                              </div>
+                            </button>
+                          ))}
                         </div>
                       )}
 

@@ -97,9 +97,21 @@ export function createAiProvidersRouter(): Router {
     if (sess && sess.user_id !== verified.userId) {
       return res.status(403).json({ ok: false, error: 'هذه الجلسة خاصة بمستخدم آخر.' });
     }
-    const rows = db.prepare(
-      'SELECT * FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC'
-    ).all(sid);
+    const rows = (
+      db.prepare('SELECT * FROM ai_messages WHERE session_id = ? ORDER BY rowid ASC').all(sid) as Array<
+        Record<string, unknown>
+      >
+    ).map(r => {
+      let meta: Record<string, unknown> | null = null;
+      if (r.meta_json && typeof r.meta_json === 'string') {
+        try {
+          meta = JSON.parse(r.meta_json) as Record<string, unknown>;
+        } catch {
+          meta = null;
+        }
+      }
+      return { ...r, meta };
+    });
     const usage = getAiSessionUsage(db, sid);
     const pendingGen = activeAiGenerations.get(sid) || null;
     res.json({
@@ -277,14 +289,41 @@ export function createAiProvidersRouter(): Router {
         model || ''
       );
 
+      const mergedChatSources = [
+        ...(result.sources || []),
+        ...(prepass?.externalSources || []),
+      ].filter((s, i, arr) => arr.findIndex(x => x.url === s.url) === i).slice(0, 6);
+
+      const chatMetaObj = {
+        sources: mergedChatSources,
+        pendingActions: prepass?.preparedActions || [],
+        publishedPosts: prepass?.publishedPosts || [],
+        platformResults: prepass?.platformResults || [],
+        externalImages: prepass?.externalImages || [],
+      };
+
       db.prepare(
-        'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(`aim_${uuid().slice(0, 8)}`, activeSessionId, 'assistant', result.reply, provider || 'gemini', result.modelUsed || model || '');
+        'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        `aim_${uuid().slice(0, 8)}`,
+        activeSessionId,
+        'assistant',
+        result.reply,
+        provider || 'gemini',
+        result.modelUsed || model || '',
+        JSON.stringify(chatMetaObj)
+      );
     }
+
+    const mergedChatSourcesOut = [
+      ...(result.sources || []),
+      ...(prepass?.externalSources || []),
+    ].filter((s, i, arr) => arr.findIndex(x => x.url === s.url) === i).slice(0, 6);
 
     const usage = getAiSessionUsage(db, activeSessionId);
     res.json({
       ...result,
+      sources: mergedChatSourcesOut,
       sessionId: activeSessionId,
       userMsgId,
       transcribedPrompt: resolvedTranscript,
@@ -293,7 +332,9 @@ export function createAiProvidersRouter(): Router {
       sessionLimitReached: usage.limitReached,
       pendingActions: prepass?.preparedActions || [],
       executedActions: prepass?.autoExecutedSummaries || [],
+      publishedPosts: prepass?.publishedPosts || [],
       platformResults: prepass?.platformResults || [],
+      externalImages: prepass?.externalImages || [],
       permissionPrompt: prepass?.permissionPrompt || null,
     });
     } catch (err) {
@@ -463,16 +504,30 @@ export function createAiProvidersRouter(): Router {
         }
       );
 
+      const mergedStreamSources = [
+        ...(result.sources || []),
+        ...(prepass?.externalSources || []),
+      ].filter((s, i, arr) => arr.findIndex(x => x.url === s.url) === i).slice(0, 6);
+
+      const streamMetaObj = {
+        sources: mergedStreamSources,
+        pendingActions: prepass?.preparedActions || [],
+        publishedPosts: prepass?.publishedPosts || [],
+        platformResults: prepass?.platformResults || [],
+        externalImages: prepass?.externalImages || [],
+      };
+
       if (isPersistentTabSession && activeSessionId) {
         db.prepare(
-          'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label) VALUES (?, ?, ?, ?, ?, ?)'
+          'INSERT INTO ai_messages (id, session_id, role, content, company_id, model_label, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
         ).run(
           pendingGenId,
           activeSessionId,
           'assistant',
           result.reply,
           provider || 'gemini',
-          result.modelUsed || model || ''
+          result.modelUsed || model || '',
+          JSON.stringify(streamMetaObj)
         );
         db.prepare('UPDATE ai_sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), activeSessionId);
         activeAiGenerations.delete(activeSessionId);
@@ -494,7 +549,7 @@ export function createAiProvidersRouter(): Router {
         modelUsed: result.modelUsed,
         needsApiKey: result.needsApiKey,
         missingProvider: result.missingProvider,
-        sources: result.sources || [],
+        sources: mergedStreamSources,
         sessionId: activeSessionId,
         userMsgId,
         transcribedPrompt: resolvedTranscript,
@@ -503,7 +558,9 @@ export function createAiProvidersRouter(): Router {
         sessionLimitReached: streamUsage.limitReached,
         pendingActions: prepass?.preparedActions || [],
         executedActions: prepass?.autoExecutedSummaries || [],
+        publishedPosts: prepass?.publishedPosts || [],
         platformResults: prepass?.platformResults || [],
+        externalImages: prepass?.externalImages || [],
         permissionPrompt: prepass?.permissionPrompt || null,
       });
     } catch (err) {
@@ -966,7 +1023,7 @@ export function createAiProvidersRouter(): Router {
     }
     const out = executeScopedAction(uid, action);
     if (!out.ok) return res.status(403).json({ ok: false, error: out.message });
-    res.json({ ok: true, message: out.message, refId: out.refId });
+    res.json({ ok: true, message: out.message, refId: out.refId, publishedPost: out.publishedPost || null });
   });
 
   router.get('/api/ai/memories', requireAuthenticatedSession, (req: AuthenticatedRequest, res) => {

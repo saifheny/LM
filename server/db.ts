@@ -826,6 +826,8 @@ export function mapUserRow(row: Record<string, unknown>): UserProfile {
     creatorEarningsEgp: Number(row.creator_earnings_egp || 0),
     followersCount: Number(row.followers_count || 0),
     followingCount: Number(row.following_count || 0),
+    lastUsernameChangedAt: row.last_username_changed_at ? String(row.last_username_changed_at) : null,
+    lastNameChangedAt: row.last_name_changed_at ? String(row.last_name_changed_at) : null,
     createdAt: String(row.created_at),
   };
 }
