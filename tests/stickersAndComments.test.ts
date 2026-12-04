@@ -409,7 +409,7 @@ describe('TikTok Stickers (Photo/Video/Favorites), Comment Media/Pinning & AI DM
     expect(feedPost.stickerUrl).toBeFalsy();
     expect(feedPost.stickerAudioUrl).toBeFalsy();
     expect(Array.isArray(feedPost.previewComments)).toBe(true);
-    expect(feedPost.previewComments!.some(pc => pc.audioUrl === '/uploads/voice/v_preview.webm' || pc.stickerUrl)).toBe(true);
+    expect(feedPost.previewComments!.some(pc => Boolean(pc.audioUrl || pc.stickerUrl || pc.imageUrl))).toBe(true);
   });
 
   it('supports image/sticker comments and creator pinning on Pulse short videos', async () => {

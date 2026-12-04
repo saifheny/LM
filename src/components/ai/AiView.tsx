@@ -1864,6 +1864,7 @@ export function AiView({
                                   src={img.thumbUrl || img.url}
                                   alt={img.title}
                                   loading="lazy"
+                                  referrerPolicy="no-referrer"
                                   className="w-full h-24 object-cover"
                                 />
                                 <div className="p-2 space-y-0.5 text-start">
@@ -1904,6 +1905,7 @@ export function AiView({
                                   <img
                                     src={pub.mediaUrl}
                                     alt=""
+                                    referrerPolicy="no-referrer"
                                     className="w-16 h-16 rounded-2xl object-cover border border-white/[0.12] shrink-0"
                                   />
                                 )}

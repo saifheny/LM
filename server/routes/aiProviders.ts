@@ -251,11 +251,22 @@ export function createAiProvidersRouter(): Router {
         .filter(Boolean)
         .join('\n\n') || undefined;
 
+    const publishExecutionTruth = {
+      publishRequested: Boolean(
+        prepass?.publishedPosts.length ||
+          prepass?.publishBlockedReason ||
+          prepass?.preparedActions?.some(a => a.tool === 'publish_post')
+      ),
+      publishedCount: prepass?.publishedPosts.length || 0,
+      publishBlockedReason: prepass?.publishBlockedReason || null,
+    };
+
     const result = await runLmAi({
       ...req.body,
       prompt: effectivePrompt,
       sessionHistory: sessionHistoryTurns,
       sharedContext: combinedAiCtx,
+      executionTruth: publishExecutionTruth,
     });
 
     // Persist AI conversation history automatically for ai_tab sessions (including voice turns!)
@@ -473,6 +484,16 @@ export function createAiProvidersRouter(): Router {
           .filter(Boolean)
           .join('\n\n') || undefined;
 
+      const streamExecutionTruth = {
+        publishRequested: Boolean(
+          prepass?.publishedPosts.length ||
+            prepass?.publishBlockedReason ||
+            prepass?.preparedActions?.some(a => a.tool === 'publish_post')
+        ),
+        publishedCount: prepass?.publishedPosts.length || 0,
+        publishBlockedReason: prepass?.publishBlockedReason || null,
+      };
+
       const result = await streamLmAi(
         {
           ...req.body,
@@ -481,6 +502,7 @@ export function createAiProvidersRouter(): Router {
           attachmentUrl: safeAiImageUrl,
           attachmentName: safeAiImageUrl ? attachmentName : null,
           sharedContext: combinedStreamCtx,
+          executionTruth: streamExecutionTruth,
         },
         delta => {
           if (activeSessionId) {

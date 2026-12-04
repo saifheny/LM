@@ -8,6 +8,14 @@
  * 5. DuckDuckGo HTML Lite (used opportunistically only when HTTP 200 without bot challenge)
  */
 
+import dns from 'node:dns';
+
+try {
+  dns.setDefaultResultOrder?.('ipv4first');
+} catch {
+  // ignore DNS order hint on unsupported runtimes
+}
+
 export interface LiveWebSnippet {
   title: string;
   snippet: string;
@@ -473,28 +481,445 @@ export async function gatherLiveWebContext(query: string): Promise<string | null
 }
 
 /**
- * 100% Free SSRF-Safe External Web Image & Organized Encyclopedia Lookup:
- * Queries Wikimedia Commons + Arabic/English Wikipedia PageImages (zero API keys, zero CAPTCHAs)
- * when matching media does not exist inside LM's local library.
+ * Checks that an external URL uses strict HTTPS and does not target localhost or private LAN ranges (SSRF guard).
  */
-export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
+export function isSafePublicHttpsUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '::1' ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^0\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasValidImageMagicBytes(buf: Buffer): boolean {
+  if (!buf || buf.length < 12) return false;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG: 89 50 4E 47
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // GIF: GIF8
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return true;
+  }
+  // AVIF / HEIC: ....ftyp
+  if (buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) return true;
+  return false;
+}
+
+function inferImageExtFromContentTypeOrBytes(contentType: string, buf?: Buffer): string {
+  if (buf && buf.length >= 12) {
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return 'gif';
+    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[8] === 0x57 && buf[9] === 0x45) return 'webp';
+    if (buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70) return 'avif';
+  }
+  const ct = contentType.toLowerCase();
+  if (ct.includes('png')) return 'png';
+  if (ct.includes('webp')) return 'webp';
+  if (ct.includes('gif')) return 'gif';
+  if (ct.includes('avif')) return 'avif';
+  return 'jpg';
+}
+
+/**
+ * Verifies live via HTTP request that a candidate URL actually returns a real raster image
+ * (uses fast HTTP HEAD first, then clean GET + magic-byte validation without mid-stream abort races).
+ */
+export async function verifyImageUrlIsReal(rawUrl: string): Promise<{ ok: boolean; contentType?: string; ext?: string }> {
+  if (!isSafePublicHttpsUrl(rawUrl)) return { ok: false };
+  const headers = {
+    'User-Agent': 'LM-SuperApp/6.0 (https://lm.app)',
+    Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.9',
+  };
+  try {
+    const headRes = await fetch(rawUrl, {
+      method: 'HEAD',
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(5500),
+    });
+    const headCt = String(headRes.headers.get('content-type') || '').toLowerCase();
+    const headLen = Number(headRes.headers.get('content-length') || 0);
+    if (headRes.ok && /^image\/(?:jpeg|jpg|png|webp|gif|avif)\b/.test(headCt) && (headLen === 0 || headLen >= 1200)) {
+      return {
+        ok: true,
+        contentType: headCt.split(';')[0].trim(),
+        ext: inferImageExtFromContentTypeOrBytes(headCt),
+      };
+    }
+    if (headRes.status !== 405 && headRes.status !== 403 && headRes.status !== 400 && headRes.status !== 200) {
+      return { ok: false };
+    }
+  } catch {
+    // Some image CDNs reject HEAD -> cleanly verify via GET below
+  }
+
+  try {
+    const res = await fetch(rawUrl, {
+      method: 'GET',
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) return { ok: false };
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!/^image\/(?:jpeg|jpg|png|webp|gif|avif)\b/.test(ct)) return { ok: false };
+    const lenHeader = Number(res.headers.get('content-length') || 0);
+    if (lenHeader > 8 * 1024 * 1024 || (lenHeader > 0 && lenHeader < 1200)) return { ok: false };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1200 || buf.length > 8 * 1024 * 1024 || !hasValidImageMagicBytes(buf)) {
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      contentType: ct.split(';')[0].trim(),
+      ext: inferImageExtFromContentTypeOrBytes(ct, buf),
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Downloads a verified external HTTPS image safely (<= 6MB, validated magic bytes) into a caller-supplied directory.
+ */
+export async function downloadVerifiedExternalImage(
+  rawUrl: string,
+  destDir: string,
+  filePrefix = 'ext'
+): Promise<{ localFilename: string; ext: string } | null> {
+  if (!isSafePublicHttpsUrl(rawUrl)) return null;
+  try {
+    const fsNode = await import('node:fs');
+    const pathNode = await import('node:path');
+    const cryptoNode = await import('node:crypto');
+    const res = await fetch(rawUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; LM-MediaFetcher/6.0; +https://lm.app)',
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return null;
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (!/^image\/(?:jpeg|jpg|png|webp|gif|avif)\b/.test(ct)) return null;
+    const ab = await res.arrayBuffer();
+    const buf = Buffer.from(ab);
+    if (buf.length < 1500 || buf.length > 6 * 1024 * 1024 || !hasValidImageMagicBytes(buf)) {
+      return null;
+    }
+    const ext = inferImageExtFromContentTypeOrBytes(ct, buf);
+    fsNode.mkdirSync(destDir, { recursive: true });
+    const hash = cryptoNode.createHash('sha1').update(rawUrl).digest('hex').slice(0, 14);
+    const filename = `${filePrefix}_${hash}.${ext}`;
+    fsNode.writeFileSync(pathNode.join(destDir, filename), buf);
+    return { localFilename: filename, ext };
+  } catch {
+    return null;
+  }
+}
+
+const ARABIC_TO_ENGLISH_MEDIA_MAP: Array<[RegExp, string]> = [
+  [/(?:تكنولوجيا|التكنولوجيا|تقنية|التقنية|ذكاء\s*اصطناعي|روبوت|برمجة|كمبيوتر|لابتوب|حاسوب|موبايل|هاتف|شبكات)/i, 'technology computer'],
+  [/(?:ملابس|لبس|أزياء|ازياء|موضة|فاشون|تيشيرت|قميص|بنطلون|جاكيت|معطف|فستان|حذاء|أحذية|شتوي|صيفي|كاجوال)/i, 'fashion clothing'],
+  [/(?:للكبار|كبار|رجالي|حريمي|كلاسيك|بدلة|ساعة|ساعات|عطر|عطور|فخامة|أنيق|اناقه|أناقة|لايف\s*ستايل)/i, 'luxury fashion watch'],
+  [/(?:سيارة|سيارات|عربية|عربيات|موتور|رياضية|قيادة|سباق)/i, 'sports car'],
+  [/(?:قهوة|كافيه|إسبريسو|اسبريسو|شاي|مشروب|كابتشينو)/i, 'coffee cafe'],
+  [/(?:طعام|أكل|اكل|مطعم|وجبة|شيف|حلويات|كيك|بيتزا)/i, 'food dish'],
+  [/(?:سفر|سياحة|بحر|شاطئ|جبل|جبال|صحراء|نيل|القاهرة|مصر|طبيعة|غابة|سماء|غروب)/i, 'nature landscape'],
+  [/(?:رياضة|كرة\s*قدم|جيم|لياقة|تمارين|جري)/i, 'fitness workout'],
+  [/(?:موسيقى|أغنية|غناء|عزف|جيتار|بيانو|سماعات|استوديو)/i, 'music studio'],
+  [/(?:كتاب|كتب|قراءة|مكتبة|دراسة|تعليم|جامعة)/i, 'books library'],
+  [/(?:ألعاب|قيمنج|بلايستيشن|جيمينج|كمبيوتر\s*ألعاب)/i, 'gaming desk'],
+  [/(?:بيزنس|عمل|شركة|شركات|مكتب|ريادة\s*أعمال|تسويق|نجاح)/i, 'business office'],
+  [/(?:صحة|طب|مستشفى|دكتور|عناية|تغذية)/i, 'health wellness'],
+  [/(?:حيوانات|قط|قطة|قطط|كلب|كلاب|خيل|طيور)/i, 'wildlife animal'],
+  [/(?:فن|تصميم|رسم|جرافيك|تصوير|كاميرا|فوتوغراف)/i, 'camera photography'],
+];
+
+/**
+ * Converts any Arabic or bilingual topic into crisp English stock-search keywords
+ * so Openverse, Wikimedia Commons, and global stock libraries return rich accurate photography.
+ */
+export function expandMediaSearchKeywords(rawTopic: string): { primary: string; englishStockQuery: string } {
+  const cleaned = (cleanWebSearchTopic(rawTopic) || rawTopic || '').trim().slice(0, 120);
+  if (!cleaned) return { primary: '', englishStockQuery: '' };
+
+  if (!/[\u0600-\u06FF]/.test(cleaned)) {
+    return { primary: cleaned, englishStockQuery: cleaned };
+  }
+
+  const matchedTerms: string[] = [];
+  for (const [rx, en] of ARABIC_TO_ENGLISH_MEDIA_MAP) {
+    if (rx.test(cleaned)) {
+      matchedTerms.push(en);
+    }
+  }
+  const englishStockQuery =
+    matchedTerms.length > 0
+      ? Array.from(new Set(matchedTerms.join(' ').split(/\s+/))).slice(0, 3).join(' ')
+      : cleaned;
+
+  return { primary: cleaned, englishStockQuery };
+}
+
+/**
+ * Uses any configured fast AI key to translate uncommon Arabic image requests into 3-5 precise English stock keywords.
+ */
+async function translateTopicToEnglishStockViaLlm(
+  topic: string,
+  keys?: { groqApiKey?: string; geminiApiKey?: string }
+): Promise<string | null> {
+  if (!topic || !/[\u0600-\u06FF]/.test(topic)) return null;
+  try {
+    if (keys?.groqApiKey) {
+      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${keys.groqApiKey}` },
+        signal: AbortSignal.timeout(2200),
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          temperature: 0,
+          max_tokens: 24,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Convert the user topic into 2-4 clean English stock-photo search keywords ONLY. Output only words separated by spaces, zero punctuation or explanation.',
+            },
+            { role: 'user', content: topic },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        const d = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+        const txt = (d.choices?.[0]?.message?.content || '')
+          .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (txt.length >= 3) return txt.split(/\s+/).slice(0, 5).join(' ');
+      }
+    }
+  } catch {
+    // fallback silently to dictionary expansion
+  }
+  return null;
+}
+
+/**
+ * Multi-Library SSRF-Safe Stock & Web Photo Search with Real HTTP Image Verification:
+ * Queries massive documented libraries (Openverse WordPress/StockSnap + Openverse All + Wikimedia Commons
+ * + Arabic/English Wikipedia + optional Pexels/Unsplash/Pixabay official APIs) and verifies each selected
+ * URL via HTTP byte/header probing so only genuine, loadable photos are returned.
+ */
+export async function searchExternalImagesAndInfo(
+  rawQuery: string,
+  options: { groqApiKey?: string; geminiApiKey?: string; verifyImages?: boolean; maxVerified?: number } = {}
+): Promise<{
   images: ExternalWebImage[];
   snippets: LiveWebSnippet[];
   sources: WebSourceCitation[];
   organizedSummary: string | null;
 }> {
-  const topic = (cleanWebSearchTopic(rawQuery) || rawQuery || '').trim().slice(0, 100);
+  const expanded = expandMediaSearchKeywords(rawQuery);
+  const topic = expanded.primary;
   if (topic.length < 2) {
     return { images: [], snippets: [], sources: [], organizedSummary: null };
   }
 
+  const needsLlmTranslation = /[\u0600-\u06FF]/.test(expanded.englishStockQuery);
+  const llmEnglish = needsLlmTranslation
+    ? await translateTopicToEnglishStockViaLlm(topic, { groqApiKey: options.groqApiKey, geminiApiKey: options.geminiApiKey })
+    : null;
+  const stockQueryEn = (llmEnglish || expanded.englishStockQuery || topic).slice(0, 90);
   const isArabic = /[\u0600-\u06FF]/.test(topic);
   const wikiHost = isArabic ? 'ar.wikipedia.org' : 'en.wikipedia.org';
 
-  async function fetchWikiPageImages(host: string): Promise<{ imgs: ExternalWebImage[]; notes: LiveWebSnippet[] }> {
+  async function fetchOpenverseImages(q: string, curatedOnly: boolean): Promise<ExternalWebImage[]> {
+    try {
+      const sourceParam = curatedOnly ? '&source=wordpress' : '&extension=jpg,png,webp';
+      const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=8&mature=false&filter_dead=true${sourceParam}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'LM-SuperApp/6.0 (+https://lm.app)', Accept: 'application/json' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        results?: Array<{
+          url?: string;
+          thumbnail?: string;
+          title?: string;
+          source?: string;
+          foreign_landing_url?: string;
+          width?: number;
+          height?: number;
+          mature?: boolean;
+        }>;
+      };
+      const spamRx = /(?:porn|xxx|nude|nsfw|fuck|shit|second\s*life|slurl|screenshot)/i;
+      const out: ExternalWebImage[] = [];
+      for (const item of data.results || []) {
+        if (item.mature) continue;
+        const imgUrl = String(item.url || '').trim();
+        if (!isSafePublicHttpsUrl(imgUrl)) continue;
+        if ((item.width && item.width < 260) || (item.height && item.height < 200)) continue;
+        const title = String(item.title || topic).replace(/\s+/g, ' ').trim();
+        if (spamRx.test(title)) continue;
+        const sourceLabel =
+          item.source === 'wordpress'
+            ? 'Openverse Stock (WordPress)'
+            : item.source === 'stocksnap'
+              ? 'StockSnap / Openverse'
+              : `Openverse (${item.source || 'CC'})`;
+        out.push({
+          url: imgUrl,
+          thumbUrl: item.thumbnail && isSafePublicHttpsUrl(item.thumbnail) ? item.thumbnail : imgUrl,
+          title: title.slice(0, 85) || topic,
+          source: sourceLabel,
+          pageUrl:
+            item.foreign_landing_url && isSafePublicHttpsUrl(item.foreign_landing_url)
+              ? item.foreign_landing_url
+              : imgUrl,
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchOptionalOfficialStockApis(q: string): Promise<ExternalWebImage[]> {
+    const out: ExternalWebImage[] = [];
+    const pexelsKey = process.env.PEXELS_API_KEY || '';
+    const unsplashKey = process.env.UNSPLASH_ACCESS_KEY || '';
+    const pixabayKey = process.env.PIXABAY_API_KEY || '';
+    const tasks: Promise<void>[] = [];
+
+    if (pexelsKey) {
+      tasks.push(
+        fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=4`, {
+          headers: { Authorization: pexelsKey },
+          signal: AbortSignal.timeout(3500),
+        })
+          .then(r => (r.ok ? r.json() : null))
+          .then((d: { photos?: Array<{ url?: string; alt?: string; src?: { large?: string; medium?: string } }> } | null) => {
+            for (const p of d?.photos || []) {
+              const best = p.src?.large || p.src?.medium || '';
+              if (isSafePublicHttpsUrl(best)) {
+                out.push({
+                  url: best,
+                  thumbUrl: p.src?.medium || best,
+                  title: String(p.alt || q).slice(0, 80),
+                  source: 'Pexels Stock',
+                  pageUrl: p.url && isSafePublicHttpsUrl(p.url) ? p.url : best,
+                });
+              }
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
+    if (unsplashKey) {
+      tasks.push(
+        fetch(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=4`, {
+          headers: { Authorization: `Client-ID ${unsplashKey}` },
+          signal: AbortSignal.timeout(3500),
+        })
+          .then(r => (r.ok ? r.json() : null))
+          .then(
+            (
+              d: {
+                results?: Array<{
+                  alt_description?: string;
+                  links?: { html?: string };
+                  urls?: { regular?: string; small?: string };
+                }>;
+              } | null
+            ) => {
+              for (const p of d?.results || []) {
+                const best = p.urls?.regular || p.urls?.small || '';
+                if (isSafePublicHttpsUrl(best)) {
+                  out.push({
+                    url: best,
+                    thumbUrl: p.urls?.small || best,
+                    title: String(p.alt_description || q).slice(0, 80),
+                    source: 'Unsplash Stock',
+                    pageUrl: p.links?.html && isSafePublicHttpsUrl(p.links.html) ? p.links.html : best,
+                  });
+                }
+              }
+            }
+          )
+          .catch(() => {})
+      );
+    }
+
+    if (pixabayKey) {
+      tasks.push(
+        fetch(
+          `https://pixabay.com/api/?key=${encodeURIComponent(pixabayKey)}&q=${encodeURIComponent(q)}&image_type=photo&safesearch=true&per_page=4`,
+          { signal: AbortSignal.timeout(3500) }
+        )
+          .then(r => (r.ok ? r.json() : null))
+          .then((d: { hits?: Array<{ webformatURL?: string; largeImageURL?: string; tags?: string; pageURL?: string }> } | null) => {
+            for (const h of d?.hits || []) {
+              const best = h.largeImageURL || h.webformatURL || '';
+              if (isSafePublicHttpsUrl(best)) {
+                out.push({
+                  url: best,
+                  thumbUrl: h.webformatURL || best,
+                  title: String(h.tags || q).slice(0, 80),
+                  source: 'Pixabay Stock',
+                  pageUrl: h.pageURL && isSafePublicHttpsUrl(h.pageURL) ? h.pageURL : best,
+                });
+              }
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
+    if (tasks.length > 0) await Promise.all(tasks);
+    return out;
+  }
+
+  async function fetchWikiPageImages(host: string, q: string): Promise<{ imgs: ExternalWebImage[]; notes: LiveWebSnippet[] }> {
     try {
       const url = `https://${host}/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-        topic
+        q
       )}&gsrlimit=4&prop=pageimages|extracts&piprop=thumbnail|original&pithumbsize=1080&exintro=1&explaintext=1&exchars=260&format=json`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'LM-SuperApp/6.0 (https://lm.app)' },
@@ -522,11 +947,12 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
         const pageUrl = `https://${host}/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
         const thumb = page.thumbnail?.source || '';
         const orig = page.original?.source || thumb;
-        if (orig && /^https:\/\//i.test(orig) && !/\.svg(\?|$)/i.test(orig)) {
+        if (orig && isSafePublicHttpsUrl(orig) && !/\.svg(\?|$)/i.test(orig)) {
+          const best = thumb && isSafePublicHttpsUrl(thumb) && !/\.svg(\?|$)/i.test(thumb) ? thumb : orig;
           imgs.push({
-            url: thumb && /^https:\/\//i.test(thumb) ? thumb : orig,
-            thumbUrl: thumb || orig,
-            title: title || topic,
+            url: best,
+            thumbUrl: thumb && isSafePublicHttpsUrl(thumb) ? thumb : best,
+            title: title || q,
             source: host.startsWith('ar.') ? 'موسوعة ويكيبيديا العربية' : 'Wikipedia Media',
             pageUrl,
           });
@@ -546,11 +972,11 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
     }
   }
 
-  async function fetchCommonsImages(): Promise<ExternalWebImage[]> {
+  async function fetchCommonsImages(q: string): Promise<ExternalWebImage[]> {
     try {
       const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
-        `${topic} filetype:bitmap`
-      )}&gsrlimit=5&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1080&format=json`;
+        `${q} filetype:bitmap`
+      )}&gsrlimit=6&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1080&format=json`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'LM-SuperApp/6.0 (https://lm.app)' },
         signal: AbortSignal.timeout(3500),
@@ -580,10 +1006,10 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
         if (!info) continue;
         const mime = String(info.mime || '');
         if (!/^image\/(jpeg|png|webp)$/i.test(mime)) continue;
-        if ((info.width || 0) < 220 || (info.height || 0) < 180) continue;
+        if ((info.width || 0) < 260 || (info.height || 0) < 200) continue;
         const bestUrl = info.thumburl || info.url || '';
-        if (!/^https:\/\//i.test(bestUrl)) continue;
-        const cleanTitle = String(page.title || topic)
+        if (!isSafePublicHttpsUrl(bestUrl)) continue;
+        const cleanTitle = String(page.title || q)
           .replace(/^File:/i, '')
           .replace(/\.[a-z0-9]+$/i, '')
           .replace(/[_-]+/g, ' ')
@@ -592,9 +1018,9 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
         out.push({
           url: bestUrl,
           thumbUrl: bestUrl,
-          title: cleanTitle || topic,
+          title: cleanTitle || q,
           source: 'Wikimedia Commons',
-          pageUrl: info.descriptionurl && /^https:\/\//i.test(info.descriptionurl) ? info.descriptionurl : bestUrl,
+          pageUrl: info.descriptionurl && isSafePublicHttpsUrl(info.descriptionurl) ? info.descriptionurl : bestUrl,
         });
       }
       return out;
@@ -603,23 +1029,60 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
     }
   }
 
-  const [primaryWiki, fallbackWiki, commonsImgs, webBundle] = await Promise.all([
-    fetchWikiPageImages(wikiHost),
-    isArabic ? Promise.resolve({ imgs: [], notes: [] }) : fetchWikiPageImages('ar.wikipedia.org'),
-    fetchCommonsImages(),
-    gatherLiveWebBundle(topic),
-  ]);
+  const [officialStock, openverseCurated, openverseAll, primaryWiki, englishWiki, commonsImgs, webBundle] =
+    await Promise.all([
+      fetchOptionalOfficialStockApis(stockQueryEn),
+      fetchOpenverseImages(stockQueryEn, true),
+      fetchOpenverseImages(stockQueryEn, false),
+      fetchWikiPageImages(wikiHost, topic),
+      isArabic && stockQueryEn !== topic
+        ? fetchWikiPageImages('en.wikipedia.org', stockQueryEn)
+        : Promise.resolve({ imgs: [], notes: [] }),
+      fetchCommonsImages(stockQueryEn),
+      gatherLiveWebBundle(topic),
+    ]);
 
+  const hasTranslatedStockQuery = isArabic && stockQueryEn !== topic;
+  const buckets = hasTranslatedStockQuery
+    ? [officialStock, openverseCurated, englishWiki.imgs, commonsImgs, openverseAll, primaryWiki.imgs]
+    : [officialStock, openverseCurated, primaryWiki.imgs, commonsImgs, englishWiki.imgs, openverseAll];
   const seenImg = new Set<string>();
-  const images: ExternalWebImage[] = [];
-  for (const img of [...primaryWiki.imgs, ...commonsImgs, ...fallbackWiki.imgs]) {
-    if (!img.url || seenImg.has(img.url)) continue;
-    seenImg.add(img.url);
-    images.push(img);
-    if (images.length >= 6) break;
+  const rawCandidates: ExternalWebImage[] = [];
+  const maxBucketLen = Math.max(0, ...buckets.map(b => b.length));
+  for (let i = 0; i < maxBucketLen && rawCandidates.length < 16; i++) {
+    for (const bucket of buckets) {
+      const img = bucket[i];
+      if (!img?.url || seenImg.has(img.url)) continue;
+      seenImg.add(img.url);
+      rawCandidates.push(img);
+      if (rawCandidates.length >= 16) break;
+    }
   }
 
-  const snippets = [...primaryWiki.notes, ...fallbackWiki.notes];
+  const shouldVerify = options.verifyImages !== false && process.env.VITEST !== 'true';
+  const maxVerified = options.maxVerified ?? 6;
+  let images: ExternalWebImage[] = [];
+
+  if (shouldVerify && rawCandidates.length > 0) {
+    const verifications = await Promise.all(
+      rawCandidates.slice(0, 12).map(async cand => {
+        const directCheck = await verifyImageUrlIsReal(cand.url);
+        if (directCheck.ok) return cand;
+        if (cand.thumbUrl && cand.thumbUrl !== cand.url) {
+          const thumbCheck = await verifyImageUrlIsReal(cand.thumbUrl);
+          if (thumbCheck.ok) return { ...cand, url: cand.thumbUrl };
+        }
+        return null;
+      })
+    );
+    images = verifications
+      .filter((x): x is ExternalWebImage => Boolean(x))
+      .slice(0, maxVerified);
+  } else {
+    images = rawCandidates.slice(0, maxVerified);
+  }
+
+  const snippets = [...primaryWiki.notes, ...englishWiki.notes];
   const sourcesMap = new Map<string, WebSourceCitation>();
   for (const s of [...snippets.map(n => ({ title: n.title, url: n.url, host: n.source })), ...webBundle.sources]) {
     if (s.url && /^https:\/\//i.test(s.url) && !sourcesMap.has(s.url)) {
@@ -631,7 +1094,7 @@ export async function searchExternalImagesAndInfo(rawQuery: string): Promise<{
   const summaryParts: string[] = [];
   if (images.length > 0) {
     summaryParts.push(
-      `صور مطابقة من المكتبة الخارجية:\n` +
+      `صور مطابقة ومُتحقق منها كملفات صور فعلية من المكتبات العالمية:\n` +
         images.slice(0, 4).map((im, i) => `• صورة ${i + 1}: ${im.title} (${im.source}) -> ${im.url}`).join('\n')
     );
   }

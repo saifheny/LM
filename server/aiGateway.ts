@@ -32,6 +32,11 @@ export interface AiChatRequest {
   imageMimeType?: string;
   attachmentUrl?: string | null;
   attachmentName?: string | null;
+  executionTruth?: {
+    publishRequested?: boolean;
+    publishedCount?: number;
+    publishBlockedReason?: string | null;
+  };
 }
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -63,6 +68,7 @@ export interface AiChatResponse {
   ok: boolean;
   blocked?: boolean;
   needsApiKey?: boolean;
+  quotaExhausted?: boolean;
   missingProvider?: string;
   blockCategory?: 'FINANCIAL_ISOLATION' | 'PRIVACY_CONSENT_REQUIRED' | 'CODING_RESTRICTED';
   reply: string;
@@ -223,12 +229,27 @@ export function sanitizeCorruptedAiText(raw: string, prompt = ''): string {
 export function inspectAiReplyIssues(
   prompt: string,
   reply: string,
-  sharedContext?: string
+  sharedContext?: string,
+  executionTruth?: {
+    publishRequested?: boolean;
+    publishedCount?: number;
+    publishBlockedReason?: string | null;
+  }
 ): { needsRewrite: boolean; reasons: string[] } {
   const p = (prompt || '').trim();
   const r = (reply || '').trim();
   const reasons: string[] = [];
   if (!r) return { needsRewrite: true, reasons: ['empty_reply'] };
+
+  if (executionTruth?.publishRequested && (executionTruth.publishedCount || 0) === 0) {
+    const claimsPublished =
+      /(?:تم\s*(?:بالفعل\s*)?(?:نشر|النشر)|نشرت\s*(?:لك|المنشور|البوست)|نُشر\s*(?:في|باسمك)|أصبح\s*(?:منشورًا|الآن\s*في\s*المجتمع)|تمت\s*إضافة\s*المنشور|published\s+(?:your\s+)?post|i['’]?ve\s+(?:published|posted))/i.test(
+        r
+      );
+    if (claimsPublished) {
+      reasons.push('false_publish_claim');
+    }
+  }
 
   const promptHasCjk =
     /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(p) ||
@@ -375,14 +396,31 @@ export async function proofreadAndVerifyAiReply(input: {
   config?: ReturnType<typeof loadProviderConfig>;
   sharedContext?: string;
   disableLlmProofread?: boolean;
+  executionTruth?: {
+    publishRequested?: boolean;
+    publishedCount?: number;
+    publishBlockedReason?: string | null;
+  };
 }): Promise<string> {
   const sanitized = sanitizeCorruptedAiText(input.reply, input.prompt);
-  const audit = inspectAiReplyIssues(input.prompt, sanitized, input.sharedContext);
+  const audit = inspectAiReplyIssues(input.prompt, sanitized, input.sharedContext, input.executionTruth);
   if (!audit.needsRewrite) return sanitized;
+
+  if (audit.reasons.includes('false_publish_claim')) {
+    const hasAr = /[\u0600-\u06FF]/.test(input.prompt || sanitized);
+    return (
+      input.executionTruth?.publishBlockedReason ||
+      (hasAr
+        ? 'لم يتم نشر المنشور في المجتمع؛ تأكد من توفر التوكنز أو تفعيل صلاحية النشر التلقائي.'
+        : 'The post has not been published yet; please verify available tokens and publishing permissions.')
+    );
+  }
 
   if (!input.disableLlmProofread && input.config) {
     const revised = await runFastProofreadModel(input.prompt, sanitized || input.reply, audit.reasons, input.config);
-    if (revised) return revised;
+    if (revised && !inspectAiReplyIssues(input.prompt, revised, input.sharedContext, input.executionTruth).needsRewrite) {
+      return revised;
+    }
   }
 
   if (isCasualGreetingMessage(input.prompt)) {
@@ -615,6 +653,7 @@ export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
     reply: res.reply,
     config,
     sharedContext: req.sharedContext,
+    executionTruth: req.executionTruth,
   });
   return {
     ...res,
@@ -775,8 +814,13 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
     return {
       ok: true,
       needsApiKey: true,
+      quotaExhausted: true,
       missingProvider: requestedProvider,
-      reply: `الخدمة المجانية مشغولة حاليًا لثوانٍ — يمكنك المحاولة مجددًا بعد قليل أو إضافة مفتاح مجاني في API Hub (مثل Gemini أو Groq أو OpenRouter).`,
+      reply:
+        req.executionTruth?.publishRequested && (req.executionTruth.publishedCount || 0) === 0
+          ? req.executionTruth.publishBlockedReason ||
+            'الخدمة المجانية والتوكنز مشغولة أو منتهية حاليًا، لذلك لم يتم نشر أي منشور.'
+          : 'الخدمة المجانية مشغولة حاليًا لثوانٍ — يمكنك المحاولة مجددًا بعد قليل أو إضافة مفتاح مجاني في API Hub (مثل Gemini أو Groq أو OpenRouter).',
       providerUsed: requestedProvider,
       modelUsed: req.model || requestedProvider,
       latencyMs: Date.now() - start,
@@ -1059,14 +1103,19 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
         };
       }
     }
+    const isQuotaError = /(?:429|quota|resource_exhausted|insufficient_quota|rate.?limit|credit|billing|tokens?)/i.test(errMsg);
     return {
       ok: true,
-      needsApiKey: isAuth && abuseSeverity === 'none',
-      missingProvider: isAuth && abuseSeverity === 'none' ? requestedProvider : undefined,
+      needsApiKey: (isAuth || isQuotaError) && abuseSeverity === 'none',
+      quotaExhausted: isQuotaError,
+      missingProvider: (isAuth || isQuotaError) && abuseSeverity === 'none' ? requestedProvider : undefined,
       reply:
         moodAnalysis.state !== 'calm' || abuseSeverity !== 'none'
           ? buildOfflineMutualDefenseReply(abuseSeverity, !/[\u0600-\u06FF]/.test(prompt), moodAnalysis)
-          : `تعذر إتمام الطلب عبر **${requestedProvider}**: ${errMsg.replace('AUTH_ERROR:', '').trim()}`,
+          : req.executionTruth?.publishRequested && (req.executionTruth.publishedCount || 0) === 0
+            ? req.executionTruth.publishBlockedReason ||
+              `تعذر إتمام النشر لأن رصيد التوكنز أو الاتصال عبر **${requestedProvider}** منتهٍ أو غير متاح حاليًا (${errMsg.replace('AUTH_ERROR:', '').trim()}).`
+            : `تعذر إتمام الطلب عبر **${requestedProvider}**: ${errMsg.replace('AUTH_ERROR:', '').trim()}`,
       providerUsed: requestedProvider,
       modelUsed: req.model || 'error',
       latencyMs: Date.now() - start,
@@ -1285,6 +1334,7 @@ export async function streamLmAi(
               reply: fullText,
               config,
               sharedContext: req.sharedContext,
+              executionTruth: req.executionTruth,
             });
             return {
               ok: true,

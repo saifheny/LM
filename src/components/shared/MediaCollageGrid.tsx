@@ -73,6 +73,7 @@ export function MediaCollageGrid({
             alt=""
             loading="lazy"
             decoding="async"
+            referrerPolicy="no-referrer"
             onLoad={e => {
               const { naturalWidth, naturalHeight } = e.currentTarget;
               if (naturalWidth > 0 && naturalHeight > 0) {
@@ -126,6 +127,7 @@ export function MediaCollageGrid({
             alt=""
             loading="lazy"
             decoding="async"
+            referrerPolicy="no-referrer"
             onClick={handleClick(0)}
             className={`w-full h-full object-cover block ${
               onSelect ? 'cursor-pointer hover:brightness-[1.05] transition-[filter]' : ''

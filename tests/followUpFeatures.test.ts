@@ -29,12 +29,12 @@ const {
   proofreadAndVerifyAiReply,
   sanitizeCorruptedAiText,
 } = await import('../server/aiGateway.ts');
-const { isCasualGreetingMessage } = await import('../server/ai/planner.ts');
+const { isCasualGreetingMessage, extractPublishPostSpec } = await import('../server/ai/planner.ts');
 const { pickAiReactionForMessage, reactionKeyToEmoji } = await import('../server/services/chatHelpers.ts');
 const { detectPlatformSearchScope, toolSearchPlatformDeepAsync } = await import('../server/ai/snapshot.ts');
 const { triggerLmAiProactiveCheckIn } = await import('../server/aiAgentEngine.ts');
 const { runSmartPlatformPrepassAsync } = await import('../server/aiTools.ts');
-const { cleanWebSearchTopic, isExplicitWebOrGeneralQuery } = await import('../server/webSearch.ts');
+const { cleanWebSearchTopic, expandMediaSearchKeywords, isExplicitWebOrGeneralQuery, isSafePublicHttpsUrl } = await import('../server/webSearch.ts');
 const { loadFeedPreviewCommentsMap } = await import('../server/services/common.ts');
 const { aiReactionToEmoji, reconcileSubmittedComments } = await import('../src/lib/commentSync.ts');
 
@@ -451,5 +451,70 @@ describe('Follow-Up Improvements Suite', () => {
     expect(cleanedCjk).not.toMatch(/[\u4E00-\u9FFF]/);
     expect(cleanedCjk).not.toContain('معية');
     expect(cleanedCjk).toContain('البرمجة');
+  });
+
+  it('extracts verbatim post text without command leakage and generates clean custom topic posts', async () => {
+    const verbSpec = extractPublishPostSpec(
+      'انشر لي منشور عن التكنولوجيا واكتب فيه الذكاء الاصطناعي مستقبل العمل وهات صورة تكنولوجيا'
+    );
+    expect(verbSpec.isPublishRequest).toBe(true);
+    expect(verbSpec.mode).toBe('verbatim');
+    expect(verbSpec.exactText).toBe('الذكاء الاصطناعي مستقبل العمل');
+    expect(verbSpec.exactText).not.toContain('انشر');
+    expect(verbSpec.exactText).not.toContain('هات صورة');
+    expect(verbSpec.topicLabel).toBe('تكنولوجيا');
+
+    const genSpec = extractPublishPostSpec('انشر لي منشور عن ملابس الشباب وهات صورة من الإنترنت');
+    expect(genSpec.isPublishRequest).toBe(true);
+    expect(genSpec.mode).toBe('generate');
+    expect(genSpec.topicQuery).not.toContain('انشر لي منشور');
+    expect(genSpec.wantsExternalMediaOnly).toBe(true);
+    expect(genSpec.topicLabel).toBe('أزياء ولايف ستايل');
+
+    const exactPre = await runSmartPlatformPrepassAsync(
+      'u_karim',
+      'انشر لي منشور واكتب فيه: التكنولوجيا تخدم الإنسان إذا أحسن استخدامها، وبدون صورة'
+    );
+    expect(exactPre.publishedPosts.length).toBeGreaterThanOrEqual(1);
+    expect(exactPre.publishedPosts[0].content).toBe('التكنولوجيا تخدم الإنسان إذا أحسن استخدامها');
+
+    const genPre = await runSmartPlatformPrepassAsync('u_karim', 'انشر لي منشور عن ملابس كاجوال بدون صورة');
+    expect(genPre.publishedPosts.length).toBeGreaterThanOrEqual(1);
+    expect(genPre.publishedPosts[0].content).not.toContain('انشر لي منشور');
+    expect(genPre.publishedPosts[0].content).not.toContain('#LM #محتوى_جديد');
+  });
+
+  it('blocks false "published post" claims when publishedCount is 0 (e.g. exhausted tokens or disabled permissions)', async () => {
+    const fakePublishReply = 'تم نشر المنشور بنجاح في المجتمع!';
+    const truth = {
+      publishRequested: true,
+      publishedCount: 0,
+      publishBlockedReason: 'انتهت التوكنز أو تعذر الاتصال بالنموذج حاليًا، لذلك لم يتم نشر أي منشور.',
+    };
+
+    const issues = inspectAiReplyIssues('انشر لي منشور عن التكنولوجيا', fakePublishReply, undefined, truth);
+    expect(issues.needsRewrite).toBe(true);
+    expect(issues.reasons).toContain('false_publish_claim');
+
+    const verified = await proofreadAndVerifyAiReply({
+      prompt: 'انشر لي منشور عن التكنولوجيا',
+      reply: fakePublishReply,
+      disableLlmProofread: true,
+      executionTruth: truth,
+    });
+    expect(verified).toBe(truth.publishBlockedReason);
+    expect(verified).not.toContain('تم نشر المنشور بنجاح');
+  });
+
+  it('expands Arabic niche topics into rich English stock keywords and enforces SSRF-safe HTTPS image URLs', () => {
+    expect(expandMediaSearchKeywords('تكنولوجيا').englishStockQuery).toContain('technology');
+    expect(expandMediaSearchKeywords('ملابس').englishStockQuery).toContain('fashion');
+    expect(expandMediaSearchKeywords('حاجة للكبار ساعات فخمة').englishStockQuery).toContain('luxury');
+
+    expect(isSafePublicHttpsUrl('https://pd.w.org/2025/02/photo.jpg')).toBe(true);
+    expect(isSafePublicHttpsUrl('http://example.com/photo.jpg')).toBe(false);
+    expect(isSafePublicHttpsUrl('https://127.0.0.1/secret.jpg')).toBe(false);
+    expect(isSafePublicHttpsUrl('https://192.168.1.10/img.png')).toBe(false);
+    expect(isSafePublicHttpsUrl('https://localhost/admin.png')).toBe(false);
   });
 });
