@@ -459,12 +459,12 @@ export function StickerStudioModal({
         className="hidden"
       />
 
-      {/* Top Full-Page Bar (Open Borderless) */}
+      {/* Floating Borderless Top Controls */}
       <header
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
-        className="px-4 pb-3 flex items-center justify-between gap-3 shrink-0"
+        className="pointer-events-none sticky top-0 z-20 px-4 pb-5 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_72%,transparent)] to-transparent flex items-center justify-between gap-3 shrink-0"
       >
-        <div className="flex items-center gap-2.5">
+        <div className="pointer-events-auto flex items-center gap-2.5">
           {mode === 'pick' ? (
             <CloseOrbButton
               size="md"
@@ -489,7 +489,7 @@ export function StickerStudioModal({
             type="button"
             disabled={saving}
             onClick={() => (mode === 'image' ? void saveImageSticker() : void saveVideoSticker())}
-            className="lm-blend-btn lm-blend-rose h-9 px-5 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="pointer-events-auto lm-blend-btn lm-blend-rose h-9 px-5 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
             <span>{saving ? (lang === 'en' ? 'Creating...' : 'جارٍ الحفظ...') : lang === 'en' ? 'Save Sticker' : 'حفظ الملصق'}</span>

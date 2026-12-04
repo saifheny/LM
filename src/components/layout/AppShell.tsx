@@ -1285,7 +1285,7 @@ export function AppShell({
             <div className="hidden md:block">
               <StudioModalOverlay onClose={() => setAccountOpen(false)}>
                 <div>
-                  <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="px-5 py-4 flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1305,7 +1305,7 @@ export function AppShell({
                     <CloseOrbButton onClick={() => setAccountOpen(false)} />
                   </div>
 
-                  <div className="px-4 py-3 border-b border-white/[0.08] flex items-center gap-2">
+                  <div className="px-4 pb-3 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1571,7 +1571,7 @@ export function AppShell({
             onClick={e => e.stopPropagation()}
             className="w-full max-w-[360px] max-h-[68vh] rounded-[24px] bg-[#131319]/96 backdrop-blur-2xl border border-white/[0.12] overflow-hidden shadow-2xl flex flex-col text-start"
           >
-            <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
+            <div className="px-4 py-3.5 flex items-center justify-between gap-2 bg-gradient-to-b from-white/[0.04] to-transparent">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <NavBellIcon active className="w-4 h-4" />
                 <span>الإشعارات</span>

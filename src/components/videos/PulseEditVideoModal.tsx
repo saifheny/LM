@@ -60,7 +60,7 @@ export const PulseEditVideoModal = React.memo(function PulseEditVideoModal({
   return (
     <StudioModalOverlay onClose={onClose}>
       <form onSubmit={handleSubmit}>
-        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
+        <div className="px-5 pt-4 pb-3 flex items-center justify-between bg-gradient-to-b from-white/[0.04] to-transparent">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <StylusEditIcon className="w-4 h-4 text-[#25F4EE]" />
             <span>تعديل الفيديو</span>

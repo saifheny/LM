@@ -90,12 +90,12 @@ export const SocialExplorePage = React.memo(function SocialExplorePage({
   return createPortal(
     <div
       dir={lang === 'en' ? 'ltr' : 'rtl'}
-      className="fixed inset-0 z-[240] h-[100dvh] bg-[#121212] text-white flex flex-col overflow-y-auto"
+      className="fixed inset-0 z-[240] h-[100dvh] lm-surface-canvas text-white flex flex-col overflow-y-auto"
     >
       {/* Floating Borderless Search & Tabs (ZERO Solid Boxed Top Container!) */}
       <div
         style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-        className="pointer-events-none sticky top-0 z-20 px-4 pb-3 bg-gradient-to-b from-[#121212] via-[#121212]/80 to-transparent space-y-3"
+        className="pointer-events-none sticky top-0 z-20 px-4 pb-4 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_78%,transparent)] to-transparent space-y-3"
       >
         <div className="pointer-events-auto max-w-[680px] mx-auto flex items-center gap-2.5">
           <button

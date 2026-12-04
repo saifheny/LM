@@ -582,12 +582,12 @@ export function SocialView({
   }, [detailPostId, posts, detailFallbackPost]);
 
   return (
-    <div className="min-h-full w-full max-w-full overflow-x-clip bg-[#121212] text-[#F2F2F5]">
+    <div className="lm-surface-canvas min-h-full w-full max-w-full overflow-x-clip text-[var(--lm-text)]">
       {/* Fixed Containerless TikTok-Style Floating Header when scrolled past inline bar */}
       {!activeHashtag && tabsFloating && (
         <div
           style={{ paddingTop: 'max(10px, env(safe-area-inset-top))' }}
-          className="pointer-events-none fixed top-0 inset-x-0 md:ps-[224px] z-30 pb-3 px-4 bg-gradient-to-b from-[#121212]/96 via-[#121212]/72 to-transparent"
+          className="pointer-events-none fixed top-0 inset-x-0 md:ps-[224px] z-30 pb-3 px-4 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_75%,transparent)] to-transparent"
         >
           <div className="max-w-[620px] mx-auto flex items-center justify-between gap-2">
             <button

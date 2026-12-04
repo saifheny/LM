@@ -199,12 +199,12 @@ export function SmartSearchStudio2026({
     <div
       dir={lang === 'en' ? 'ltr' : 'rtl'}
       style={{ height: 'var(--lm-vv-h, 100dvh)' }}
-      className="fixed inset-0 z-[245] bg-[#0B0C10] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[245] lm-surface-canvas text-white flex flex-col overflow-hidden"
     >
-      {/* Top Open Search Header */}
+      {/* Floating Translucent Search Header */}
       <header
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
-        className="px-3.5 sm:px-5 pb-3 flex items-center gap-2.5 shrink-0"
+        className="sticky top-0 z-20 px-3.5 sm:px-5 pb-4 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_78%,transparent)] to-transparent flex items-center gap-2.5 shrink-0"
       >
         <CloseOrbButton size="md" onClick={onClose} title={lang === 'en' ? 'Back' : 'رجوع'} />
 

@@ -513,20 +513,20 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
         className="pointer-events-none absolute inset-0"
       />
 
-      {/* Top Full-Page Player Header */}
+      {/* Floating Full-Page Player Header */}
       <header
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
-        className="relative z-10 px-4 sm:px-6 pb-3 flex items-center justify-between gap-3 shrink-0"
+        className="pointer-events-none sticky top-0 z-20 px-4 sm:px-6 pb-4 bg-gradient-to-b from-black/75 via-black/30 to-transparent flex items-center justify-between gap-3 shrink-0"
       >
-        <div className="flex items-center gap-2.5">
+        <div className="pointer-events-auto flex items-center gap-2.5">
           <CloseOrbButton onClick={handleClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
-          <div className="min-w-0">
+          <div className="min-w-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
             <div className="text-sm font-extrabold tracking-tight text-white">{t(lang, 'audio_library')}</div>
             <div className="text-[11px] text-[#8E8E93]">{musicLibrary.length} مقطع صوتي</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() => void refreshDiverseBatch()}
@@ -746,7 +746,7 @@ export const SocialAudioLibraryModal = React.memo(function SocialAudioLibraryMod
               }}
               className="w-[88vw] max-w-[400px] h-full bg-[#101118] border-s border-white/[0.1] flex flex-col overflow-hidden"
             >
-              <div className="px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="px-4 pb-3 flex items-center justify-between gap-2 shrink-0">
                 <span className="text-sm font-bold text-white flex items-center gap-2">
                   <ListMusic className="w-4 h-4 text-[#25F4EE]" />
                   <span>{lang === 'en' ? 'Tracks & Voice Studio' : 'المكتبة واستوديو التسجيل'}</span>

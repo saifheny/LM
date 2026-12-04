@@ -56,8 +56,8 @@ export const ChatHubSheet = React.memo(function ChatHubSheet({
             style={{ paddingBottom: 'max(18px, calc(env(safe-area-inset-bottom) + 12px))' }}
             className="w-full sm:max-w-[440px] max-h-[82dvh] rounded-t-[26px] sm:rounded-[26px] bg-[#16171D] border-t sm:border border-white/[0.1] overflow-y-auto text-start shadow-2xl"
           >
-            <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 sticky top-0 bg-[#16171D]/92 backdrop-blur-xl z-10">
-              <div className="flex items-center gap-2">
+            <div className="pointer-events-none px-4 pt-3.5 pb-3 flex items-center justify-between gap-2 sticky top-0 bg-gradient-to-b from-[#16171D] via-[#16171D]/80 to-transparent z-10">
+              <div className="pointer-events-auto flex items-center gap-2">
                 <span className="w-8 h-8 rounded-full bg-white/[0.08] flex items-center justify-center text-[#25F4EE]">
                   <LayoutGrid className="w-4 h-4" />
                 </span>
@@ -66,7 +66,9 @@ export const ChatHubSheet = React.memo(function ChatHubSheet({
                   <div className="text-[11px] text-[#8E8E93] truncate max-w-[220px]">{activeConv.title}</div>
                 </div>
               </div>
-              <CloseOrbButton size="sm" onClick={onClose} />
+              <div className="pointer-events-auto">
+                <CloseOrbButton size="sm" onClick={onClose} />
+              </div>
             </div>
 
             <div className="p-4 space-y-3">

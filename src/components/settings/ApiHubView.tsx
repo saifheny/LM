@@ -104,10 +104,13 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
     const val = values[activeCompany.configField] || '';
 
     return (
-      <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5]">
+      <div className="min-h-full w-full lm-surface-canvas text-[#F2F2F5] transition-colors duration-300">
         <div className="max-w-[740px] mx-auto px-5 pb-24">
-          <header className="py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 sticky top-0 bg-[#121212]/94 backdrop-blur-md z-20">
-            <div className="flex items-center gap-3 min-w-0">
+          <header
+            style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 6px))' }}
+            className="pointer-events-none pb-5 flex items-center justify-between gap-3 sticky top-0 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_78%,transparent)] to-transparent z-20"
+          >
+            <div className="pointer-events-auto flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
@@ -116,7 +119,7 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
               >
                 {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
               </button>
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
                 <span className="shrink-0">{activeCompany.renderLogo(24)}</span>
                 <div className="min-w-0">
                   <h2 className="text-base font-bold text-white truncate">{activeCompany.name}</h2>
@@ -135,7 +138,7 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
               type="button"
               disabled={saving}
               onClick={() => handleSave()}
-              className="h-9 px-4 rounded-full bg-[#25F4EE] hover:bg-[#1ee4de] text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+              className="pointer-events-auto h-9 px-4 rounded-full bg-[#25F4EE] hover:bg-[#1ee4de] text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shrink-0 shadow-lg"
             >
               <Check className="w-4 h-4" strokeWidth={2.5} />
               <span>{saving ? 'جارٍ الحفظ...' : 'حفظ'}</span>
@@ -325,10 +328,13 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
   };
 
   return (
-    <div className="min-h-full w-full bg-[#121212] text-[#F2F2F5]">
+    <div className="min-h-full w-full lm-surface-canvas text-[#F2F2F5] transition-colors duration-300">
       <form onSubmit={handleSave} className="max-w-[740px] mx-auto px-5 pb-24">
-        <header className="py-5 border-b border-white/[0.08] flex items-center justify-between gap-4 sticky top-0 bg-[#121212]/94 backdrop-blur-md z-20">
-          <div>
+        <header
+          style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 6px))' }}
+          className="pointer-events-none pb-6 flex items-center justify-between gap-4 sticky top-0 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_78%,transparent)] to-transparent z-20"
+        >
+          <div className="pointer-events-auto drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
             <h1 className="text-lg font-bold text-white flex items-center gap-2">
               <span>API Hub</span>
               <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#34D399]">
@@ -343,7 +349,7 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="pointer-events-auto flex items-center gap-2.5 shrink-0">
             {savedBanner && (
               <span className="text-xs text-[#34D399] font-semibold flex items-center gap-1">
                 <Check className="w-3.5 h-3.5" />
@@ -354,7 +360,7 @@ export function ApiHubView({ lang }: ApiHubViewProps) {
               type="submit"
               disabled={saving}
               title="حفظ الإعدادات"
-              className="h-9 px-4 rounded-full bg-[#25F4EE] hover:bg-[#1ee4de] text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              className="h-9 px-4 rounded-full bg-[#25F4EE] hover:bg-[#1ee4de] text-black text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-lg"
             >
               <Check className="w-4 h-4" strokeWidth={2.5} />
               <span>{saving ? 'جارٍ الحفظ...' : 'حفظ'}</span>

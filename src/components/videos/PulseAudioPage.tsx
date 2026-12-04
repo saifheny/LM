@@ -37,13 +37,13 @@ export const PulseAudioPage = React.memo(function PulseAudioPage({
   return createPortal(
     <div
       dir={lang === 'en' ? 'ltr' : 'rtl'}
-      className="fixed inset-0 z-[260] h-[100dvh] bg-[#0B0C10] text-white flex flex-col overflow-y-auto"
+      className="fixed inset-0 z-[260] h-[100dvh] lm-surface-canvas text-white flex flex-col overflow-y-auto"
     >
       <div
         style={{ paddingTop: 'max(14px, calc(env(safe-area-inset-top) + 8px))' }}
-        className="px-4 pb-3 flex items-center justify-between gap-3 sticky top-0 z-20"
+        className="pointer-events-none px-4 pb-4 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_75%,transparent)] to-transparent flex items-center justify-between gap-3 sticky top-0 z-20"
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="pointer-events-auto flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}

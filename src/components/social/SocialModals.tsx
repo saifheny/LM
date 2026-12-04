@@ -257,16 +257,16 @@ export const SocialQuoteComposerModal = React.memo(function SocialQuoteComposerM
     <div
       dir={lang === 'en' ? 'ltr' : 'rtl'}
       style={{ height: 'var(--lm-vv-h, 100dvh)' }}
-      className="fixed inset-0 z-[240] bg-[#0B0C10] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[240] lm-surface-canvas text-white flex flex-col overflow-hidden"
     >
       <input ref={fileRef} type="file" accept="image/*" onChange={handleAttachPhoto} className="hidden" />
 
-      {/* Open Borderless Top Header */}
+      {/* Floating Open Borderless Top Header */}
       <header
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top))' }}
-        className="px-4 sm:px-6 pb-3 flex items-center justify-between gap-3 shrink-0"
+        className="pointer-events-none sticky top-0 z-20 px-4 sm:px-6 pb-4 bg-gradient-to-b from-[var(--lm-bg)] via-[color-mix(in_srgb,var(--lm-bg)_72%,transparent)] to-transparent flex items-center justify-between gap-3 shrink-0"
       >
-        <div className="flex items-center gap-2.5">
+        <div className="pointer-events-auto flex items-center gap-2.5">
           <CloseOrbButton onClick={onClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
           <span className="text-sm font-bold text-white flex items-center gap-2">
             <Repeat2 className="w-4 h-4 text-[#25F4EE]" />
@@ -274,21 +274,23 @@ export const SocialQuoteComposerModal = React.memo(function SocialQuoteComposerM
           </span>
         </div>
 
-        <PublishActionButton
-          type="button"
-          disabled={publishingQuote || uploadingMedia || countTags(quoteDraft) > 5}
-          loading={publishingQuote}
-          label={
-            quoteDraft.trim() || quoteMediaUrl
-              ? lang === 'en'
-                ? 'Publish Quote'
-                : 'نشر الاقتباس'
-              : lang === 'en'
-                ? 'Repost'
-                : 'إعادة نشر'
-          }
-          onClick={publishQuotePost}
-        />
+        <div className="pointer-events-auto">
+          <PublishActionButton
+            type="button"
+            disabled={publishingQuote || uploadingMedia || countTags(quoteDraft) > 5}
+            loading={publishingQuote}
+            label={
+              quoteDraft.trim() || quoteMediaUrl
+                ? lang === 'en'
+                  ? 'Publish Quote'
+                  : 'نشر الاقتباس'
+                : lang === 'en'
+                  ? 'Repost'
+                  : 'إعادة نشر'
+            }
+            onClick={publishQuotePost}
+          />
+        </div>
       </header>
 
       {/* Containerless Full-Page Stage (ZERO Boxed Containers!) */}

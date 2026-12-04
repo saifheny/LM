@@ -21,8 +21,21 @@ import {
 } from './snapshot.ts';
 
 /**
+ * Returns true when prompt is strictly a casual greeting, pleasantry, or brief small talk
+ * that must NEVER trigger private DM / notification dumps or platform tool search.
+ */
+export function isCasualGreetingMessage(text: string): boolean {
+  const s = (text || '').trim();
+  if (!s) return true;
+  if (s.length > 90) return false;
+  return /^(?:(?:(?:hi+|hello+|hey+)(?:\s+(?:there|man|bro|friend|mate|buddy|everyone|all|ai|assistant))?|yo+|sup|hola|helo+|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you(?:\s+doing)?|what'?s\s+up|thank\s+you|thanks|ok(?:ay)?|cool|nice|great|bye|goodbye|السلام\s*عليكم(?:\s*ورحمة\s*الله(?:\s*وبركاته)?)?|وعليكم\s*السلام|سلام|أهلا+(?:\s+(?:وسهلا+|بك|بيك))?|اهلا+(?:\s+(?:وسهلا+|بك|بيك))?|مرحبا+|مرحبًا|أهلين|اهلين|هاي|هلو|ازيك|إزيك|ازيكم|عامل\s*(?:ايه|إيه)|عاملة\s*(?:ايه|إيه)|اخبارك|أخبارك(?:\s*(?:ايه|إيه))?|صباح\s*(?:الخير|النور|الفل|الورد)|مساء\s*(?:الخير|النور|الفل|الورد)|شكر[اً]?|تسلم|تمام|الحمد\s*لله)[\s!?.،,:؛~ـ❤️👍✨👋🙏😊🤝]*)+$/i.test(
+    s
+  );
+}
+
+/**
  * Inspects user's prompt for platform read lookups & actionable user commands.
- * NEVER triggers LM community search when user asks a web, weather, tech, or general question!
+ * NEVER triggers LM community search when user asks a web, weather, tech, casual greeting, or general question!
  */
 export function runPlatformToolPrepass(
   actorUserId: string,
@@ -35,6 +48,11 @@ export function runPlatformToolPrepass(
 } {
   const clean = (prompt || '').trim();
   if (!clean || !actorUserId) return { toolContextText: null, preparedActions: [], autoExecutedSummaries: [] };
+
+  // Casual greetings ("hello", "hi", "ازيك") NEVER receive DM/notification snapshot dumps!
+  if (isCasualGreetingMessage(clean)) {
+    return { toolContextText: null, preparedActions: [], autoExecutedSummaries: [] };
+  }
 
   // When query is explicitly about Web search / Weather / World Tech & NOT asking about LM internally:
   // skip LM platform snapshot completely so unrelated community posts ("محمد ريم كامل" etc.) are NEVER cited!
@@ -52,9 +70,6 @@ export function runPlatformToolPrepass(
   const preparedActions: PendingAiAction[] = [];
   const autoExecutedSummaries: string[] = [];
   const perms = getAiPermissions(actorUserId);
-
-  const snapshot = buildFullUserPlatformSnapshot(actorUserId);
-  if (snapshot) contexts.push(snapshot);
 
   const knownUsers = db
     .prepare("SELECT id, display_name, username, is_ai_account FROM users WHERE id != 'lm_ai'")
@@ -81,6 +96,28 @@ export function runPlatformToolPrepass(
         clean
       ));
   const wantsAgentsInfo = /(الشخصيات|الوكلاء|agents|الـ\s*ai\s*اللي|توليد شخصي|تحكم\s*في|اللي عملي|عملولي حظر)/i.test(clean);
+  const hasPersonalAccountOrFeedCue =
+    /(?:إشعار|اشعار|رسا[ئيي]ل|حسابي|ملفي|متابع|أصدقائ|مين\s*(?:بعت|أرسل|ارسل|راسل|كلم|علق|نشر|تابع|عمل|حظر)|إيه\s*(?:الجديد|عندي|آخر)|عندي\s*(?:رسا|اشعار|منشور|كم)|لخص\s*(?:لي\s*)?(?:المحادث|الدردش|المنشور|الإشعار))/i.test(
+      clean
+    );
+  const hasActionVerbCue =
+    /(?:ابعت|ابعث|أرسل|راسل|انشر|نشر|علق|فك|شيل|ارفع|الغ[ي]?|احظر|امسح|احذف|اعمل|تابع|فولو|لايك|خلي|ولد|أنشئ|انشئ|اتصالح|صالح)/i.test(
+      clean
+    );
+
+  const shouldInjectSnapshot =
+    isInternalPlatformQuery(clean) ||
+    hasPersonalAccountOrFeedCue ||
+    hasActionVerbCue ||
+    wantsChatSearch ||
+    wantsPlatformLookup ||
+    wantsAgentsInfo ||
+    Boolean(matchedUser);
+
+  if (shouldInjectSnapshot) {
+    const snapshot = buildFullUserPlatformSnapshot(actorUserId);
+    if (snapshot) contexts.push(snapshot);
+  }
 
   if (wantsChatSearch && perms.allow_chat_search) {
     const q =
@@ -335,7 +372,7 @@ async function planStructuredActionsWithLlm(actorUserId: string, prompt: string,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.groqApiKey}` },
         signal: AbortSignal.timeout(4500),
         body: JSON.stringify({
-          model: 'qwen/qwen3.8-27b',
+          model: 'openai/gpt-oss-120b',
           temperature: 0.1,
           max_tokens: 550,
           messages: [
@@ -518,7 +555,7 @@ export async function runSmartPlatformPrepassAsync(actorUserId: string, prompt: 
 }> {
   const base = runPlatformToolPrepass(actorUserId, prompt, { deferAutoExecute: true });
   const clean = (prompt || '').trim();
-  if (!clean || !actorUserId || actorUserId === 'lm_ai') {
+  if (!clean || !actorUserId || actorUserId === 'lm_ai' || isCasualGreetingMessage(clean)) {
     return {
       ...base,
       platformResults: [],

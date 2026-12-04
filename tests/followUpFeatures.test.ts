@@ -22,7 +22,14 @@ const { createChatRouter } = await import('../server/routes/chat.ts');
 const { createSocialRouter } = await import('../server/routes/social.ts');
 const { createVideosRouter } = await import('../server/routes/videos.ts');
 const { createAiProvidersRouter } = await import('../server/routes/aiProviders.ts');
-const { cleanAiOutputFormatting } = await import('../server/aiGateway.ts');
+const {
+  applyPromptLanguageDirective,
+  cleanAiOutputFormatting,
+  inspectAiReplyIssues,
+  proofreadAndVerifyAiReply,
+  sanitizeCorruptedAiText,
+} = await import('../server/aiGateway.ts');
+const { isCasualGreetingMessage } = await import('../server/ai/planner.ts');
 const { pickAiReactionForMessage, reactionKeyToEmoji } = await import('../server/services/chatHelpers.ts');
 const { detectPlatformSearchScope, toolSearchPlatformDeepAsync } = await import('../server/ai/snapshot.ts');
 const { triggerLmAiProactiveCheckIn } = await import('../server/aiAgentEngine.ts');
@@ -396,5 +403,53 @@ describe('Follow-Up Improvements Suite', () => {
     };
     expect(execBody.ok).toBe(true);
     expect(execBody.publishedPost?.mediaUrl).toBe('/uploads/seed/post_nile.jpg');
+  });
+
+  it('skips DM and notification snapshot injection on casual greetings ("hello", "ازيك") and locks prompt language', async () => {
+    expect(isCasualGreetingMessage('hello')).toBe(true);
+    expect(isCasualGreetingMessage('Hi there!')).toBe(true);
+    expect(isCasualGreetingMessage('ازيك')).toBe(true);
+    expect(isCasualGreetingMessage('السلام عليكم')).toBe(true);
+    expect(isCasualGreetingMessage('ابحث في الدردشة عن ساهر')).toBe(false);
+    expect(isCasualGreetingMessage('هل يوجد رسائل جديدة؟')).toBe(false);
+
+    const enGreetingPre = await runSmartPlatformPrepassAsync('u_karim', 'hello');
+    expect(enGreetingPre.toolContextText).toBeNull();
+    expect(enGreetingPre.preparedActions).toEqual([]);
+    expect(enGreetingPre.platformResults).toEqual([]);
+    expect(enGreetingPre.permissionPrompt).toBeNull();
+
+    const arGreetingPre = await runSmartPlatformPrepassAsync('u_karim', 'أهلا ازيك');
+    expect(arGreetingPre.toolContextText).toBeNull();
+    expect(arGreetingPre.preparedActions).toEqual([]);
+
+    expect(applyPromptLanguageDirective('hello', 'hello')).toContain('Strict Language & Quality Lock');
+    expect(applyPromptLanguageDirective('ما أخبار المنصة اليوم؟', 'ما أخبار المنصة اليوم؟')).toContain('تنبيه اللغة والإملاء');
+  });
+
+  it('proofreadAndVerifyAiReply catches hallucinated DM leaks, wrong language switches, CJK leaks, and garble ("معية؟")', async () => {
+    const brokenQwenReply =
+      'أهلاً! وجود هاني كاتبلك "hello" للدردشة الخاصة عندك، وكمان من إشعاراتك مفيش سياق جديد.\nإيه اللي تحب تطلب؟ معية؟';
+
+    const issues = inspectAiReplyIssues('hello', brokenQwenReply);
+    expect(issues.needsRewrite).toBe(true);
+    expect(issues.reasons).toContain('wrong_language_ar_for_en');
+    expect(issues.reasons).toContain('unsolicited_dm_hallucination');
+    expect(issues.reasons).toContain('casual_greeting_hallucination');
+    expect(issues.reasons).toContain('garbled_token');
+
+    const repairedGreeting = await proofreadAndVerifyAiReply({
+      prompt: 'hello',
+      reply: brokenQwenReply,
+      disableLlmProofread: true,
+    });
+    expect(repairedGreeting).toMatch(/^[A-Za-z0-9\s!?',.-]+$/);
+    expect(repairedGreeting).not.toContain('إشعاراتك');
+    expect(repairedGreeting).not.toContain('معية');
+
+    const cleanedCjk = sanitizeCorruptedAiText('البرمجة أسلوب منطقي 中文测试 رائع.\nمعية؟', 'اشرح لي ما هي البرمجة');
+    expect(cleanedCjk).not.toMatch(/[\u4E00-\u9FFF]/);
+    expect(cleanedCjk).not.toContain('معية');
+    expect(cleanedCjk).toContain('البرمجة');
   });
 });

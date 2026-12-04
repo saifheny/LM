@@ -1,5 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import { db, loadProviderConfig, UPLOADS_DIR } from './db.ts';
+import { isCasualGreetingMessage } from './ai/planner.ts';
 import { loadTrustedMediaBytes } from './cloudStorage.ts';
 import { analyzeImageWithOpenSource } from './visionAnalyzer.ts';
 import type { PendingAiAction } from './aiTools.ts';
@@ -128,7 +129,11 @@ Strict Non-Negotiable Rules:
 7. FLAWLESS SPELLING, BREVITY & ZERO REPETITIVE INTROS (STRICT):
    - DOUBLE-CHECK EVERY ARABIC & ENGLISH WORD FOR ZERO SPELLING OR GRAMMAR ERRORS (exact hamzas أ/إ/آ, proper ة/ه, accurate prepositions, natural phrasing — zero typos or garbled words!).
    - NEVER greet or welcome repeatedly ("أهلاً يا <name>", "مرحبًا", "أهلين", "نورت منصة LM", "بكل سرور", "أكيد طبعاً", "سعيد بمساعدتك") — skip intros and dive STRAIGHT into the smart answer!
-   - Keep replies concise, crisp, and punchy (no filler paragraphs, no decorative ---/===/*** dividers, no bracketed ellipses ([...])).${defenseClause}`;
+   - Keep replies concise, crisp, and punchy (no filler paragraphs, no decorative ---/===/*** dividers, no bracketed ellipses ([...])).
+8. MANDATORY SILENT SELF-REVIEW BEFORE SENDING:
+   - LANGUAGE LOCK: Match the user's exact language 100%. If the user writes in English (e.g. "hello"), reply strictly in natural, fluent English ONLY — never switch to Arabic unless explicitly asked. If the user writes in Arabic, reply in crisp, grammatically clean Arabic ONLY.
+   - ANTI-HALLUCINATION CHECK: Before replying, confirm every word relates directly to what the user asked. NEVER fabricate private chat messages ("كاتبلك..."), notifications ("من إشعاراتك..."), or user names that were not asked about or verified.
+   - PROOFREAD GATE: Mentally proofread the entire response for accurate spelling, grammar, natural wording, and zero garbled tokens before outputting a single character.${defenseClause}`;
 }
 
 /**
@@ -163,6 +168,238 @@ export function cleanAiOutputFormatting(raw: string): string {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * Enforces strict language matching (Arabic OR pure English lock) right on the user turn.
+ */
+export function applyPromptLanguageDirective(prompt: string, content: string): string {
+  const p = (prompt || '').trim();
+  if (!p) return content;
+  const hasArabic = /[\u0600-\u06FF]/.test(p);
+  const asksEnglish = /\b(?:english|en)\b|بالانجليز|بالإنجليزية|بالإنجليز/i.test(p);
+  const asksArabic = /(?:عرب|بالعربي|بالعربية|in\s+arabic|to\s+arabic)/i.test(p);
+  if (hasArabic && !asksEnglish) {
+    return `${content}\n\n[تنبيه اللغة والإملاء: التزم بالرد باللغة العربية الصحيحة السليمة الواضحة فقط بدون أخطاء إملائية أو كلمات غير مفهومة].`;
+  }
+  if (!hasArabic && /[a-zA-Z]{2,}/.test(p) && !asksArabic) {
+    return `${content}\n\n[Strict Language & Quality Lock: The user wrote in English. Reply 100% in crisp, natural, spell-checked English ONLY. Do NOT switch to Arabic, and do NOT invent or mention private chats or notifications.]`;
+  }
+  return content;
+}
+
+/**
+ * Strips stray unrequested CJK/Cyrillic leaks, replacement chars, Qwen trailing artifacts, and duplicate lines.
+ */
+export function sanitizeCorruptedAiText(raw: string, prompt = ''): string {
+  let text = (raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/\uFFFD+/g, '').trim();
+  if (!text) return '';
+  const p = prompt || '';
+  const promptHasCjk =
+    /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(p) ||
+    /صيني|ياباني|كوري|chinese|japanese|korean|kanji/i.test(p);
+  if (!promptHasCjk) {
+    text = text.replace(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]+/g, ' ');
+  }
+  const promptHasCyrillic = /[\u0400-\u04FF]/.test(p) || /روسي|russian/i.test(p);
+  if (!promptHasCyrillic) {
+    text = text.replace(/[\u0400-\u04FF]+/g, ' ');
+  }
+  text = text
+    .replace(/(?:^|\s)معية[؟?]*\s*$/gm, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+
+  const lines = text.split(/\r?\n/);
+  const deduped: string[] = [];
+  for (const line of lines) {
+    const t = line.trim();
+    if (t && deduped.length > 0 && deduped[deduped.length - 1].trim() === t) continue;
+    deduped.push(line);
+  }
+  return cleanAiOutputFormatting(deduped.join('\n'));
+}
+
+export function inspectAiReplyIssues(
+  prompt: string,
+  reply: string,
+  sharedContext?: string
+): { needsRewrite: boolean; reasons: string[] } {
+  const p = (prompt || '').trim();
+  const r = (reply || '').trim();
+  const reasons: string[] = [];
+  if (!r) return { needsRewrite: true, reasons: ['empty_reply'] };
+
+  const promptHasCjk =
+    /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(p) ||
+    /صيني|ياباني|كوري|chinese|japanese|korean/i.test(p);
+  if (!promptHasCjk && /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(r)) {
+    reasons.push('cjk_leak');
+  }
+  if (/\uFFFD/.test(r) || /(?:^|\s)معية[؟?]*$/m.test(r)) {
+    reasons.push('garbled_token');
+  }
+  if (/[\u0600-\u06FF][a-zA-Z]{1,4}[\u0600-\u06FF]/.test(r)) {
+    reasons.push('mixed_script_typo');
+  }
+
+  const arCount = (r.match(/[\u0600-\u06FF]/g) || []).length;
+  const enCount = (r.match(/[a-zA-Z]/g) || []).length;
+  const promptHasArabic = /[\u0600-\u06FF]/.test(p);
+  const promptAsksArabic = /(?:عرب|بالعربي|بالعربية|in\s+arabic|to\s+arabic)/i.test(p);
+  const promptAsksEnglish = /\b(?:english|en)\b|بالانجليز|بالإنجليزية|بالإنجليز/i.test(p);
+
+  if (!promptHasArabic && /[a-zA-Z]{2,}/.test(p) && !promptAsksArabic) {
+    if (arCount > 4 && arCount >= Math.max(4, enCount * 0.35)) {
+      reasons.push('wrong_language_ar_for_en');
+    }
+  } else if (
+    promptHasArabic &&
+    /[\u0600-\u06FF]{3,}/.test(p) &&
+    !promptAsksEnglish &&
+    !/(?:ترجم|translate|code|برمج)/i.test(p)
+  ) {
+    if (arCount === 0 && enCount > 25) {
+      reasons.push('wrong_language_en_for_ar');
+    }
+  }
+
+  const promptMentionsDmOrNotif = /(?:دردش|رسا[ئيي]ل|محادث|إشعار|اشعار|سياق|خاص|مين|هل|chat|dm|notif|inbox)/i.test(p);
+  const hasUnsolicitedDmLeak =
+    /(?:كاتبلك|في الدردشة الخاصة عندك|من إشعاراتك|مفيش سياق جديد|لا يوجد سياق جديد في إشعاراتك)/i.test(r);
+  if (hasUnsolicitedDmLeak && !promptMentionsDmOrNotif && !sharedContext) {
+    reasons.push('unsolicited_dm_hallucination');
+  }
+
+  if (isCasualGreetingMessage(p)) {
+    if (hasUnsolicitedDmLeak || r.length > 260 || /(?:بناءً على منشورات|منشورات المجتمع)/i.test(r)) {
+      reasons.push('casual_greeting_hallucination');
+    }
+  }
+
+  return { needsRewrite: reasons.length > 0, reasons };
+}
+
+function buildCleanCasualGreetingFallback(prompt: string): string {
+  const p = (prompt || '').trim();
+  const hasArabic = /[\u0600-\u06FF]/.test(p);
+  if (!hasArabic) {
+    if (/how\s+are\s+you/i.test(p)) return "Doing great, thanks for asking! How can I help you today?";
+    if (/good\s+morning/i.test(p)) return 'Good morning! How can I help you today?';
+    if (/good\s+(?:evening|afternoon|night)/i.test(p)) return 'Good evening! What can I help you with?';
+    if (/thank/i.test(p)) return "You're very welcome! Let me know if you need anything else.";
+    return 'Hey! How can I help you today?';
+  }
+  if (/السلام\s*عليكم/i.test(p)) return 'وعليكم السلام ورحمة الله! كيف يمكنني مساعدتك اليوم؟';
+  if (/شكر|تسلم/i.test(p)) return 'العفو! تحت أمرك في أي وقت.';
+  return 'أهلاً بك! كيف يمكنني مساعدتك الآن؟';
+}
+
+async function runFastProofreadModel(
+  prompt: string,
+  draftReply: string,
+  reasons: string[],
+  config: ReturnType<typeof loadProviderConfig>
+): Promise<string | null> {
+  const reviewerSystem =
+    'You are an exacting bilingual proofreader & quality verifier for the LM assistant. Check spelling, grammar, natural phrasing, strict language match with the user prompt, and zero hallucinated DMs/notifications/claims. Output ONLY the clean revised reply (no preamble, no labels, no notes).';
+  const reviewerUser = [
+    `User prompt:\n${prompt}`,
+    `Draft reply (detected issues: ${reasons.join(', ')}):\n${draftReply}`,
+    'Rewrite/proofread this reply now so it directly answers the user in their exact language with zero spelling typos, zero CJK/garbled artifacts, and zero fabricated private chat/notification references.',
+  ].join('\n\n');
+
+  if (config.groqApiKey) {
+    for (const gm of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile']) {
+      try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.groqApiKey}` },
+          signal: AbortSignal.timeout(4500),
+          body: JSON.stringify({
+            model: gm,
+            temperature: 0.2,
+            max_tokens: 700,
+            messages: [
+              { role: 'system', content: reviewerSystem },
+              { role: 'user', content: reviewerUser },
+            ],
+          }),
+        });
+        if (resp.ok) {
+          const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const revised = sanitizeCorruptedAiText(data.choices?.[0]?.message?.content || '', prompt);
+          if (revised && !inspectAiReplyIssues(prompt, revised).needsRewrite) return revised;
+        }
+      } catch {
+        // try next reviewer
+      }
+    }
+  }
+
+  if (config.geminiApiKey) {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(4500),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: reviewerSystem }] },
+            contents: [{ role: 'user', parts: [{ text: reviewerUser }] }],
+          }),
+        }
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        const txt = (data.candidates?.[0]?.content?.parts || []).map(pt => pt.text || '').join('');
+        const revised = sanitizeCorruptedAiText(txt, prompt);
+        if (revised && !inspectAiReplyIssues(prompt, revised).needsRewrite) return revised;
+      }
+    } catch {
+      // ignore Gemini proofread error
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Mandatory post-generation verification & self-proofread gate:
+ * catches hallucinations, language switches, CJK leaks, and garbled Arabic typos before sending.
+ */
+export async function proofreadAndVerifyAiReply(input: {
+  prompt: string;
+  reply: string;
+  config?: ReturnType<typeof loadProviderConfig>;
+  sharedContext?: string;
+  disableLlmProofread?: boolean;
+}): Promise<string> {
+  const sanitized = sanitizeCorruptedAiText(input.reply, input.prompt);
+  const audit = inspectAiReplyIssues(input.prompt, sanitized, input.sharedContext);
+  if (!audit.needsRewrite) return sanitized;
+
+  if (!input.disableLlmProofread && input.config) {
+    const revised = await runFastProofreadModel(input.prompt, sanitized || input.reply, audit.reasons, input.config);
+    if (revised) return revised;
+  }
+
+  if (isCasualGreetingMessage(input.prompt)) {
+    return buildCleanCasualGreetingFallback(input.prompt);
+  }
+
+  // Strip obviously fabricated DM/notif clauses if offline fallback occurred
+  let fallback = sanitized;
+  if (audit.reasons.includes('unsolicited_dm_hallucination')) {
+    fallback = fallback
+      .replace(/[^.؟!\n]*(?:كاتبلك|في الدردشة الخاصة عندك|من إشعاراتك|مفيش سياق جديد)[^.؟!\n]*[.؟!]?/gi, '')
+      .trim();
+  }
+  if (!fallback && isCasualGreetingMessage(input.prompt)) {
+    return buildCleanCasualGreetingFallback(input.prompt);
+  }
+  return fallback || sanitized || cleanAiOutputFormatting(input.reply);
 }
 
 function buildOfflineMutualDefenseReply(
@@ -201,7 +438,7 @@ const OPENAI_COMPAT_ENDPOINTS: Record<
   deepseek: { url: 'https://api.deepseek.com/chat/completions', label: 'DeepSeek', keyField: 'deepseekApiKey', defaultModel: 'deepseek-chat' },
   xai: { url: 'https://api.x.ai/v1/chat/completions', label: 'xAI', keyField: 'xaiApiKey', defaultModel: 'grok-3' },
   mistral: { url: 'https://api.mistral.ai/v1/chat/completions', label: 'Mistral AI', keyField: 'mistralApiKey', defaultModel: 'mistral-large-latest' },
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', label: 'Groq', keyField: 'groqApiKey', defaultModel: 'qwen/qwen3.8-27b' },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', label: 'Groq', keyField: 'groqApiKey', defaultModel: 'openai/gpt-oss-120b' },
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', label: 'OpenRouter', keyField: 'openrouterApiKey', defaultModel: 'openrouter/free' },
   perplexity: { url: 'https://api.perplexity.ai/chat/completions', label: 'Perplexity', keyField: 'perplexityApiKey', defaultModel: 'sonar-pro' },
   together: { url: 'https://api.together.xyz/v1/chat/completions', label: 'Together AI', keyField: 'togetherApiKey', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
@@ -372,9 +609,16 @@ async function callGeminiWithFailover(
 
 export async function runLmAi(req: AiChatRequest): Promise<AiChatResponse> {
   const res = await runLmAiInternal(req);
+  const config = loadProviderConfig();
+  const verifiedReply = await proofreadAndVerifyAiReply({
+    prompt: req.prompt,
+    reply: res.reply,
+    config,
+    sharedContext: req.sharedContext,
+  });
   return {
     ...res,
-    reply: cleanAiOutputFormatting(res.reply),
+    reply: verifiedReply,
   };
 }
 
@@ -468,9 +712,7 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
   if (liveWebCtx) {
     fullUserContent = `${liveWebCtx}\n\n${fullUserContent}`;
   }
-  if (/[\u0600-\u06FF]/.test(prompt) && !/english|بالانجليز|بالإنجليزية/i.test(prompt)) {
-    fullUserContent = `${fullUserContent}\n\n[تنبيه اللغة: التزم بالرد باللغة العربية السليمة الواضحة فقط، وبنفس لغة سؤال المستخدم].`;
-  }
+  fullUserContent = applyPromptLanguageDirective(prompt, fullUserContent);
 
   db.prepare('UPDATE users SET ai_used_today = ai_used_today + 1 WHERE id = ?').run(req.userId);
   const auditId = logSecurity(req.userId, req.source || 'ai_tab', 'ALLOWED', 'Processed');
@@ -629,7 +871,10 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
     if (requestedProvider in OPENAI_COMPAT_ENDPOINTS) {
       const spec = OPENAI_COMPAT_ENDPOINTS[requestedProvider];
       const apiKey = String(config[spec.keyField] || '');
-      const model = req.model || spec.defaultModel;
+      const modelCandidates =
+        requestedProvider === 'groq' && !req.model
+          ? ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.8-27b']
+          : [req.model || spec.defaultModel];
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -638,29 +883,41 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
         headers['HTTP-Referer'] = 'http://localhost:4000';
         headers['X-Title'] = 'LM';
       }
-      const resp = await fetch(spec.url, {
-        method: 'POST',
-        headers,
-        signal: AbortSignal.timeout(22000),
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: sysPrompt },
-            { role: 'user', content: fullUserContent },
-          ],
-        }),
-      });
-      const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
-      if (!resp.ok) throw new Error(`${resp.status === 401 ? 'AUTH_ERROR: ' : ''}${data.error?.message || `HTTP ${resp.status}`}`);
-      return {
-        ok: true,
-        reply: data.choices?.[0]?.message?.content || '',
-        providerUsed: spec.label,
-        modelUsed: model,
-        latencyMs: Date.now() - start,
-        securityAuditId: auditId,
-        sources: webSources,
-      };
+      let lastCompatErr: Error | null = null;
+      for (const model of modelCandidates) {
+        const resp = await fetch(spec.url, {
+          method: 'POST',
+          headers,
+          signal: AbortSignal.timeout(22000),
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: sysPrompt },
+              { role: 'user', content: fullUserContent },
+            ],
+          }),
+        });
+        const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }>; error?: { message?: string } };
+        if (!resp.ok) {
+          const msg = `${resp.status === 401 ? 'AUTH_ERROR: ' : ''}${data.error?.message || `HTTP ${resp.status}`}`;
+          if (resp.status === 401) throw new Error(msg);
+          lastCompatErr = new Error(msg);
+          continue;
+        }
+        const rawTxt = data.choices?.[0]?.message?.content || '';
+        if (rawTxt.trim()) {
+          return {
+            ok: true,
+            reply: rawTxt,
+            providerUsed: spec.label,
+            modelUsed: model,
+            latencyMs: Date.now() - start,
+            securityAuditId: auditId,
+            sources: webSources,
+          };
+        }
+      }
+      if (lastCompatErr) throw lastCompatErr;
     }
 
     // 5. Local Ollama
@@ -693,10 +950,10 @@ async function runLmAiInternal(req: AiChatRequest): Promise<AiChatResponse> {
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     const isAuth = errMsg.startsWith('AUTH_ERROR:');
-    // Seamless failover across other configured fast keys (Groq Qwen 3.8 -> OpenRouter -> Free Open LLM -> Live Web)
+    // Seamless failover across other configured fast keys (Groq GPT-OSS 120B / Llama 3.3 70B -> OpenRouter -> Free Open LLM -> Live Web)
     if (!isAuth) {
       if (requestedProvider !== 'groq' && config.groqApiKey) {
-        for (const gm of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b']) {
+        for (const gm of ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.8-27b']) {
           try {
             const gResp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
               method: 'POST',
@@ -913,9 +1170,7 @@ export async function streamLmAi(
     if (liveWebCtx) {
       fullUserContent = `${liveWebCtx}\n\n${fullUserContent}`;
     }
-    if (/[\u0600-\u06FF]/.test(prompt) && !/english|بالانجليز|بالإنجليزية/i.test(prompt)) {
-      fullUserContent = `${fullUserContent}\n\n[تنبيه اللغة: التزم بالرد باللغة العربية السليمة الواضحة فقط، وبنفس لغة سؤال المستخدم].`;
-    }
+    fullUserContent = applyPromptLanguageDirective(prompt, fullUserContent);
 
     const userParts: Array<Record<string, unknown>> = [];
     if (effectiveInlineData) userParts.push({ inlineData: effectiveInlineData });
@@ -1025,9 +1280,15 @@ export async function streamLmAi(
           }
 
           if (fullText.trim()) {
+            const verifiedReply = await proofreadAndVerifyAiReply({
+              prompt: req.prompt,
+              reply: fullText,
+              config,
+              sharedContext: req.sharedContext,
+            });
             return {
               ok: true,
-              reply: cleanAiOutputFormatting(fullText),
+              reply: verifiedReply,
               providerUsed: 'Google',
               modelUsed: model,
               latencyMs: Date.now() - start,

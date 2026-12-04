@@ -600,7 +600,7 @@ export const PulseCommentsSheet = React.memo(function PulseCommentsSheet({
           onClick={e => e.stopPropagation()}
           className="relative w-full h-[72%] rounded-t-[26px] bg-[#121216]/97 backdrop-blur-2xl border-t border-x border-white/[0.12] flex flex-col overflow-hidden"
         >
-          <div className="px-4 pt-2.5 pb-3 border-b border-white/[0.08] flex flex-col items-center gap-2 shrink-0">
+          <div className="px-4 pt-2.5 pb-3 bg-gradient-to-b from-white/[0.04] to-transparent flex flex-col items-center gap-2 shrink-0">
             <div className="w-10 h-1 rounded-full bg-white/25" />
             <span className="text-xs font-semibold text-white">
               {loadingComments ? video.commentsCount : comments.length} تعليق
