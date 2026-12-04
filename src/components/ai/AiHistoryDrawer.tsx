@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pin, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { QuickRemovePill } from '../shared/ActionOrb2026';
+import { Pin2026ProIcon } from '../shared/Icons2026Pro';
 import { AI_COMPANIES } from './AiProvidersCatalog';
 
 export interface AiSessionRow {
@@ -105,13 +106,13 @@ export function AiHistoryDrawer({
                     type="button"
                     onClick={e => onTogglePinSession(s.id, e)}
                     title={isPinned ? 'إلغاء التثبيت' : 'تثبيت المحادثة'}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                    className={`w-6 h-6 flex items-center justify-center cursor-pointer transition-opacity ${
                       isPinned
-                        ? 'text-[#FBBF24] bg-[#FBBF24]/15'
-                        : 'text-[#7A7A85] hover:text-white hover:bg-white/[0.08]'
+                        ? 'text-[#67FFF9] opacity-100'
+                        : 'text-[#7A7A85] hover:text-white opacity-70 hover:opacity-100'
                     }`}
                   >
-                    <Pin className="w-3 h-3" />
+                    <Pin2026ProIcon active={isPinned} size={15} />
                   </button>
                   <QuickRemovePill iconOnly onRemove={() => onDeleteSession(s.id)} />
                 </div>

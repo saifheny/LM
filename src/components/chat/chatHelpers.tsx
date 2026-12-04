@@ -1,43 +1,13 @@
 import React from 'react';
 import type { ChatMessageItem } from '../../types';
+import { Pin2026ProIcon, Unpin2026ProIcon } from '../shared/Icons2026Pro';
 
-export function Pin2026Icon({ active = false, size = 15 }: { active?: boolean; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <circle
-        cx="12"
-        cy="10"
-        r="7.5"
-        stroke="currentColor"
-        strokeOpacity={active ? '0.6' : '0.28'}
-        strokeWidth="1.25"
-        strokeDasharray="2.5 2.5"
-      />
-      <path
-        d="M9.4 4.8C9.4 3.9 10.1 3.2 11 3.2H13C13.9 3.2 14.6 3.9 14.6 4.8V8.8L17.1 11.4C17.55 11.9 17.2 12.75 16.5 12.75H12.75V20.5C12.75 20.9 12.4 21.2 12 21.2C11.6 21.2 11.25 20.9 11.25 20.5V12.75H7.5C6.8 12.75 6.45 11.9 6.9 11.4L9.4 8.8V4.8Z"
-        fill={active ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+export function Pin2026Icon({ active = false, size = 16 }: { active?: boolean; size?: number }) {
+  return <Pin2026ProIcon active={active} size={size} />;
 }
 
-export function Unpin2026Icon({ size = 15 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <circle cx="12" cy="10" r="7.5" stroke="currentColor" strokeOpacity="0.24" strokeWidth="1.2" strokeDasharray="2.5 2.5" />
-      <path
-        d="M9.4 4.8C9.4 3.9 10.1 3.2 11 3.2H13C13.9 3.2 14.6 3.9 14.6 4.8V8.8L17.1 11.4C17.55 11.9 17.2 12.75 16.5 12.75H12.75V20.5H11.25V12.75H7.5"
-        stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M4 4L20 20" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
-    </svg>
-  );
+export function Unpin2026Icon({ size = 16 }: { size?: number }) {
+  return <Unpin2026ProIcon size={size} />;
 }
 
 export const WORLD_LANGUAGES = [

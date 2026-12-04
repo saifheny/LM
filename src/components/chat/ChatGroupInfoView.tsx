@@ -210,7 +210,7 @@ export const ChatGroupInfoView = React.memo(function ChatGroupInfoView({
               : 'bg-[#181920]/84 border-white/[0.1] text-white'
           }`}
         >
-          <Pin2026Icon active={activeConv.isPinned} size={15} />
+          <Pin2026Icon active={activeConv.isPinned} size={17} />
         </button>
       </div>
 

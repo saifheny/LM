@@ -395,7 +395,7 @@ export const ChatModalsAndOverlays = React.memo(function ChatModalsAndOverlays({
                 }}
                 className="h-12 px-5 rounded-full bg-[#1C232B] hover:bg-[#25F4EE] text-white hover:text-black border border-[#25F4EE]/35 text-xs font-bold flex items-center gap-2 shadow-xl cursor-pointer transition-colors"
               >
-                {longPressConv.isPinned ? <Unpin2026Icon size={16} /> : <Pin2026Icon active size={16} />}
+                {longPressConv.isPinned ? <Unpin2026Icon size={18} /> : <Pin2026Icon active size={18} />}
                 <span>
                   {longPressConv.isPinned
                     ? lang === 'en'

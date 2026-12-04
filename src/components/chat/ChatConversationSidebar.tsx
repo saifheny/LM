@@ -6,7 +6,7 @@ import type { CallLaunchRequest } from '../shared/WebRtcCallModal';
 import { t } from '../../lib/i18n';
 import { formatChatListTime, formatRelativeTime } from '../../lib/time';
 import { PullRefreshBlack2026, usePullRefreshTouch } from '../shared/PullRefreshBlack2026';
-import { Pin2026Icon, Unpin2026Icon } from './chatHelpers';
+import { Pin2026Icon } from './chatHelpers';
 
 interface ChatConversationSidebarProps {
   visible: boolean;
@@ -289,14 +289,7 @@ export const ChatConversationSidebar = React.memo(function ChatConversationSideb
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[13.5px] font-semibold text-[#F2F2F5] truncate">{conv.title}</span>
-                      {conv.isPinned && (
-                        <span className="text-[#25F4EE] shrink-0 inline-flex items-center">
-                          <Pin2026Icon active size={13} />
-                        </span>
-                      )}
-                    </div>
+                    <span className="text-[13.5px] font-semibold text-[#F2F2F5] truncate">{conv.title}</span>
                     <span className="text-[10.5px] text-[#7A7A85] font-mono-num shrink-0">
                       {formatChatListTime(conv.lastMessageAt, lang)}
                     </span>
@@ -310,14 +303,15 @@ export const ChatConversationSidebar = React.memo(function ChatConversationSideb
                           e.stopPropagation();
                           onTogglePinConversation(conv.id);
                         }}
+                        aria-label={conv.isPinned ? t(lang, 'unpin_chat') : t(lang, 'pin_chat')}
                         title={conv.isPinned ? t(lang, 'unpin_chat') : t(lang, 'pin_chat')}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all ${
+                        className={`w-7 h-7 flex items-center justify-center cursor-pointer transition-opacity ${
                           conv.isPinned
-                            ? 'text-[#25F4EE] bg-[#25F4EE]/12 opacity-100 hover:bg-[#25F4EE]/22'
-                            : 'text-[#7A7A85] hover:text-white hover:bg-white/[0.08] opacity-0 group-hover:opacity-100'
+                            ? 'text-[#67FFF9] opacity-100 hover:opacity-80'
+                            : 'text-[#8E8E93] hover:text-[#67FFF9] opacity-0 group-hover:opacity-100'
                         }`}
                       >
-                        {conv.isPinned ? <Unpin2026Icon size={13} /> : <Pin2026Icon size={13} />}
+                        <Pin2026Icon active={Boolean(conv.isPinned)} size={conv.isPinned ? 18 : 16} />
                       </button>
                       {conv.unreadCount > 0 && (
                         <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-gradient-to-tr from-[#10B981] to-[#34D399] text-black text-[10px] font-mono-num font-bold flex items-center justify-center">

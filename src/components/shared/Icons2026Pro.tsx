@@ -1078,45 +1078,118 @@ export function CreateVideoSpark2026Icon({ className = 'w-14 h-14' }: { classNam
 }
 
 /**
- * 2026 Futuristic Orbital Pin Beacon Icon (Replaces flat legacy Pin icon across chat header & lists!)
+ * 2026 Futuristic Overlapping Orbital-Prism Pin Icon (Chat sidebar pinned rows, thread header & AI drawer)
  */
-export function Pin2026ProIcon({ active = true, className = 'w-4 h-4' }: { active?: boolean; className?: string }) {
+export function Pin2026ProIcon({
+  active = true,
+  className = 'w-4 h-4',
+  size,
+}: {
+  active?: boolean;
+  className?: string;
+  size?: number;
+}) {
   const uid = useId().replace(/:/g, '');
-  const gid = `pinp_${uid}`;
+  const prismId = `pin_p_${uid}`;
+  const arcId = `pin_a_${uid}`;
+  const wingId = `pin_w_${uid}`;
   return (
-    <svg viewBox="0 0 24 24" fill="none" className={className}>
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      width={size}
+      height={size}
+      className={size ? undefined : className}
+    >
       <defs>
-        <linearGradient id={gid} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+        <linearGradient id={prismId} x1="5" y1="3" x2="19" y2="21" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#67FFF9" />
-          <stop offset="55%" stopColor="#38BDF8" />
+          <stop offset="52%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#818CF8" />
+        </linearGradient>
+        <linearGradient id={arcId} x1="3" y1="4" x2="21" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#25F4EE" />
           <stop offset="100%" stopColor="#A78BFA" />
         </linearGradient>
+        <linearGradient id={wingId} x1="11" y1="5" x2="20" y2="14" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="100%" stopColor="#F472B6" />
+        </linearGradient>
       </defs>
-      <ellipse
-        cx="12"
-        cy="12"
-        rx="9.4"
-        ry="4.2"
-        transform="rotate(-24 12 12)"
-        stroke={active ? `url(#${gid})` : 'currentColor'}
-        strokeOpacity={active ? '0.68' : '0.45'}
-        strokeWidth="1.4"
+      {/* Interlocking orbital beacon arcs wrapping behind the diagonal crystal pin */}
+      <path
+        d="M5.2 13.8C3.2 10.6 4.4 6.2 8.1 4.4C11.3 2.8 15.1 3.7 17.3 6.2"
+        stroke={active ? `url(#${arcId})` : 'currentColor'}
+        strokeOpacity={active ? '0.82' : '0.34'}
+        strokeWidth="1.5"
+        strokeLinecap="round"
       />
       <path
-        d="M12 3.4L16.3 7.7L14.5 12.2L17 14.5H7L9.5 12.2L7.7 7.7L12 3.4Z"
-        fill={active ? `url(#${gid})` : 'none'}
-        fillOpacity={active ? '0.92' : '0'}
+        d="M18.9 10.5C20.2 13.8 18.6 17.7 15.1 19.3"
+        stroke={active ? `url(#${arcId})` : 'currentColor'}
+        strokeOpacity={active ? '0.6' : '0.26'}
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      {/* Overlapping back translucent wing plane for 2026 geometric depth */}
+      {active && (
+        <path
+          d="M15.4 5.2L19.6 9.4L15.1 13.9L10.9 9.7L15.4 5.2Z"
+          fill={`url(#${wingId})`}
+          fillOpacity="0.28"
+        />
+      )}
+      {/* Foreground tilted faceted crystal pinhead & sharp tapered anchor tip */}
+      <path
+        d="M14.6 3.5L20.5 9.4L18.4 11.5L15.2 11.1L12.1 14.2L12.5 17.4L10.3 19.6L4.4 13.7L6.6 11.5L9.8 11.9L12.9 8.8L12.5 5.6L14.6 3.5Z"
+        fill={active ? `url(#${prismId})` : 'none'}
+        fillOpacity={active ? '0.94' : '0'}
         stroke={active ? '#FFFFFF' : 'currentColor'}
+        strokeOpacity={active ? '0.95' : '0.88'}
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
       <path
-        d="M12 14.6V21"
-        stroke={active ? `url(#${gid})` : 'currentColor'}
-        strokeWidth="2"
+        d="M7.3 16.6L3.4 20.5"
+        stroke={active ? '#67FFF9' : 'currentColor'}
+        strokeWidth="2.05"
         strokeLinecap="round"
       />
-      <circle cx="18.2" cy="5.8" r="1.4" fill={active ? '#67FFF9' : 'currentColor'} />
+      {active && (
+        <>
+          <path
+            d="M12.9 8.8L15.2 11.1"
+            stroke="#FFFFFF"
+            strokeOpacity="0.58"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M19.2 3.1L19.55 4.2L20.65 4.55L19.55 4.9L19.2 6L18.85 4.9L17.75 4.55L18.85 4.2Z"
+            fill="#FFFFFF"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * 2026 Futuristic Unpin Action Icon (Crisp oblique release stroke over geometric pin)
+ */
+export function Unpin2026ProIcon({ className = 'w-4 h-4', size }: { className?: string; size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" width={size} height={size} className={size ? undefined : className}>
+      <path
+        d="M14.6 3.5L20.5 9.4L18.4 11.5L15.2 11.1L13.5 12.8M10.4 15.9L10.3 19.6L4.4 13.7L6.6 11.5L9.8 11.9L11.5 10.2"
+        stroke="currentColor"
+        strokeOpacity="0.82"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M7.3 16.6L3.4 20.5" stroke="currentColor" strokeOpacity="0.82" strokeWidth="1.95" strokeLinecap="round" />
+      <path d="M4.2 4.2L19.8 19.8" stroke="#FB7185" strokeWidth="1.9" strokeLinecap="round" />
     </svg>
   );
 }
