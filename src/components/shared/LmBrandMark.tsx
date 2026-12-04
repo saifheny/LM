@@ -7,12 +7,35 @@ export function LmBrandMark({ size = 34 }: { size?: number }) {
   return (
     <div
       style={{ width: size, height: size }}
-      className="rounded-xl bg-[#0A0A0C] border border-white/[0.14] text-[#F5F5F7] flex items-center justify-center shrink-0 select-none"
+      className="bg-transparent text-white flex items-center justify-center shrink-0 select-none relative"
     >
-      <svg width={size * 0.54} height={size * 0.54} viewBox="0 0 32 32" fill="none">
-        <path d="M5 7V25H13.5" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M16.5 25V7L22 16.5L27.5 7V25" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
+        <ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(-24 20 20)" stroke="#25F4EE" strokeOpacity="0.55" strokeWidth="1.35" />
+        <ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(24 20 20)" stroke="#FFFFFF" strokeOpacity="0.25" strokeWidth="1.1" />
+        <path d="M9.5 13V26.5H17.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M20.5 26.5V13L25.5 21.5L30.5 13V26.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="33.5" cy="11.5" r="1.6" fill="#25F4EE" />
       </svg>
+    </div>
+  );
+}
+
+/**
+ * Containerless Deep-Space Black "LM / CONNECTED WORLD" Share Showcase Emblem (Zero borders, zero boxes)
+ */
+export function LmConnectedWorldEmblem({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      dir="ltr"
+      className={`relative bg-black flex flex-col items-center justify-center overflow-hidden select-none ${
+        compact ? 'w-12 h-12 rounded-xl' : 'w-full py-5 px-4'
+      }`}
+    >
+      <img
+        src="/lm-share-world.jpg"
+        alt="LM Connected World"
+        className="w-full h-full object-cover block"
+      />
     </div>
   );
 }

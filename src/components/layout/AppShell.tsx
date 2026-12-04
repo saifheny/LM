@@ -27,6 +27,7 @@ import {
   Contrast,
   Sparkles,
   ArrowUp,
+  X,
 } from 'lucide-react';
 import { Lang, NavTab, NotificationItem, UserProfile } from '../../types';
 import { LmBrandMark, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
@@ -353,6 +354,18 @@ export function AppShell({
   const [notifsOpen, setNotifsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [installPromptEvt, setInstallPromptEvt] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(() => {
+    try {
+      return (
+        window.matchMedia?.('(display-mode: standalone)').matches === true ||
+        Boolean((navigator as { standalone?: boolean }).standalone)
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [sessionInstallDismissed, setSessionInstallDismissed] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [trustedDevices, setTrustedDevices] = useState<
     Array<{ deviceId: string; deviceName: string; screenInfo: string; lastIp: string; isCurrent: boolean; lastSeenAt: string }>
   >([]);
@@ -445,12 +458,22 @@ export function AppShell({
       e.preventDefault();
       setInstallPromptEvt(e as unknown as { prompt: () => Promise<void> });
     };
-    const onInstalled = () => setInstallPromptEvt(null);
+    const onInstalled = () => {
+      setInstallPromptEvt(null);
+      setIsStandalonePwa(true);
+      setSessionInstallDismissed(true);
+    };
+    const mq = window.matchMedia?.('(display-mode: standalone)');
+    const onDisplayModeChange = (ev: MediaQueryListEvent) => {
+      if (ev.matches) setIsStandalonePwa(true);
+    };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
+    mq?.addEventListener?.('change', onDisplayModeChange);
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
+      mq?.removeEventListener?.('change', onDisplayModeChange);
     };
   }, []);
 
@@ -1079,13 +1102,18 @@ export function AppShell({
                     </button>
                   )}
 
-                  {installPromptEvt && (
+                  {!isStandalonePwa && (
                     <button
                       type="button"
                       onClick={async () => {
-                        await installPromptEvt.prompt();
-                        setInstallPromptEvt(null);
-                        setAccountOpen(false);
+                        if (installPromptEvt) {
+                          await installPromptEvt.prompt();
+                          setInstallPromptEvt(null);
+                          setAccountOpen(false);
+                        } else {
+                          setAccountOpen(false);
+                          setInstallGuideOpen(true);
+                        }
                       }}
                       className="w-full py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/[0.02]"
                     >
@@ -1349,13 +1377,18 @@ export function AppShell({
                         <span>{t(lang, 'share_app')}</span>
                       </button>
                     )}
-                    {installPromptEvt && (
+                    {!isStandalonePwa && (
                       <button
                         type="button"
                         onClick={async () => {
-                          await installPromptEvt.prompt();
-                          setInstallPromptEvt(null);
-                          setAccountOpen(false);
+                          if (installPromptEvt) {
+                            await installPromptEvt.prompt();
+                            setInstallPromptEvt(null);
+                            setAccountOpen(false);
+                          } else {
+                            setAccountOpen(false);
+                            setInstallGuideOpen(true);
+                          }
                         }}
                         className="flex-1 py-2 rounded-xl bg-white hover:bg-white/90 text-black text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
@@ -1642,6 +1675,62 @@ export function AppShell({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Persistent Visit-Based Install App Prompt (repeats on every visit until installed as PWA) */}
+      {!isStandalonePwa && !sessionInstallDismissed && (
+        <div
+          dir={lang === 'en' ? 'ltr' : 'rtl'}
+          className="fixed bottom-[78px] md:bottom-5 left-1/2 -translate-x-1/2 z-[120] w-[calc(100vw-24px)] max-w-[400px] px-3.5 py-2.5 rounded-2xl bg-black/92 backdrop-blur-xl border border-white/[0.15] shadow-2xl flex items-center justify-between gap-2.5"
+        >
+          <div className="min-w-0 flex items-center gap-2.5">
+            <img src="/lm-icon.svg" alt="LM" className="w-8 h-8 rounded-xl shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-white truncate">
+                {lang === 'en' ? 'Install LM App' : 'تثبيت تطبيق LM'}
+              </div>
+              <div className="text-[10.5px] text-zinc-400 truncate">
+                {lang === 'en' ? 'Faster launch & full-screen experience' : 'تشغيل أسرع وتجربة تطبيق متكاملة'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                if (installPromptEvt) {
+                  await installPromptEvt.prompt();
+                  setInstallPromptEvt(null);
+                  setSessionInstallDismissed(true);
+                } else {
+                  setInstallGuideOpen(v => !v);
+                }
+              }}
+              className="h-8 px-3 rounded-full bg-white text-black text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{lang === 'en' ? 'Install' : 'تثبيت'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInstallGuideOpen(false);
+                setSessionInstallDismissed(true);
+              }}
+              aria-label={lang === 'en' ? 'Dismiss' : 'إغلاق'}
+              className="w-7 h-7 rounded-full text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {installGuideOpen && (
+            <div className="absolute bottom-full mb-2 inset-x-0 p-3 rounded-xl bg-black/95 border border-white/[0.15] text-[11px] leading-relaxed text-zinc-200 shadow-xl">
+              {lang === 'en'
+                ? 'Tap your browser Share or Menu icon (⋮) and choose "Add to Home Screen" or "Install app".'
+                : 'اضغط زر المشاركة أو قائمة المتصفح (⋮) ثم اختر «إضافة إلى الشاشة الرئيسية / تثبيت التطبيق».'}
+            </div>
+          )}
         </div>
       )}
     </div>

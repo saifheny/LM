@@ -5,7 +5,8 @@ import { db, mapUserRow } from '../db.ts';
 import { provisionAiCompanionForUser } from '../aiAgentEngine.ts';
 import { liveEngine } from '../liveEngine.ts';
 import { LICENSED_MUSIC_LIBRARY, recordUserInteraction } from '../recommendEngine.ts';
-import type { CountryCode } from '../types.ts';
+import type { CountryCode, UserProfile } from '../types.ts';
+import { validateOfficialProfileWebsite } from '../../src/lib/safeExternalUrl.ts';
 import {
   extractDeviceId,
   extractRequestToken,
@@ -154,6 +155,19 @@ export function createAuthUsersRouter(): Router {
     return { available: true, normalized, statusCode: 200, suggestions };
   }
 
+  function resolveVerifiedViewerId(req: express.Request): string {
+    const token = extractRequestToken(req);
+    const verified = verifySessionToken(token);
+    return verified?.userId || '';
+  }
+
+  function sanitizeUserForViewer(user: UserProfile, viewerId?: string): UserProfile {
+    if (user.locationVisibility === 'private' && (!viewerId || viewerId !== user.id)) {
+      return { ...user, location: '' };
+    }
+    return user;
+  }
+
   // ============================================================
   // AUTH, DEVICE-BOUND IDENTITY & ANTI-IMPERSONATION SECURITY
   // ============================================================
@@ -245,9 +259,10 @@ export function createAuthUsersRouter(): Router {
     return token;
   }
 
-  router.get('/api/auth/users', (_req, res) => {
+  router.get('/api/auth/users', (req, res) => {
+    const verifiedViewerId = resolveVerifiedViewerId(req);
     const rows = db.prepare('SELECT * FROM users ORDER BY followers_count DESC LIMIT 120').all() as Array<Record<string, unknown>>;
-    res.json({ ok: true, users: rows.map(mapUserRow) });
+    res.json({ ok: true, users: rows.map(r => sanitizeUserForViewer(mapUserRow(r), verifiedViewerId)) });
   });
 
   router.get('/api/auth/me', (req, res) => {
@@ -551,13 +566,13 @@ export function createAuthUsersRouter(): Router {
     if (!handle) return res.status(400).json({ ok: false, error: 'اسم المستخدم مطلوب.' });
     const row = db.prepare('SELECT * FROM users WHERE LOWER(username) = ?').get(handle) as Record<string, unknown> | undefined;
     if (!row) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
-    res.json({ ok: true, user: mapUserRow(row) });
+    res.json({ ok: true, user: sanitizeUserForViewer(mapUserRow(row), resolveVerifiedViewerId(req)) });
   });
 
   router.get('/api/users/:id', (req, res) => {
     const user = getUserOrNull(req.params.id);
     if (!user) return res.status(404).json({ ok: false, error: 'المستخدم غير موجود.' });
-    res.json({ ok: true, user });
+    res.json({ ok: true, user: sanitizeUserForViewer(user, resolveVerifiedViewerId(req)) });
   });
 
 
@@ -929,19 +944,26 @@ export function createAuthUsersRouter(): Router {
       ? [...posts.filter((p: Record<string, unknown>) => p.id === user.pinnedPostId && !p.repostedBy), ...posts.filter((p: Record<string, unknown>) => !(p.id === user.pinnedPostId && !p.repostedBy))]
       : posts;
 
+    const verifiedViewerId = resolveVerifiedViewerId(req);
+
     const followersList = (db.prepare(`
       SELECT u.* FROM user_follows f JOIN users u ON f.follower_id = u.id
       WHERE f.following_id = ? LIMIT 40
-    `).all(targetId) as Array<Record<string, unknown>>).map(mapUserRow);
+    `).all(targetId) as Array<Record<string, unknown>>).map(r => sanitizeUserForViewer(mapUserRow(r), verifiedViewerId));
 
     const followingList = (db.prepare(`
       SELECT u.* FROM user_follows f JOIN users u ON f.following_id = u.id
       WHERE f.follower_id = ? LIMIT 40
-    `).all(targetId) as Array<Record<string, unknown>>).map(mapUserRow);
+    `).all(targetId) as Array<Record<string, unknown>>).map(r => sanitizeUserForViewer(mapUserRow(r), verifiedViewerId));
 
     const hasActiveStory = getActiveStoryUserSet().has(targetId);
+    const hideOwnerLocation = user.locationVisibility === 'private' && verifiedViewerId !== targetId;
+    const safeUser = sanitizeUserForViewer(user, verifiedViewerId);
+    const safeSortedPosts = hideOwnerLocation
+      ? sortedPosts.map(p => (p.userId === targetId ? { ...p, location: '' } : p))
+      : sortedPosts;
 
-    res.json({ ok: true, user, isFollowing, followsViewer, isFriend, blockedByMe, hasActiveStory, posts: sortedPosts, videos, savedPosts, savedVideos, likedPosts, followersList, followingList });
+    res.json({ ok: true, user: safeUser, isFollowing, followsViewer, isFriend, blockedByMe, hasActiveStory, posts: safeSortedPosts, videos, savedPosts, savedVideos, likedPosts, followersList, followingList });
   });
 
   router.post('/api/users/:id/pin-post', (req, res) => {
@@ -971,13 +993,14 @@ export function createAuthUsersRouter(): Router {
 
   router.patch('/api/users/:id', (req, res) => {
     const targetId = req.params.id;
-    const { displayName, username, bio, avatarUrl, coverUrl, location, website } = req.body as {
+    const { displayName, username, bio, avatarUrl, coverUrl, location, locationVisibility, website } = req.body as {
       displayName?: string;
       username?: string;
       bio?: string;
       avatarUrl?: string | null;
       coverUrl?: string | null;
       location?: string;
+      locationVisibility?: 'public' | 'private';
       website?: string;
     };
     const existing = getUserOrNull(targetId);
@@ -1041,8 +1064,23 @@ export function createAuthUsersRouter(): Router {
     const nextBio = (bio ?? existing.bio).trim();
     const nextAvatar = avatarUrl !== undefined ? avatarUrl : existing.avatarUrl;
     const nextCover = coverUrl !== undefined ? coverUrl : (existing.coverUrl ?? null);
-    const nextLocation = (location ?? existing.location ?? '').trim();
-    const nextWebsite = (website ?? existing.website ?? '').trim();
+    const nextLocation = (location ?? existing.location ?? '').trim().slice(0, 80);
+    const nextLocationVisibility: 'public' | 'private' =
+      locationVisibility === 'private'
+        ? 'private'
+        : locationVisibility === 'public'
+        ? 'public'
+        : existing.locationVisibility === 'private'
+        ? 'private'
+        : 'public';
+    let nextWebsite = (existing.website ?? '').trim();
+    if (typeof website === 'string') {
+      const check = validateOfficialProfileWebsite(website);
+      if (!check.ok) {
+        return res.status(400).json({ ok: false, error: check.error || 'الرابط غير آمن أو غير رسمي.' });
+      }
+      nextWebsite = check.normalized;
+    }
     const nextInitials =
       nameWords
         .slice(0, 2)
@@ -1058,6 +1096,7 @@ export function createAuthUsersRouter(): Router {
             avatar_url = ?,
             cover_url = ?,
             location = ?,
+            location_visibility = ?,
             website = ?,
             avatar_initials = ?,
             last_username_changed_at = CASE WHEN ? THEN datetime('now') ELSE last_username_changed_at END,
@@ -1070,6 +1109,7 @@ export function createAuthUsersRouter(): Router {
         nextAvatar,
         nextCover,
         nextLocation,
+        nextLocationVisibility,
         nextWebsite,
         nextInitials,
         usernameChanged ? 1 : 0,
@@ -1311,7 +1351,7 @@ export function createAuthUsersRouter(): Router {
     const users = userIds.length
       ? (db
           .prepare(`SELECT * FROM users WHERE id IN (${userIds.map(() => '?').join(',')}) ORDER BY followers_count DESC LIMIT 10`)
-          .all(...userIds) as Array<Record<string, unknown>>).map(mapUserRow)
+          .all(...userIds) as Array<Record<string, unknown>>).map(r => sanitizeUserForViewer(mapUserRow(r), resolveVerifiedViewerId(req)))
       : [];
 
     let postIds = searchPostIdsFts(q, 24);

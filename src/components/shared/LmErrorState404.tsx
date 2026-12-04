@@ -26,7 +26,7 @@ export function LmErrorState404({ mode = '404', lang = 'ar', onGoHome }: LmError
   return (
     <div
       dir={isEn ? 'ltr' : 'rtl'}
-      className="relative min-h-[100dvh] h-full w-full overflow-hidden flex flex-col items-center justify-center px-4 py-10 select-none"
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center px-4 py-4 sm:py-8 select-none"
       style={{
         background:
           'linear-gradient(180deg, #88BCEF 0%, #B8D6F5 34%, #DCEAF9 68%, #EEF4FC 100%)',
@@ -36,77 +36,76 @@ export function LmErrorState404({ mode = '404', lang = 'ar', onGoHome }: LmError
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div
           style={{ filter: 'blur(42px)' }}
-          className="absolute -top-12 start-[8%] w-72 h-44 rounded-full bg-white/55"
+          className="absolute -top-12 start-[8%] w-56 sm:w-72 h-36 sm:h-44 rounded-full bg-white/55"
         />
         <div
           style={{ filter: 'blur(52px)' }}
-          className="absolute top-[18%] end-[10%] w-96 h-52 rounded-full bg-white/60"
+          className="absolute top-[18%] end-[10%] w-64 sm:w-96 h-40 sm:h-52 rounded-full bg-white/60"
         />
         <div
           style={{ filter: 'blur(48px)' }}
-          className="absolute top-[42%] start-1/2 -translate-x-1/2 w-[540px] h-64 rounded-full bg-white/70"
+          className="absolute top-[42%] start-1/2 -translate-x-1/2 w-[360px] sm:w-[540px] h-52 sm:h-64 rounded-full bg-white/70"
         />
       </div>
 
-      {/* Subtle clean LM platform identity (no third-party marks) */}
-      <div className="pointer-events-none absolute top-5 start-6 flex items-center gap-2 text-[#1A253B]/80">
-        <span className="w-7 h-7 rounded-lg bg-[#1A253B] text-white text-xs font-black tracking-tight flex items-center justify-center shadow-sm">
-          LM
-        </span>
-        <span className="text-sm font-bold tracking-tight">LM</span>
+      {/* Subtle clean LM platform identity (containerless) */}
+      <div className="pointer-events-none absolute top-4 sm:top-5 start-5 sm:start-6 flex items-center gap-2 text-[#1A253B]/85">
+        <span className="text-base font-black tracking-tight">LM</span>
       </div>
 
-      {/* Center Stage: Huge 4 [Fluffy Buddy standing over 0] 4 */}
-      <div className="relative z-10 w-full max-w-[780px] flex flex-col items-center text-center">
+      {/* Responsive Fit-All-Devices Stage (Zero Vertical Dragging / Overflow on Mobile or Laptop!) */}
+      <div className="relative z-10 w-full max-w-[680px] flex flex-col items-center text-center">
         <div
           dir="ltr"
-          className="relative w-full flex items-center justify-center h-[240px] sm:h-[320px] md:h-[360px]"
+          className="relative w-full flex items-center justify-center h-[clamp(165px,30dvh,320px)]"
         >
-          {/* Giant Translucent Pure White 404 Backdrop Typography */}
-          <div
-            aria-hidden="true"
-            className="flex items-center justify-center gap-4 sm:gap-8 md:gap-12 font-black tracking-tighter text-white/95 leading-none drop-shadow-[0_12px_36px_rgba(88,136,192,0.18)]"
-            style={{ fontSize: 'clamp(145px, 32vw, 310px)' }}
-          >
-            <span>4</span>
-            <span className="opacity-95">0</span>
-            <span>4</span>
-          </div>
+          {/* Giant Translucent Pure White Typography */}
+          {mode === '404' ? (
+            <div
+              aria-hidden="true"
+              className="flex items-center justify-center gap-4 sm:gap-8 md:gap-12 font-black tracking-tighter text-white/95 leading-none drop-shadow-[0_12px_36px_rgba(88,136,192,0.18)]"
+              style={{ fontSize: 'clamp(112px, 26vw, 270px)' }}
+            >
+              <span>4</span>
+              <span className="opacity-95">0</span>
+              <span>4</span>
+            </div>
+          ) : (
+            <div
+              aria-hidden="true"
+              className="font-black tracking-tighter text-white/90 leading-none drop-shadow-[0_12px_36px_rgba(88,136,192,0.18)]"
+              style={{ fontSize: 'clamp(96px, 22vw, 210px)' }}
+            >
+              OOPS
+            </div>
+          )}
 
-          {/* Fluffy Confused Sky-Blue Character standing right in front of the '0' */}
+          {/* Cute Fluffy Blue Character Perfectly Centered Over the Stage */}
           <img
             src="/lm-404-buddy.png"
             alt="LM 404"
             draggable={false}
-            className="relative z-20 -ms-[198px] sm:-ms-[270px] md:-ms-[330px] pointer-events-none"
+            className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 h-[clamp(145px,27dvh,290px)] w-auto max-w-[74vw] object-contain z-20"
             style={{
-              position: 'absolute',
-              left: '50%',
-              bottom: '6px',
-              transform: 'translateX(-50%)',
-              marginInlineStart: 0,
-              height: 'clamp(185px, 42vw, 335px)',
-              width: 'auto',
-              objectFit: 'contain',
               filter: 'drop-shadow(0 18px 26px rgba(38, 69, 108, 0.28))',
             }}
           />
         </div>
 
-        <h1 className="mt-2 sm:mt-4 text-2xl sm:text-4xl font-extrabold tracking-tight text-[#1B253B]">
+        <h1 className="mt-3 sm:mt-4 text-xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-[#1B253B] px-2">
           {headline}
         </h1>
-        <p className="mt-2 text-xs sm:text-base font-medium text-[#5A6C89] max-w-[420px]">
+        <p className="mt-1.5 text-xs sm:text-base font-medium text-[#4D607E] max-w-[400px] px-2">
           {subtitle}
         </p>
 
         <button
           type="button"
           onClick={onGoHome}
-          className="lm-blend-btn lm-blend-white mt-6 sm:mt-7 h-11 px-6 text-xs sm:text-sm font-bold text-[#1B253B] inline-flex items-center gap-2 cursor-pointer"
+          className="mt-5 sm:mt-6 h-11 px-6 rounded-full bg-white hover:bg-white/95 text-[#1B253B] shadow-lg text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer transition-opacity"
         >
           {isEn ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-          <span>{isEn ? 'Back to home' : 'العودة إلى الرئيسية'}</span>
+          <span>{isEn ? 'Go to Website' : 'الذهاب للموقع الرئيسي'}</span>
         </button>
       </div>
     </div>

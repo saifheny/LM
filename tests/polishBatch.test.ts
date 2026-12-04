@@ -20,6 +20,7 @@ import { transliteratePersonName } from '../server/services/postTranslate.ts';
 import { hasTranslatablePostContent } from '../src/components/shared/PostTranslateOverlay.tsx';
 import { GLOBAL_NETWORK_ARCS, GLOBAL_NETWORK_CITIES } from '../src/components/auth/globeNetworkData.ts';
 import { MIGRATIONS } from '../server/migrations.ts';
+import { formatCompactExternalUrl, validateOfficialProfileWebsite } from '../src/lib/safeExternalUrl.ts';
 import { feature } from 'topojson-client';
 import land110m from 'world-atlas/land-110m.json';
 
@@ -338,6 +339,36 @@ describe('Post Translation Bundle & Transliteration + Audio Seed Repair + Landma
       expect(isOnLand(arc.from.lat, arc.from.lon), `arc.from ${arc.from.name}`).toBe(true);
       expect(isOnLand(arc.to.lat, arc.to.lon), `arc.to ${arc.to.name}`).toBe(true);
     }
+  });
+
+  it('validates official HTTPS links, blocks unsafe or shortened URLs, and compacts long links', () => {
+    expect(validateOfficialProfileWebsite('').ok).toBe(true);
+    expect(validateOfficialProfileWebsite('github.com/openai/whisper').normalized).toBe('https://github.com/openai/whisper');
+    expect(validateOfficialProfileWebsite('https://openai.com/research').ok).toBe(true);
+
+    expect(validateOfficialProfileWebsite('javascript:alert(1)').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('data:text/html,<h1>x</h1>').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('http://example.com').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('https://192.168.1.50/admin').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('https://xn--80ak6aa92e.com').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('https://bit.ly/3phish').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('https://evil.com/installer.apk').ok).toBe(false);
+    expect(validateOfficialProfileWebsite('https://user:pass@example.com').ok).toBe(false);
+
+    const shortened = formatCompactExternalUrl('https://www.github.com/amrabdeen/lm-super-app-platform-2026-release', 28);
+    expect(shortened.length).toBeLessThanOrEqual(28);
+    expect(shortened.startsWith('github.com/')).toBe(true);
+    expect(shortened.endsWith('…')).toBe(true);
+  });
+
+  it('applies v16_location_visibility migration cleanly defaulting existing users to public', () => {
+    const mem = new DatabaseSync(':memory:');
+    mem.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, location TEXT); INSERT INTO users VALUES ('u1', 'القاهرة');`);
+    const v16 = MIGRATIONS.find(m => m.version === 16 && m.name === 'v16_location_visibility');
+    expect(v16).toBeDefined();
+    v16!.up(mem);
+    const row = mem.prepare('SELECT location_visibility FROM users WHERE id = ?').get('u1') as { location_visibility: string };
+    expect(row.location_visibility).toBe('public');
   });
 });
 

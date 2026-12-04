@@ -5,7 +5,12 @@ import type { Lang, UserProfile } from '../../types';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { useBackLayer } from '../../context/LayoutContext';
 import { BackOrbButton, CloseOrbButton } from '../shared/ModalChrome2026';
-import { AudioWave2026Icon, CameraShutter2026Icon, GalleryMedia2026Icon } from '../shared/Icons2026Pro';
+import { AudioWave2026Icon, CameraShutter2026Icon, GalleryMedia2026Icon, RotateScreen2026Icon } from '../shared/Icons2026Pro';
+import {
+  applyWideMinimumCameraZoom,
+  confirmAndToggleScreenOrientation,
+  restoreScreenOrientation,
+} from '../../lib/cameraOrientation';
 
 export const STORY_BG_PRESETS = [
   { id: 'sunset', label: 'شفق', grad: 'from-[#3B0D1E] via-[#7A1638] to-[#14080E]', c1: '#3B0D1E', c2: '#7A1638', c3: '#14080E', swatch: '#E11D48' },
@@ -75,6 +80,7 @@ export function StoryCreatorFullPage({
   const [stage, setStage] = useState<'camera' | 'preview' | 'text'>('camera');
   const [captureMode, setCaptureMode] = useState<'photo' | 'video'>('photo');
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
 
   // Camera state
   const [cameraReady, setCameraReady] = useState(false);
@@ -112,7 +118,12 @@ export function StoryCreatorFullPage({
   const holdStartedRecordingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  useBackLayer(open, 'whatsapp_story_studio', onClose);
+  const handleCloseStory = useCallback(() => {
+    restoreScreenOrientation();
+    onClose();
+  }, [onClose]);
+
+  useBackLayer(open, 'whatsapp_story_studio', handleCloseStory);
 
   const stopCameraTracks = useCallback(() => {
     if (recordTimerRef.current) {
@@ -199,8 +210,13 @@ export function StoryCreatorFullPage({
 
       let stream: MediaStream | null = null;
       try {
+        const wantLandscape = orientation === 'landscape';
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode, width: { ideal: 1080 }, height: { ideal: 1920 } },
+          video: {
+            facingMode,
+            width: { ideal: wantLandscape ? 1920 : 1280 },
+            height: { ideal: wantLandscape ? 1080 : 960 },
+          },
           audio: true,
         });
       } catch {
@@ -227,6 +243,7 @@ export function StoryCreatorFullPage({
       }
 
       streamRef.current = stream;
+      void applyWideMinimumCameraZoom(stream);
       if (camVideoRef.current) {
         camVideoRef.current.srcObject = stream;
         void camVideoRef.current.play().catch(() => {});
@@ -239,7 +256,7 @@ export function StoryCreatorFullPage({
       cancelled = true;
       stopCameraTracks();
     };
-  }, [open, stage, facingMode, lang, stopCameraTracks, clearPreviewMedia]);
+  }, [open, stage, facingMode, orientation, lang, stopCameraTracks, clearPreviewMedia]);
 
   const loadSelectedFileIntoPreview = useCallback((file: File) => {
     setStatusError(null);
@@ -500,7 +517,7 @@ export function StoryCreatorFullPage({
             autoPlay
             playsInline
             muted
-            className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
+            className={`w-full h-full object-contain bg-black ${facingMode === 'user' ? '-scale-x-100' : ''}`}
           />
 
           {/* Top Bar */}
@@ -508,7 +525,7 @@ export function StoryCreatorFullPage({
             style={{ paddingTop: 'max(16px, env(safe-area-inset-top))' }}
             className="absolute inset-x-0 top-0 z-20 px-4 flex items-center justify-between gap-3 bg-gradient-to-b from-black/65 to-transparent pb-6"
           >
-            <CloseOrbButton size="md" onClick={onClose} title={lang === 'en' ? 'Close' : 'إغلاق'} />
+            <CloseOrbButton size="md" onClick={handleCloseStory} title={lang === 'en' ? 'Close' : 'إغلاق'} />
 
             {recording ? (
               <div className="px-3.5 py-1 rounded-full bg-[#FE2C55] text-white text-xs font-mono-num font-bold flex items-center gap-2">
@@ -522,6 +539,40 @@ export function StoryCreatorFullPage({
             )}
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={recording}
+                onClick={() => {
+                  void (async () => {
+                    const next = orientation === 'portrait' ? 'landscape' : 'portrait';
+                    const ok = await confirmAndToggleScreenOrientation(next, lang);
+                    if (ok) setOrientation(next);
+                  })();
+                }}
+                title={
+                  orientation === 'landscape'
+                    ? lang === 'en'
+                      ? 'Portrait Mode'
+                      : 'الوضع الطولي'
+                    : lang === 'en'
+                      ? 'Rotate Landscape'
+                      : 'تدوير بالعرض'
+                }
+                className={`lm-blend-nav-btn h-9 px-2.5 flex items-center gap-1 text-[11px] font-bold cursor-pointer disabled:opacity-45 ${
+                  orientation === 'landscape' ? 'text-[#25F4EE]' : 'text-white'
+                }`}
+              >
+                <RotateScreen2026Icon landscape={orientation === 'landscape'} className="w-4 h-4" />
+                <span className="hidden sm:inline">
+                  {orientation === 'landscape'
+                    ? lang === 'en'
+                      ? 'Portrait'
+                      : 'طولي'
+                    : lang === 'en'
+                      ? 'Rotate'
+                      : 'عرضي'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setFacingMode(f => (f === 'user' ? 'environment' : 'user'))}

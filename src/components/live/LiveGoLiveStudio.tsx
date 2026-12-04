@@ -3,16 +3,20 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
-  Monitor,
   Radio,
   RefreshCw,
   SlidersHorizontal,
-  Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
 import type { Lang, UserProfile } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { RotateScreen2026Icon } from '../shared/Icons2026Pro';
+import {
+  applyWideMinimumCameraZoom,
+  confirmAndToggleScreenOrientation,
+  restoreScreenOrientation,
+} from '../../lib/cameraOrientation';
 import { useBackLayer } from '../../context/LayoutContext';
 import { t } from '../../lib/i18n';
 import { LIVE_CATEGORIES, type GoLiveBroadcastConfig } from './liveHelpers';
@@ -61,6 +65,7 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
     if (!open) {
       previewStreamRef.current?.getTracks().forEach(tr => tr.stop());
       previewStreamRef.current = null;
+      restoreScreenOrientation();
       setSettingsOpen(false);
       return;
     }
@@ -85,6 +90,7 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
           return;
         }
         previewStreamRef.current = s;
+        void applyWideMinimumCameraZoom(s);
         if (previewVideoRef.current) previewVideoRef.current.srcObject = s;
       } catch {
         // camera unavailable
@@ -141,8 +147,8 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
               }}
               className={`${
                 orientation === 'landscape'
-                  ? 'w-full max-w-4xl aspect-video max-h-[68dvh] rounded-2xl object-cover bg-black'
-                  : 'w-full h-full object-cover'
+                  ? 'w-full max-w-4xl aspect-video max-h-[68dvh] rounded-2xl object-contain bg-black'
+                  : 'w-full h-full object-contain bg-black'
               } ${facing === 'user' ? 'scale-x-[-1]' : ''}`}
             />
             <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
@@ -223,15 +229,23 @@ export const LiveGoLiveStudio = React.memo(function LiveGoLiveStudio({
 
               <button
                 type="button"
-                onClick={() => setOrientation(o => (o === 'portrait' ? 'landscape' : 'portrait'))}
+                onClick={() => {
+                  void (async () => {
+                    const next = orientation === 'portrait' ? 'landscape' : 'portrait';
+                    const ok = await confirmAndToggleScreenOrientation(next, lang);
+                    if (ok) setOrientation(next);
+                  })();
+                }}
                 className="flex flex-col items-center gap-1 cursor-pointer"
               >
-                <span className="w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-md text-white flex items-center justify-center transition-colors">
-                  {orientation === 'landscape' ? (
-                    <Monitor className="w-[18px] h-[18px] text-[#FBBF24]" />
-                  ) : (
-                    <Smartphone className="w-[18px] h-[18px]" />
-                  )}
+                <span
+                  className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center transition-colors ${
+                    orientation === 'landscape'
+                      ? 'bg-amber-400/20 border border-amber-400/50 text-[#FBBF24]'
+                      : 'bg-black/45 hover:bg-black/70 text-white'
+                  }`}
+                >
+                  <RotateScreen2026Icon landscape={orientation === 'landscape'} className="w-[18px] h-[18px]" />
                 </span>
                 <span className="text-[10px] font-medium text-white drop-shadow">
                   {orientation === 'landscape' ? 'عرضي' : 'طولي'}

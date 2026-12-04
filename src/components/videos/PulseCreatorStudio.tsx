@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import type { Lang } from '../../types';
 import { useBackLayer } from '../../context/LayoutContext';
-import { CameraShutter2026Icon, MusicDisc2026Icon } from '../shared/Icons2026Pro';
+import { CameraShutter2026Icon, MusicDisc2026Icon, RotateScreen2026Icon } from '../shared/Icons2026Pro';
+import {
+  applyWideMinimumCameraZoom,
+  confirmAndToggleScreenOrientation,
+  restoreScreenOrientation,
+} from '../../lib/cameraOrientation';
 import { apiPost, apiUploadFile } from '../../lib/api';
 import { fmtSec, generateVideoThumbnail } from './pulseHelpers';
 
@@ -103,6 +108,7 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
 
   const handleClose = useCallback(() => {
     stopStudioCamera();
+    restoreScreenOrientation();
     if (localPreviewUrl) {
       URL.revokeObjectURL(localPreviewUrl);
       setLocalPreviewUrl(null);
@@ -164,6 +170,7 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
           // ignore
         }
         studioStreamRef.current = stream;
+        void applyWideMinimumCameraZoom(stream);
         if (studioVideoPreviewRef.current) {
           studioVideoPreviewRef.current.srcObject = stream;
           studioVideoPreviewRef.current.play().catch(() => {});
@@ -414,9 +421,7 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
               onLoadedMetadata={e => {
                 setStudioCameraIsWide(e.currentTarget.videoWidth > e.currentTarget.videoHeight);
               }}
-              className={`w-full h-full bg-black ${
-                studioOrientation === 'landscape' ? 'object-cover' : studioCameraIsWide ? 'object-contain' : 'object-cover'
-              } ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''} ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
+              className={`w-full h-full bg-black object-contain ${cameraFacing === 'user' ? 'scale-x-[-1]' : ''} ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
             />
           </div>
 
@@ -479,21 +484,20 @@ export const PulseCreatorStudio = React.memo(function PulseCreatorStudio({
               <button
                 type="button"
                 disabled={isRecordingClip}
-                onClick={() => setStudioOrientation(o => (o === 'portrait' ? 'landscape' : 'portrait'))}
+                onClick={() => {
+                  void (async () => {
+                    const next = studioOrientation === 'portrait' ? 'landscape' : 'portrait';
+                    const ok = await confirmAndToggleScreenOrientation(next, lang);
+                    if (ok) setStudioOrientation(next);
+                  })();
+                }}
                 aria-label="تغيير اتجاه الفيديو"
-                className="h-10 px-3 rounded-full bg-black/55 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                className={`h-10 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 ${
+                  studioOrientation === 'landscape' ? 'bg-sky-500/25 border border-sky-400/50 text-[#25F4EE]' : 'bg-black/55 text-white'
+                }`}
               >
-                {studioOrientation === 'landscape' ? (
-                  <>
-                    <Monitor className="w-4 h-4 text-[#25F4EE]" />
-                    <span>عريض</span>
-                  </>
-                ) : (
-                  <>
-                    <Smartphone className="w-4 h-4 text-white" />
-                    <span>طولي</span>
-                  </>
-                )}
+                <RotateScreen2026Icon landscape={studioOrientation === 'landscape'} className="w-4 h-4" />
+                <span>{studioOrientation === 'landscape' ? 'عريض' : 'طولي'}</span>
               </button>
 
               <button

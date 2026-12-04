@@ -1053,3 +1053,162 @@ export function CreatePostSpark2026Icon({ className = 'w-12 h-12' }: { className
     </svg>
   );
 }
+
+/**
+ * 2026 Empty Pulse Video Creator Icon (Direct Manual Video Studio CTA — zero AI badge)
+ */
+export function CreateVideoSpark2026Icon({ className = 'w-14 h-14' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `cvs_${uid}`;
+  return (
+    <svg viewBox="0 0 48 48" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF2D55" />
+          <stop offset="55%" stopColor="#FB7185" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+      </defs>
+      <circle cx="24" cy="24" r="20" stroke={`url(#${gid})`} strokeOpacity="0.35" strokeWidth="1.6" strokeDasharray="18 6" />
+      <rect x="10" y="12" width="28" height="24" rx="8" fill="var(--lm-emblem-bg, #14151B)" stroke={`url(#${gid})`} strokeWidth="2" />
+      <path d="M21 19.2L30.2 24L21 28.8V19.2Z" fill="#FFFFFF" stroke={`url(#${gid})`} strokeWidth="1.2" strokeLinejoin="round" />
+      <circle cx="37" cy="11" r="3" fill="#25F4EE" />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Futuristic Orbital Pin Beacon Icon (Replaces flat legacy Pin icon across chat header & lists!)
+ */
+export function Pin2026ProIcon({ active = true, className = 'w-4 h-4' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `pinp_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#67FFF9" />
+          <stop offset="55%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#A78BFA" />
+        </linearGradient>
+      </defs>
+      <ellipse
+        cx="12"
+        cy="12"
+        rx="9.4"
+        ry="4.2"
+        transform="rotate(-24 12 12)"
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeOpacity={active ? '0.68' : '0.45'}
+        strokeWidth="1.4"
+      />
+      <path
+        d="M12 3.4L16.3 7.7L14.5 12.2L17 14.5H7L9.5 12.2L7.7 7.7L12 3.4Z"
+        fill={active ? `url(#${gid})` : 'none'}
+        fillOpacity={active ? '0.92' : '0'}
+        stroke={active ? '#FFFFFF' : 'currentColor'}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 14.6V21"
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="18.2" cy="5.8" r="1.4" fill={active ? '#67FFF9' : 'currentColor'} />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Public World Visibility Icon (Futuristic Orbital Globe)
+ */
+export function PublicWorld2026Icon({ active = false, className = 'w-4 h-4' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `pub_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34D399" />
+          <stop offset="100%" stopColor="#25F4EE" />
+        </linearGradient>
+      </defs>
+      <circle
+        cx="12"
+        cy="12"
+        r="8.8"
+        fill={active ? `url(#${gid})` : 'none'}
+        fillOpacity={active ? '0.2' : '0'}
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeWidth="1.8"
+      />
+      <ellipse cx="12" cy="12" rx="4.2" ry="8.8" stroke={active ? '#A7F3D0' : 'currentColor'} strokeWidth="1.4" />
+      <path d="M3.5 12H20.5" stroke={active ? '#A7F3D0' : 'currentColor'} strokeWidth="1.4" />
+      <circle cx="17.8" cy="6.2" r="1.6" fill={active ? '#67FFF9' : 'currentColor'} />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Private Vault Shield-Lock Icon (Private Profile Visibility)
+ */
+export function PrivateLock2026Icon({ active = false, className = 'w-4 h-4' }: { active?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const gid = `prv_${uid}`;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <defs>
+        <linearGradient id={gid} x1="4" y1="3" x2="20" y2="21" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#FB7185" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M8.5 10.5V7.8C8.5 5.8 10.1 4.2 12 4.2C13.9 4.2 15.5 5.8 15.5 7.8V10.5"
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+      <rect
+        x="5.2"
+        y="10.2"
+        width="13.6"
+        height="10.4"
+        rx="3.6"
+        fill={active ? `url(#${gid})` : 'none'}
+        fillOpacity={active ? '0.25' : '0'}
+        stroke={active ? `url(#${gid})` : 'currentColor'}
+        strokeWidth="1.85"
+      />
+      <circle cx="12" cy="15.4" r="1.5" fill={active ? '#FDE68A' : 'currentColor'} />
+    </svg>
+  );
+}
+
+/**
+ * 2026 Screen Rotate / Wide Landscape Camera Toggle Icon
+ */
+export function RotateScreen2026Icon({ landscape = false, className = 'w-4 h-4' }: { landscape?: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <rect
+        x={landscape ? '3' : '6.5'}
+        y={landscape ? '6.5' : '3'}
+        width={landscape ? '18' : '11'}
+        height={landscape ? '11' : '18'}
+        rx="2.6"
+        stroke={landscape ? '#25F4EE' : 'currentColor'}
+        strokeWidth="1.8"
+      />
+      <path
+        d="M17.5 3.5C19.6 4.7 21 6.9 21 9.4M17.5 3.5L19.6 3.2M17.5 3.5L17.9 5.5"
+        stroke={landscape ? '#25F4EE' : '#FDE68A'}
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

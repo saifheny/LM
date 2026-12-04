@@ -20,12 +20,21 @@ import {
 import type { Lang, UserProfile } from '../../types';
 import { api, apiGet, apiUploadFile } from '../../lib/api';
 import { countNameWords, clampNameToMaxWords } from '../../lib/nameFormat';
+import { validateOfficialProfileWebsite } from '../../lib/safeExternalUrl';
+import {
+  applyWideMinimumCameraZoom,
+  confirmAndToggleScreenOrientation,
+  restoreScreenOrientation,
+} from '../../lib/cameraOrientation';
 import { UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
 import {
   CameraShutter2026Icon,
   CoverCanvasIcon,
   DefaultProfileCoverArt,
   PhotoLens2026Icon,
+  PrivateLock2026Icon,
+  PublicWorld2026Icon,
+  RotateScreen2026Icon,
   PortraitStudioIcon,
   RemoveCrossIcon,
   StylusEditIcon,
@@ -150,6 +159,11 @@ export function ProfileEditorFullPage({
   const [username, setUsername] = useState(user.username || '');
   const [bio, setBio] = useState(user.bio || '');
   const [location, setLocation] = useState(user.location || '');
+  const [locationVisibility, setLocationVisibility] = useState<'public' | 'private'>(
+    user.locationVisibility === 'private' ? 'private' : 'public'
+  );
+  const [locatingGeo, setLocatingGeo] = useState(false);
+  const [geoNotice, setGeoNotice] = useState('');
   const [website, setWebsite] = useState(user.website || '');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user.avatarUrl || null);
   const [coverUrl, setCoverUrl] = useState<string | null>(user.coverUrl || null);
@@ -182,8 +196,11 @@ export function ProfileEditorFullPage({
   const [cameraMode, setCameraMode] = useState<'avatar' | 'cover' | null>(null);
   const [cameraFacing, setCameraFacing] = useState<'user' | 'environment'>('user');
   const [cameraMirrored, setCameraMirrored] = useState(true);
+  const [cameraOrientation, setCameraOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [capturedPreviewUrl, setCapturedPreviewUrl] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState('');
+
+  const websiteCheck = useMemo(() => validateOfficialProfileWebsite(website), [website]);
 
   const [saving, setSaving] = useState(false);
   const [errMsg, setErrMsg] = useState('');
@@ -212,6 +229,8 @@ export function ProfileEditorFullPage({
     setUsername(user.username || '');
     setBio(user.bio || '');
     setLocation(user.location || '');
+    setLocationVisibility(user.locationVisibility === 'private' ? 'private' : 'public');
+    setGeoNotice('');
     setWebsite(user.website || '');
     setAvatarUrl(user.avatarUrl || null);
     setCoverUrl(user.coverUrl || null);
@@ -235,7 +254,9 @@ export function ProfileEditorFullPage({
 
   const closeFullScreenCamera = useCallback(() => {
     stopCameraTracks();
+    restoreScreenOrientation();
     setCameraMode(null);
+    setCameraOrientation('portrait');
     setCapturedPreviewUrl(null);
     setCameraError('');
   }, [stopCameraTracks]);
@@ -319,11 +340,12 @@ export function ProfileEditorFullPage({
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: facing,
-            width: { ideal: mode === 'cover' ? 1280 : 960 },
+            width: { ideal: mode === 'cover' ? 1280 : 1280 },
             height: { ideal: mode === 'cover' ? 720 : 960 },
           },
         });
         camStreamRef.current = stream;
+        void applyWideMinimumCameraZoom(stream);
         requestAnimationFrame(() => {
           if (camVideoRef.current) {
             camVideoRef.current.srcObject = stream;
@@ -336,6 +358,57 @@ export function ProfileEditorFullPage({
     },
     [stopCameraTracks]
   );
+
+  const handleDetectGovernorate = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoNotice('متصفحك لا يدعم تحديد الموقع التلقائي — أدخل المحافظة يدويًا.');
+      return;
+    }
+    setLocatingGeo(true);
+    setGeoNotice('يرجى السماح بإذن الموقع في المتصفح لتحديد محافظتك...');
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&accept-language=ar`
+          );
+          const data = (await res.json()) as {
+            address?: {
+              state?: string;
+              governorate?: string;
+              city?: string;
+              town?: string;
+              county?: string;
+              country?: string;
+            };
+          };
+          const addr = data?.address || {};
+          const rawGov = addr.state || addr.governorate || addr.city || addr.county || addr.town || '';
+          const cleanGov = rawGov.replace(/^محافظة\s+/i, '').trim();
+          const cleanCountry = (addr.country || '').trim();
+          const label = cleanGov && cleanCountry && !cleanGov.includes(cleanCountry)
+            ? `${cleanGov}، ${cleanCountry}`
+            : cleanGov || cleanCountry || 'القاهرة، مصر';
+          setLocation(label.slice(0, 60));
+          setGeoNotice(`تم تحديد موقعك: ${label}`);
+        } catch {
+          setGeoNotice('تم أخذ الإحداثيات — تعذر جلب اسم المحافظة، يمكنك كتابتها أو اختيارها بالأسفل.');
+        } finally {
+          setLocatingGeo(false);
+        }
+      },
+      err => {
+        setLocatingGeo(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setGeoNotice('تم رفض إذن الموقع من المتصفح — يمكنك كتابة المحافظة أو اختيارها.');
+        } else {
+          setGeoNotice('تعذر تحديد الموقع حاليًا — تأكد من تفعيل GPS أو اختر المحافظة.');
+        }
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 180000 }
+    );
+  }, []);
 
   function snapCameraFrame() {
     const vid = camVideoRef.current;
@@ -523,6 +596,11 @@ export function ProfileEditorFullPage({
       }
     }
 
+    if (!websiteCheck.ok) {
+      setErrMsg(websiteCheck.error || 'الرابط غير آمن أو غير رسمي.');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await api<{ ok: boolean; user: UserProfile; error?: string }>(`/api/users/${user.id}`, {
@@ -532,7 +610,8 @@ export function ProfileEditorFullPage({
           username: cleanUsername,
           bio: bio.trim(),
           location: location.trim(),
-          website: website.trim(),
+          locationVisibility,
+          website: websiteCheck.normalized,
           avatarUrl,
           coverUrl,
         }),
@@ -968,29 +1047,103 @@ export function ProfileEditorFullPage({
 
                   {/* Location & Website */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-white/[0.08]">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-[#D4D4D8] flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-[#34D399]" />
-                        <span>المدينة / الموقع</span>
-                      </label>
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-[#D4D4D8] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#34D399]" />
+                          <span>المحافظة / المدينة</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleDetectGovernorate}
+                          disabled={locatingGeo}
+                          className="h-7 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-bold text-[#34D399] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <MapPin className="w-3 h-3" />
+                          <span>{locatingGeo ? 'جاري تحديد المحافظة...' : 'تحديد موقعي الآن'}</span>
+                        </button>
+                      </div>
                       <input
                         value={location}
-                        maxLength={40}
+                        maxLength={60}
                         onChange={e => setLocation(e.target.value)}
                         placeholder="مثال: القاهرة، مصر"
                         className="w-full h-10 bg-transparent border-b border-white/[0.14] focus:border-[#34D399] text-xs text-white outline-none"
                       />
+                      {/* Quick Governorate Presets */}
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {['القاهرة، مصر', 'الإسكندرية، مصر', 'الجيزة، مصر', 'المنصورة، مصر', 'الرياض، السعودية', 'دبي، الإمارات'].map(gov => (
+                          <button
+                            key={gov}
+                            type="button"
+                            onClick={() => setLocation(gov)}
+                            className={`h-6 px-2.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                              location.trim() === gov
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-400 border-white/[0.1] hover:text-white'
+                            }`}
+                          >
+                            {gov}
+                          </button>
+                        ))}
+                      </div>
+                      {/* 2-Icon Privacy Toggle: Public vs Private (Owner Only) */}
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setLocationVisibility('public')}
+                          className={`h-10 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer ${
+                            locationVisibility === 'public'
+                              ? 'bg-[#34D399]/14 border-[#34D399]/60 text-white'
+                              : 'bg-white/[0.03] border-white/[0.1] text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <PublicWorld2026Icon active={locationVisibility === 'public'} className="w-4.5 h-4.5" />
+                          <span>للعامة (يظهر)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLocationVisibility('private')}
+                          className={`h-10 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer ${
+                            locationVisibility === 'private'
+                              ? 'bg-sky-400/14 border-sky-400/60 text-white'
+                              : 'bg-white/[0.03] border-white/[0.1] text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <PrivateLock2026Icon active={locationVisibility === 'private'} className="w-4.5 h-4.5" />
+                          <span>خاص بي فقط</span>
+                        </button>
+                      </div>
+                      {geoNotice && (
+                        <p className="text-[11px] font-medium text-[#34D399]/90">{geoNotice}</p>
+                      )}
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-[#D4D4D8]">الرابط الشخصي</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-[#D4D4D8]">الرابط الشخصي الرسمي</label>
+                        {website.trim() && (
+                          <span className={`text-[10px] font-bold ${websiteCheck.ok ? 'text-[#34D399]' : 'text-rose-400'}`}>
+                            {websiteCheck.ok ? 'HTTPS آمن ورسمي' : 'رابط مرفوض'}
+                          </span>
+                        )}
+                      </div>
                       <input
                         dir="ltr"
                         value={website}
-                        maxLength={100}
+                        maxLength={180}
                         onChange={e => setWebsite(e.target.value)}
-                        placeholder="https://..."
-                        className="w-full h-10 bg-transparent border-b border-white/[0.14] focus:border-[#34D399] text-xs font-mono-num text-white outline-none"
+                        placeholder="https://example.com"
+                        className={`w-full h-10 bg-transparent border-b text-xs font-mono-num text-white outline-none ${
+                          website.trim() && !websiteCheck.ok
+                            ? 'border-rose-400 focus:border-rose-400'
+                            : 'border-white/[0.14] focus:border-[#34D399]'
+                        }`}
                       />
+                      <p className={`text-[10px] ${website.trim() && !websiteCheck.ok ? 'text-rose-400 font-semibold' : 'text-zinc-500'}`}>
+                        {website.trim() && !websiteCheck.ok
+                          ? websiteCheck.error
+                          : 'يُقبل فقط روابط HTTPS رسمية وموثوقة؛ الروابط الطويلة تُعرض مختصرة بأمان.'}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1280,6 +1433,25 @@ export function ProfileEditorFullPage({
                     </button>
                     <button
                       type="button"
+                      onClick={() => {
+                        void (async () => {
+                          const next = cameraOrientation === 'portrait' ? 'landscape' : 'portrait';
+                          const ok = await confirmAndToggleScreenOrientation(next, 'ar');
+                          if (ok) setCameraOrientation(next);
+                        })();
+                      }}
+                      title={cameraOrientation === 'landscape' ? 'العودة للوضع الرأسي' : 'تدوير للشاشة بالعرض'}
+                      className={`h-10 px-3 rounded-full border flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
+                        cameraOrientation === 'landscape'
+                          ? 'bg-sky-400/20 border-sky-400/50 text-sky-200'
+                          : 'bg-black/55 border-white/15 text-white'
+                      }`}
+                    >
+                      <RotateScreen2026Icon landscape={cameraOrientation === 'landscape'} className="w-4.5 h-4.5" />
+                      <span className="hidden sm:inline">{cameraOrientation === 'landscape' ? 'رأسي' : 'عرضي'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() =>
                         void startFullScreenCamera(
                           cameraMode,
@@ -1325,7 +1497,7 @@ export function ProfileEditorFullPage({
                     playsInline
                     muted
                     style={{ transform: cameraMirrored ? 'scaleX(-1)' : 'none' }}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain bg-black"
                   />
                   {/* Framing Guide Overlay */}
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

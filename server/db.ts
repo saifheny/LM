@@ -798,6 +798,7 @@ export function mapUserRow(row: Record<string, unknown>): UserProfile {
     avatarUrl: row.avatar_url ? String(row.avatar_url) : null,
     coverUrl: row.cover_url ? String(row.cover_url) : null,
     location: String(row.location || ''),
+    locationVisibility: row.location_visibility === 'private' ? 'private' : 'public',
     website: String(row.website || ''),
     pinnedPostId: row.pinned_post_id ? String(row.pinned_post_id) : null,
     isPrivate: Boolean(row.is_private),

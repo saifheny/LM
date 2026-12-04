@@ -22,6 +22,7 @@ export interface UserProfile {
   avatarUrl: string | null;
   coverUrl?: string | null;
   location?: string;
+  locationVisibility?: 'public' | 'private';
   website?: string;
   pinnedPostId?: string | null;
   isPrivate?: boolean;

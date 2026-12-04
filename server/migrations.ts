@@ -679,6 +679,13 @@ export const MIGRATIONS: DbMigration[] = [
       database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(LOWER(username));');
     },
   },
+  {
+    version: 16,
+    name: 'v16_location_visibility',
+    up(database) {
+      addColumnIfMissing(database, 'users', 'location_visibility', "TEXT DEFAULT 'public'");
+    },
+  },
 ];
 
 export function runMigrations(database: DatabaseSync): {

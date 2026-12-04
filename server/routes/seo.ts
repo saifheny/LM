@@ -35,15 +35,15 @@ export function createSeoRouter(): Router {
     const toAbs = (p?: string | null) => {
       const clean = typeof p === 'string' ? p.trim() : '';
       if (!clean || clean.startsWith('lm:') || clean.startsWith('data:')) {
-        return `${origin}/lm-icon-512.png`;
+        return `${origin}/lm-share-world.jpg`;
       }
       if (/^https?:\/\//i.test(clean)) return clean;
       return `${origin}${clean.startsWith('/') ? clean : `/${clean}`}`;
     };
 
-    let title = 'LM';
-    let description = 'Connect without boundaries — social feed, short videos, live rooms, instant chat, and LM AI in one unified platform.';
-    let image = `${origin}/lm-icon-512.png`;
+    let title = 'LM — Connected World';
+    let description = 'LM Connected World — social feed, short videos, live rooms, instant chat, and LM AI in one unified platform.';
+    let image = `${origin}/lm-share-world.jpg`;
     let type = 'website';
 
     const postMatch = req.path.match(/^\/post\/([^/]+)$/);
@@ -96,7 +96,8 @@ export function createSeoRouter(): Router {
       if (u) {
         title = `${String(u.display_name)} (@${String(u.username)}) • LM`;
         const bio = String(u.bio || '').replace(/\s+/g, ' ').trim();
-        const loc = u.location ? ` • ${String(u.location)}` : '';
+        const isPublicLoc = String(u.location_visibility || 'public') !== 'private';
+        const loc = isPublicLoc && u.location ? ` • ${String(u.location)}` : '';
         description = bio ? `${bio.slice(0, 150)}${loc}` : `الملف الشخصي لـ ${String(u.display_name)} على LM`;
         const rawCover = typeof u.cover_url === 'string' && !u.cover_url.startsWith('lm:') ? u.cover_url : null;
         const rawAvatar = typeof u.avatar_url === 'string' && !u.avatar_url.startsWith('lm:') ? u.avatar_url : null;

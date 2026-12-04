@@ -8,6 +8,7 @@ import { CloseOrbButton } from '../shared/ModalChrome2026';
 import { StickerPickerSheet } from '../shared/StickerPickerSheet';
 import { SplitComposerOrb } from '../layout/AppShell';
 import { apiPost, apiUploadFile } from '../../lib/api';
+import { applyWideMinimumCameraZoom } from '../../lib/cameraOrientation';
 
 interface ChatComposerBarProps {
   activeConv: ConversationItem;
@@ -191,10 +192,11 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
 
     try {
       const s = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 480 } },
+        video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 720 } },
         audio: true,
       });
       noteStreamRef.current = s;
+      void applyWideMinimumCameraZoom(s);
       setTimeout(() => {
         if (noteVideoRef.current) noteVideoRef.current.srcObject = s;
       }, 60);
@@ -359,7 +361,7 @@ export const ChatComposerBar = React.memo(function ChatComposerBar({
             {videoNoteError ? (
               <div className="px-6 text-center text-xs text-[#F87171] leading-relaxed">{videoNoteError}</div>
             ) : (
-              <video ref={noteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+              <video ref={noteVideoRef} autoPlay playsInline muted className="w-full h-full object-contain bg-black scale-x-[-1]" />
             )}
             {!videoNoteError && (
               <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/75 border border-white/15 flex items-center gap-1.5 text-xs font-mono-num text-white">

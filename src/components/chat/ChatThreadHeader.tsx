@@ -8,13 +8,13 @@ import {
   LayoutGrid,
   Pause,
   Phone,
-  Pin,
   Play,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { ChatMessageItem, ConversationItem, Lang } from '../../types';
 import { UserAvatar } from '../shared/LmBrandMark';
+import { Pin2026ProIcon } from '../shared/Icons2026Pro';
 import { t } from '../../lib/i18n';
 import { formatClockTime } from '../../lib/time';
 
@@ -306,8 +306,8 @@ export const ChatThreadHeader = React.memo(function ChatThreadHeader({
                 title={lang === 'en' ? 'Jump to pinned message' : 'الانتقال إلى الرسالة المثبتة'}
                 className="flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer group"
               >
-                <span className="w-6 h-6 rounded-full bg-[#38BDF8]/15 text-[#38BDF8] flex items-center justify-center shrink-0">
-                  <Pin className="w-3.5 h-3.5" />
+                <span className="w-6 h-6 text-[#38BDF8] flex items-center justify-center shrink-0">
+                  <Pin2026ProIcon active className="w-4 h-4" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[10px] font-bold text-[#38BDF8] leading-tight">

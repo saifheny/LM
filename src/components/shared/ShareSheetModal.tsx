@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Flag, Image as ImageIcon, Link2, Send, Share2 } from 'lucide-react';
 import { ConversationItem, UserProfile } from '../../types';
-import { LmBrandMark, UserAvatar } from './LmBrandMark';
+import { LmConnectedWorldEmblem, UserAvatar } from './LmBrandMark';
 import { SharePlatformIcons } from './Icons2026Pro';
 import { CloseOrbButton } from './ModalChrome2026';
 import { apiGet, apiPost } from '../../lib/api';
@@ -84,101 +84,53 @@ async function generateShareCardPng(opts: {
 
     const hasArabic = /[\u0600-\u06FF]/.test(`${opts.title} ${opts.snippet || ''} ${opts.badge}`);
 
-    // 1. Matte Editorial Architectural Obsidian Paper Stock (ZERO neon AI-slop blobs!)
-    const baseGrad = ctx.createLinearGradient(0, 0, W, H);
-    baseGrad.addColorStop(0, '#101114');
-    baseGrad.addColorStop(0.55, '#0C0D10');
-    baseGrad.addColorStop(1, '#141519');
-    ctx.fillStyle = baseGrad;
+    // 1. Pure Pitch-Black Cosmic Void (#000000) when sharing Connected World / App OR Deep Obsidian Stock
+    const isCosmicBrandShare = !isUsableImageUrl(opts.imageUrl) || opts.imageUrl?.includes('lm-share-world');
+    ctx.fillStyle = isCosmicBrandShare ? '#000000' : '#090A0E';
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle warm spotlight from top-right architectural studio keylight (ultra-refined neutral ivory, 6% opacity)
-    const keyLight = ctx.createRadialGradient(W * 0.85, H * 0.14, 10, W * 0.85, H * 0.14, 520);
-    keyLight.addColorStop(0, 'rgba(255, 250, 240, 0.065)');
-    keyLight.addColorStop(1, 'rgba(255, 250, 240, 0)');
+    // Subtle cosmic keylight + orbital starlight rings
+    const keyLight = ctx.createRadialGradient(W * 0.28, H * 0.45, 20, W * 0.28, H * 0.45, 520);
+    keyLight.addColorStop(0, 'rgba(37, 244, 238, 0.10)');
+    keyLight.addColorStop(0.5, 'rgba(139, 92, 246, 0.05)');
+    keyLight.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = keyLight;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Ultra-fine Architectural Blueprint Grid Lines (barely-there Swiss typography discipline)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
-    ctx.lineWidth = 1;
-    for (let x = 64; x < W; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-      ctx.stroke();
-    }
-    for (let y = 64; y < H; y += 64) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
-
-    // Fine deterministic matte film grain dots
+    // Fine deterministic starfield dots
     let seed = 4219;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
-    for (let i = 0; i < 420; i++) {
+    for (let i = 0; i < 360; i++) {
       seed = (seed * 16807) % 2147483647;
       const gx = seed % W;
       seed = (seed * 16807) % 2147483647;
       const gy = seed % H;
-      ctx.fillRect(gx, gy, 1.4, 1.4);
+      ctx.fillStyle = i % 9 === 0 ? 'rgba(103, 255, 249, 0.42)' : 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(gx, gy, i % 9 === 0 ? 2 : 1.3, i % 9 === 0 ? 2 : 1.3);
     }
 
-    // 3. Outer Architectural Hairline Frame + Corner Registration Marks
-    const pad = 38;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.roundRect(pad, pad, W - pad * 2, H - pad * 2, 26);
-    ctx.stroke();
+    const pad = 42;
 
-    // Inner subtle accent rule on top bar
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.beginPath();
-    ctx.moveTo(pad + 34, 122);
-    ctx.lineTo(W - pad - 34, 122);
-    ctx.stroke();
-
-    // 4. Top Editorial Header: Crisp Solid Monograph LM Badge (left) + Minimalist Category Stamp (right)
-    ctx.fillStyle = '#F5F5F4';
-    ctx.beginPath();
-    ctx.roundRect(pad + 34, 64, 48, 38, 10);
-    ctx.fill();
-    ctx.fillStyle = '#0C0D10';
-    ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('LM', pad + 58, 84);
-
+    // 4. Containerless Open Header Strip (ZERO inner boxed logo square!)
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 28px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#8F939E';
-    ctx.font = '600 14px "Plus Jakarta Sans", monospace';
-    ctx.fillText('LM PLATFORM  ·  CURATED EDITION', pad + 98, 84);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LM', pad + 26, 78);
 
-    // Category Badge Pill (Matte Warm Ivory Rim — ZERO Neon!)
-    ctx.font = '600 19px "IBM Plex Sans Arabic", "Plus Jakarta Sans", sans-serif';
-    const badgeW = Math.max(126, ctx.measureText(opts.badge).width + 44);
-    ctx.fillStyle = '#1B1D23';
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.roundRect(W - pad - 34 - badgeW, 65, badgeW, 36, 18);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#F5F5F4';
-    ctx.textAlign = 'center';
-    ctx.fillText(opts.badge, W - pad - 34 - badgeW / 2, 84);
+    ctx.fillStyle = '#67FFF9';
+    ctx.font = '600 13px "Plus Jakarta Sans", monospace';
+    ctx.fillText('CONNECTED WORLD', pad + 82, 79);
 
-    // 5. Left Studio-Framed Visual Portrait / Media Card (360x360 Matte Frame)
-    const imgX = pad + 36;
-    const imgY = 158;
-    const imgSize = 368;
+    ctx.font = '600 18px "IBM Plex Sans Arabic", "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = '#D4D4D8';
+    ctx.textAlign = 'right';
+    ctx.fillText(opts.badge, W - pad - 24, 78);
+
+    // 5. Left Open Cosmic Visual / Media Showcase (Pure Black Space — ZERO container box around LM!)
+    const imgX = pad + 26;
+    const imgY = 148;
+    const imgSize = 376;
     ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(imgX, imgY, imgSize, imgSize, 24);
-    ctx.clip();
 
     let drewImg = false;
     if (isUsableImageUrl(opts.imageUrl)) {
@@ -190,7 +142,9 @@ async function generateShareCardPng(opts: {
           el.onerror = reject;
           el.src = opts.imageUrl!;
         });
-        // Aspect-ratio-preserving center cover crop (NEVER stretches portraits!)
+        ctx.beginPath();
+        ctx.roundRect(imgX, imgY, imgSize, imgSize, 26);
+        ctx.clip();
         const scale = Math.max(imgSize / img.naturalWidth, imgSize / img.naturalHeight);
         const dw = img.naturalWidth * scale;
         const dh = img.naturalHeight * scale;
@@ -202,42 +156,28 @@ async function generateShareCardPng(opts: {
     }
 
     if (!drewImg) {
-      // Architectural Monogram Studio Tile (Matte Obsidian + Fine Concentric Orbit Hairlines)
-      const tileGrad = ctx.createLinearGradient(imgX, imgY, imgX + imgSize, imgY + imgSize);
-      tileGrad.addColorStop(0, '#1A1C22');
-      tileGrad.addColorStop(1, '#121318');
-      ctx.fillStyle = tileGrad;
-      ctx.fillRect(imgX, imgY, imgSize, imgSize);
-
+      // Containerless Pure Black Space Orbital Rings + Bold "LM" over "CONNECTED WORLD"
       const cx = imgX + imgSize / 2;
       const cy = imgY + imgSize / 2;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 1.2;
-      [68, 108, 148].forEach(rad => {
+      ctx.strokeStyle = 'rgba(37, 244, 238, 0.34)';
+      ctx.lineWidth = 1.6;
+      [96, 140, 174].forEach((rad, idx) => {
         ctx.beginPath();
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, rad, rad * 0.42, (idx - 1) * 0.45, 0, Math.PI * 2);
         ctx.stroke();
       });
-      // Delicate diagonal editorial crosshair
-      ctx.beginPath();
-      ctx.moveTo(imgX + 24, imgY + imgSize - 24);
-      ctx.lineTo(imgX + imgSize - 24, imgY + 24);
-      ctx.stroke();
 
-      ctx.fillStyle = '#F5F5F4';
-      ctx.font = '800 96px "Plus Jakarta Sans", "IBM Plex Sans Arabic", sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '900 88px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText((opts.initials || 'LM').slice(0, 2).toUpperCase(), cx, cy + 4);
+      ctx.fillText('LM', cx, cy - 16);
+
+      ctx.fillStyle = '#A1A1AA';
+      ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('CONNECTED WORLD', cx, cy + 44);
     }
     ctx.restore();
-
-    // Subtle crisp inner hairline border on image card
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.roundRect(imgX, imgY, imgSize, imgSize, 24);
-    ctx.stroke();
 
     // 6. Right Editorial Copy Block (True RTL when Arabic!)
     const textAreaLeft = imgX + imgSize + 48;
@@ -517,10 +457,10 @@ export function ShareSheetModal({
           <div className="w-9 h-1 rounded-full bg-white/25 sm:hidden" />
           <div className="w-full flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              {validPreviewImg ? (
+              {active.kind === 'app' ? (
+                <LmConnectedWorldEmblem compact />
+              ) : validPreviewImg ? (
                 <img src={validPreviewImg} alt="" className="w-9 h-9 rounded-xl object-cover shrink-0 bg-black" />
-              ) : active.kind === 'app' ? (
-                <LmBrandMark size={30} />
               ) : (
                 <UserAvatar initials={active.avatarInitials || 'LM'} avatarUrl={active.avatarUrl} size={34} />
               )}

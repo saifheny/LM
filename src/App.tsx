@@ -302,12 +302,12 @@ export function App() {
     };
     setSharePayload({
       kind: 'app',
-      title: sectionLabels[activeTab] || 'LM — المنصة الرقمية المتكاملة',
-      snippet: 'المجتمع، نبض، بث مباشر، دردشة فورية، وLM AI في تطبيق واحد.',
-      imageUrl: '/lm-icon-512.png',
+      title: sectionLabels[activeTab] || 'LM — Connected World',
+      snippet: 'CONNECTED WORLD · المجتمع، نبض، بث مباشر، دردشة فورية، وLM AI في عالم واحد متصل.',
+      imageUrl: '/lm-share-world.jpg',
       avatarUrl: null,
       avatarInitials: 'LM',
-      badge: 'تطبيق LM',
+      badge: 'CONNECTED WORLD',
       path: sectionUrl,
     });
   }, [activeTab, activeChatConvId, pendingChatConvId, profileUserId, currentUser?.id, focusedPostId, focusedVideoId, activeHashtag]);
@@ -702,7 +702,7 @@ export function App() {
           setActiveHashtag(null);
           setActiveTabState('social');
           try {
-            window.history.replaceState({ lm: 1 }, '', '/?tab=social');
+            window.history.replaceState({ lm: 1 }, '', currentUser ? '/?tab=social' : '/');
           } catch {
             // ignore
           }
@@ -946,6 +946,12 @@ export function App() {
                 setActiveTab('videos');
               }}
               onOpenVideos={() => setActiveTab('videos')}
+              onCreateVideo={() => {
+                setActiveTab('videos');
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('lm:quick-create', { detail: { tab: 'videos' } }));
+                }, 80);
+              }}
               onCreatePost={() => {
                 setActiveTab('social');
                 setTimeout(() => {

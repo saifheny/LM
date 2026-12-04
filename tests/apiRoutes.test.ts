@@ -365,5 +365,54 @@ describe('HTTP API + Scoped WebSocket Integration Suite', () => {
     const repliesBody = (await repliesRes.json()) as { ok: boolean; replies: string[]; vibe: { mood: string } };
     expect(repliesBody.ok).toBe(true);
     expect(repliesBody.replies.length).toBe(3);
+
+    // Official website validation + private location visibility enforcement
+    const badWebsiteRes = await fetch(`${baseUrl}/api/users/u_karim`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ website: 'https://bit.ly/masked-link' }),
+    });
+    expect(badWebsiteRes.status).toBe(400);
+
+    const httpWebsiteRes = await fetch(`${baseUrl}/api/users/u_karim`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({ website: 'http://unencrypted.example.com' }),
+    });
+    expect(httpWebsiteRes.status).toBe(400);
+
+    const privateLocPatch = await fetch(`${baseUrl}/api/users/u_karim`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokKarim}` },
+      body: JSON.stringify({
+        location: 'الإسكندرية، مصر',
+        locationVisibility: 'private',
+        website: 'https://openai.com/research/connected-world-2026',
+      }),
+    });
+    expect(privateLocPatch.status).toBe(200);
+    const patchedOwner = (await privateLocPatch.json()) as {
+      ok: boolean;
+      user: { location: string; locationVisibility?: string; website: string };
+    };
+    expect(patchedOwner.ok).toBe(true);
+    expect(patchedOwner.user.location).toBe('الإسكندرية، مصر');
+    expect(patchedOwner.user.locationVisibility).toBe('private');
+    expect(patchedOwner.user.website).toBe('https://openai.com/research/connected-world-2026');
+
+    const visitorViewRes = await fetch(`${baseUrl}/api/users/u_karim/profile?viewerId=u_mariam`, {
+      headers: { Authorization: `Bearer ${tokMariam}` },
+    });
+    const visitorProfile = (await visitorViewRes.json()) as { ok: boolean; user: { location: string; locationVisibility?: string } };
+    expect(visitorProfile.ok).toBe(true);
+    expect(visitorProfile.user.location).toBe('');
+
+    const ownerViewRes = await fetch(`${baseUrl}/api/users/u_karim/profile?viewerId=u_karim`, {
+      headers: { Authorization: `Bearer ${tokKarim}` },
+    });
+    const ownerProfile = (await ownerViewRes.json()) as { ok: boolean; user: { location: string; locationVisibility?: string } };
+    expect(ownerProfile.ok).toBe(true);
+    expect(ownerProfile.user.location).toBe('الإسكندرية، مصر');
+    expect(ownerProfile.user.locationVisibility).toBe('private');
   });
 });

@@ -16,10 +16,12 @@ import {
   ShieldBan,
   UserCheck,
   UserPlus,
+  Video,
   X,
 } from 'lucide-react';
 import { Lang, PostPoll, ShortVideoItem, SocialPost, UserProfile } from '../../types';
 import { RichMessageText, UserAvatar, VerifiedIcon } from '../shared/LmBrandMark';
+import { formatCompactExternalUrl, validateOfficialProfileWebsite } from '../../lib/safeExternalUrl';
 import type { SharePayload } from '../shared/ShareSheetModal';
 const ProfileQrModal = React.lazy(() =>
   import('./ProfileQrModal').then(m => ({ default: m.ProfileQrModal }))
@@ -35,6 +37,8 @@ import {
   NavPulseIcon,
   PortraitStudioIcon,
   StoryActiveEmblem2026,
+  CreateVideoSpark2026Icon,
+  PrivateLock2026Icon,
   StylusEditIcon,
   UnifiedShareQr2026Icon,
 } from '../shared/Icons2026Pro';
@@ -64,6 +68,7 @@ interface ProfileViewProps {
   onOpenVideos: () => void;
   onCreatePost?: () => void;
   onOpenAiCreatePost?: () => void;
+  onCreateVideo?: () => void;
 }
 
 function compactNum(n: number): string {
@@ -87,6 +92,7 @@ export function ProfileView({
   onOpenVideos,
   onCreatePost,
   onOpenAiCreatePost,
+  onCreateVideo,
 }: ProfileViewProps) {
   useRelativeTimeTick(30_000);
   const [profileUser, setProfileUser] = useState<UserProfile | null>(null);
@@ -604,11 +610,9 @@ export function ProfileView({
     );
   }
 
-  const websiteHref = profileUser.website
-    ? /^https?:\/\//i.test(profileUser.website)
-      ? profileUser.website
-      : `https://${profileUser.website}`
-    : '';
+  const websiteCheck = profileUser.website ? validateOfficialProfileWebsite(profileUser.website) : null;
+  const websiteHref = websiteCheck?.ok ? websiteCheck.normalized : '';
+  const compactWebsiteLabel = websiteHref ? formatCompactExternalUrl(websiteHref, 28) : '';
 
   const profileTabItems: Array<{
     id: 'posts' | 'videos' | 'media' | 'likes' | 'saved';
@@ -945,24 +949,34 @@ export function ProfileView({
               </div>
             )}
 
-            {(profileUser.location || profileUser.website) && (
+            {(profileUser.location || websiteHref) && (
               <div className="flex items-center gap-4 flex-wrap pt-0.5 text-xs text-[#9E9EA8]">
                 {profileUser.location && (
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#FBBF24]" />
                     <span>{profileUser.location}</span>
+                    {isMe && profileUser.locationVisibility === 'private' && (
+                      <span
+                        title={lang === 'en' ? 'Private (only visible to you)' : 'خاص — يظهر لك فقط'}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-sky-400/10 border border-sky-400/25 text-[10px] font-bold text-sky-300"
+                      >
+                        <PrivateLock2026Icon active className="w-2.5 h-2.5" />
+                        <span>{lang === 'en' ? 'Only you' : 'خاص'}</span>
+                      </span>
+                    )}
                   </span>
                 )}
-                {profileUser.website && (
+                {websiteHref && (
                   <a
                     href={websiteHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    title={websiteHref}
                     dir="ltr"
-                    className="inline-flex items-center gap-1.5 lm-link-shine text-xs"
+                    className="inline-flex items-center gap-1.5 lm-link-shine text-xs max-w-[240px] truncate"
                   >
-                    <Globe className="w-3.5 h-3.5 text-[#34D399]" />
-                    <span>{profileUser.website.replace(/^https?:\/\//i, '')}</span>
+                    <Globe className="w-3.5 h-3.5 shrink-0 text-[#34D399]" />
+                    <span className="truncate">{compactWebsiteLabel}</span>
                   </a>
                 )}
               </div>
@@ -1110,7 +1124,37 @@ export function ProfileView({
         ) : tab === 'videos' ? (
           <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {videos.length === 0 ? (
-              <div className="col-span-full py-16 text-center text-xs text-[#7A7A85]">لا توجد فيديوهات نبض بعد</div>
+              isMe ? (
+                <div className="col-span-full py-14 px-4 flex flex-col items-center text-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => onCreateVideo?.()}
+                    className="group flex flex-col items-center gap-3 cursor-pointer"
+                  >
+                    <CreateVideoSpark2026Icon className="w-14 h-14 transition-opacity group-hover:opacity-90" />
+                    <div className="space-y-1">
+                      <div className="text-sm font-bold text-white">
+                        {lang === 'en' ? 'Publish your first Pulse video' : 'انشر أول فيديو في نبض'}
+                      </div>
+                      <p className="text-xs text-[#8E8E93] max-w-[280px]">
+                        {lang === 'en'
+                          ? 'Record with your camera or upload a normal video directly to your Pulse feed.'
+                          : 'سجّل فيديو بالكاميرا أو ارفع فيديو من جهازك وانشره مباشرة بدون ذكاء اصطناعي.'}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onCreateVideo?.()}
+                    className="h-9 px-5 rounded-full bg-white text-[#0B0B0F] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    <span>{lang === 'en' ? 'Publish Video Now' : 'نشر فيديو الآن'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="col-span-full py-16 text-center text-xs text-[#7A7A85]">لا توجد فيديوهات نبض بعد</div>
+              )
             ) : (
               videos.map(v => (
                 <div

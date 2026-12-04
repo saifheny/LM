@@ -64,18 +64,16 @@ export function ProfileQrModal({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      ctx.fillStyle = '#0E0F12';
+      ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(28, 28, W - 56, H - 56, 36);
-      ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 30px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('LM', W / 2, 92);
+      ctx.fillText('LM', W / 2, 80);
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('CONNECTED WORLD', W / 2, 108);
 
       const qrImg = await new Promise<HTMLImageElement>((resolve, reject) => {
         const img = new Image();
@@ -136,9 +134,12 @@ export function ProfileQrModal({
         </div>
 
         <div className="py-3 flex flex-col items-center gap-4 text-center">
-          <div className="flex items-center gap-2">
-            <LmBrandMark size={22} />
-            <span className="text-xs font-bold tracking-widest text-[#A1A1AA]">LM IDENTITY</span>
+          <div className="flex flex-col items-center gap-0.5">
+            <div className="flex items-center gap-2">
+              <LmBrandMark size={24} />
+              <span className="text-sm font-black tracking-wider text-white">LM</span>
+            </div>
+            <span className="text-[10px] font-bold tracking-[0.26em] text-sky-400">CONNECTED WORLD</span>
           </div>
 
           <div className="w-52 h-52 rounded-2xl bg-[#FAFAFA] p-2.5 flex items-center justify-center shadow-lg">
